@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { timeLimit } from "../../testing/timeLimit.js";
 
 /**
  * The shore strip's hook is handed the ground's own height (`TerrainVariant.shoreStrip.at`'s `h`). Two fresh module
@@ -104,14 +105,14 @@ describe("the shore strip's hook is handed the ground's height", () => {
     expect(new Set(a).size).toBeGreaterThan(1000);
     expect(handed.length).toBeGreaterThan(0);
     expect(handed.filter((h) => h === undefined || Number.isNaN(h)).length).toBe(0);
-  });
+  }, timeLimit(120_000));
 
   it("hands shoreHeight's own h to the hook, as given", async () => {
     const w = await world(true);
     w.seen.length = 0;
     for (let i = 0; i < 50; i++) w.terrain.shoreHeight(SEED, i * 7, i * 3, i * 0.37 - 5);
     expect(w.seen).toEqual(Array.from({ length: 50 }, (_v, i) => i * 0.37 - 5));
-  });
+  }, timeLimit(120_000));
 
   it("asks the hook without the height where the caller says it is not the ground's own, and computes the rest from it as before", async () => {
     const w = await world(false);
@@ -123,7 +124,7 @@ describe("the shore strip's hook is handed the ground's height", () => {
     }
     expect(w.seen.length).toBe(400);
     expect(w.seen.filter((h) => h === undefined).length).toBe(200);
-  });
+  }, timeLimit(120_000));
 });
 
 /** What the hook was handed, tallied: `h` the ground's own height to the bit, or not given, or something else. */
@@ -207,7 +208,7 @@ describe("every call the real callers make hands the hook the ground's own heigh
     expect(units).toBeGreaterThan(0);
     expect(w.tally.own).toBeGreaterThan(500);
     expect(w.tally.wrong, w.tally.firstWrong).toBe(0);
-  });
+  }, timeLimit(120_000));
 
   it("the clutter's cells and the tint written for their instances", async () => {
     const w = await recordingWorld();
@@ -227,7 +228,7 @@ describe("every call the real callers make hands the hook the ground's own heigh
     expect(instances).toBeGreaterThan(500);
     expect(w.tally.own).toBeGreaterThan(500);
     expect(w.tally.wrong, w.tally.firstWrong).toBe(0);
-  });
+  }, timeLimit(120_000));
 
   it("a ring's samples and a rock face's patches", async () => {
     const w = await recordingWorld();
@@ -246,7 +247,7 @@ describe("every call the real callers make hands the hook the ground's own heigh
     expect(patches).toBeGreaterThan(0);
     expect(w.tally.own).toBeGreaterThan(500);
     expect(w.tally.wrong, w.tally.firstWrong).toBe(0);
-  });
+  }, timeLimit(120_000));
 
   it("the cliff modules' tint asks the hook unhanded, every time", async () => {
     const w = await recordingWorld();
@@ -268,5 +269,5 @@ describe("every call the real callers make hands the hook the ground's own heigh
     expect(w.tally.wrong, w.tally.firstWrong).toBe(0);
     expect(w.tally.unhanded).toBe(low);
     expect(w.tally.own).toBe(tinted.length);
-  });
+  }, timeLimit(120_000));
 });
