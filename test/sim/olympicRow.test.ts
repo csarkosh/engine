@@ -29,6 +29,7 @@ async function coast(overlay: CoastOverlay | null) {
     throw new Error("the olympic variant is not registered");
   }
   return {
+    corridor: (await import("../../src/sim/road.js")).ROAD_CORRIDOR_HALF,
     sample: v.sample,
     roadDistance: v.roadDistance,
     roadCenterX: v.roadCenterX,
@@ -40,7 +41,8 @@ async function coast(overlay: CoastOverlay | null) {
 type Coast = Awaited<ReturnType<typeof coast>>;
 
 const XS: number[] = [];
-for (let x = -200; x <= 1080; x += 10) XS.push(x);
+// The road runs 300 to 420 m west of x = 0 on these seeds: 129 points, 10 m apart, that cross its corridor.
+for (let x = -480; x <= 800; x += 10) XS.push(x);
 
 function row(c: Coast, seed: number, z: number): TerrainSample[] {
   return XS.map((x) => {
@@ -77,19 +79,40 @@ const PLACES: readonly [string, () => CoastOverlay | null][] = [
 ];
 
 describe.each(PLACES)("a row of one z (%s)", (_name, overlay) => {
-  it("works the frame out once for 129 points and gives what scattered asks give", async () => {
+  it("works the frame out once for 129 points, the grade at most once, and gives what scattered asks give", async () => {
     const seed = 4242;
     const z = 1234.5;
     const warm = scattered(await coast(overlay()), seed, z);
     const c = await coast(overlay());
-    // The cove's headlands are worked out at the first sample of a seed: ask once elsewhere first.
+    // Warm the cove's headlands and the grade's lattice at this very z: one sample inside the corridor.
+    c.sample(seed, c.roadCenterX(seed, z), z);
+    // Another row after it, so the kept frame and grade are those of another z.
+    c.sample(seed, c.roadCenterX(seed, 5000), 5000);
+    c.sample(seed, c.roadCenterX(seed, 5000), 5000);
+    const before = c.counts();
+    const got = row(c, seed, z);
+    const after = c.counts();
+    expect(XS.some((x) => c.roadDistance(seed, x, z) < c.corridor)).toBe(true);
+    expect(after.frames - before.frames).toBe(1);
+    expect(after.grades - before.grades).toBe(1);
+    same(got, warm);
+  });
+
+  it("pays for a cold lattice in extra frames, once, and still gives the same row", async () => {
+    const seed = 5150;
+    const z = 1234.5;
+    const c = await coast(overlay());
     c.sample(seed, 0, 5000);
     const before = c.counts();
     const got = row(c, seed, z);
     const after = c.counts();
-    expect(after.frames - before.frames).toBe(1);
-    expect(after.grades - before.grades).toBeLessThanOrEqual(1);
-    same(got, warm);
+    expect(XS.some((x) => c.roadDistance(seed, x, z) < c.corridor)).toBe(true);
+    // Measured 6: the row's own frame (1), the four lattice rows the first corridor point misses (z / 480 floors
+    // to 2, so rows 1 to 4: 4 frames, the last of which replaces the kept frame), and the next point's frame (1)
+    // worked out again for z. Afterwards the lattice is warm and the rest of the row is served from the kept copy.
+    expect(after.frames - before.frames).toBe(6);
+    expect(after.grades - before.grades).toBe(1);
+    same(got, scattered(await coast(overlay()), seed, z));
   });
 
   it("adds no frame to the road, the centreline, the coast distance and the cove asked at a point just sampled", async () => {
@@ -142,5 +165,27 @@ describe("another place", () => {
     const underB = row(b, seed, z);
     same(underB, row(await coast(place(450, 1.3)), seed, z));
     expect(underB.some((s, i) => !Object.is(s.h, (row(a, seed, z)[i] as TerrainSample).h))).toBe(true);
+  });
+});
+
+describe("the kept frame is forgotten with the place", () => {
+  it("serves what a place registered first gives, after asks made before it was registered", async () => {
+    const seed = 27182;
+    const z = 640.75;
+    const xs = [-420, -350, -300, -150, 0, 200];
+    const blended = place(450, 1.3);
+    const fresh = async () => {
+      vi.resetModules();
+      const olympic = await import("../../src/sim/olympic.js");
+      return olympic;
+    };
+    const first = await fresh();
+    first.registerOlympic(blended);
+    const wanted = xs.map((x) => first.olympicBaseSample(seed, x, z));
+    const late = await fresh();
+    for (const x of xs) late.olympicBaseSample(seed, x, z);
+    late.registerOlympic(blended);
+    const got = xs.map((x) => late.olympicBaseSample(seed, x, z));
+    got.forEach((g, i) => same([g], [wanted[i] as TerrainSample]));
   });
 });
