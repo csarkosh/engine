@@ -29,6 +29,7 @@
  * Math.sqrt is IEEE-exact and allowed.
  */
 import { fbm2dInto, gradientNoise2Into, NOISE } from "./field.js";
+import { kernelMontaneConfig, kernelMontaneInto } from "./fieldKernel.js";
 import { registerTerrainVariant, type TerrainSample } from "./terrain.js";
 
 // ---- Tunables (starting points, not values to defend) ---------
@@ -455,12 +456,55 @@ export function denseSample(seed: number, x: number, z: number): TerrainSample {
   return sampleWith(DENSE_TUNABLES, DENSE_NORM, MONTANE_FLAGS, seed, x, z);
 }
 
+/** Whether `denseSampleInto` is answered by the field kernel at module load. The kernel returns the same doubles
+ * to the bit; the switch is off until it is measured to pay on the machines that run the terrain. */
+export const FIELD_KERNEL_DEFAULT: boolean = false;
+
+let kernelHandle = -1;
+let kernelFailed = false;
+const KERNEL_SCRATCH = new Float64Array(3);
+
+/**
+ * Turns the field kernel on or off for `denseSampleInto` and answers whether it is now on. Turning it on makes
+ * the module and the dense config's handle once; if that throws the kernel stays off, the failure is
+ * remembered, and later calls answer false without trying again. Turning it off leaves that memory as it is.
+ */
+export function setFieldKernel(on: boolean): boolean {
+  if (!on) {
+    kernelHandle = -1;
+    return false;
+  }
+  if (kernelHandle >= 0) return true;
+  if (kernelFailed) return false;
+  try {
+    kernelHandle = kernelMontaneConfig(DENSE_VARIANT_TUNABLES);
+  } catch {
+    kernelFailed = true;
+    kernelHandle = -1;
+  }
+  return kernelHandle >= 0;
+}
+
+/** Whether `denseSampleInto` is answered by the field kernel now. */
+export function fieldKernelOn(): boolean {
+  return kernelHandle >= 0;
+}
+
 /** `denseSample`, left in `MONTANE_OUT`: no record is made. */
 export function denseSampleInto(seed: number, x: number, z: number): void {
+  if (kernelHandle >= 0) {
+    kernelMontaneInto(kernelHandle, seed, x, z, KERNEL_SCRATCH, 0);
+    MONTANE_OUT.h = KERNEL_SCRATCH[0] as number;
+    MONTANE_OUT.dx = KERNEL_SCRATCH[1] as number;
+    MONTANE_OUT.dz = KERNEL_SCRATCH[2] as number;
+    return;
+  }
   sampleWithInto(DENSE_TUNABLES, DENSE_NORM, MONTANE_FLAGS, seed, x, z);
 }
 
 /** Dense's full tunables record, for the olympic variant's registry entry. */
 export const DENSE_VARIANT_TUNABLES = variantTunables(DENSE_TUNABLES, MONTANE_FLAGS);
+
+if (FIELD_KERNEL_DEFAULT) setFieldKernel(true);
 
 defineVariant("dense", DENSE_TUNABLES, MONTANE_FLAGS);

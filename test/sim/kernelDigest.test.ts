@@ -15,6 +15,7 @@ import { createGroundField } from "../../src/sim/ground.js";
 import { generateChunk } from "../../src/sim/chunk.js";
 import { setActiveTerrainVariant, terrainVariant, elevationAt, elevationSampleAt } from "../../src/sim/terrain.js";
 import { clutterInRect } from "../../src/sim/clutter.js";
+import { setFieldKernel } from "../../src/sim/montane.js";
 
 /**
  * The terrain's numbers, to the bit. Every function the ground is made of is asked at many thousand places and the
@@ -260,5 +261,14 @@ const PINNED: Record<string, string> = {
 describe("the terrain's numbers", () => {
   it("are what they were, to the bit", () => {
     expect(digests()).toEqual(PINNED);
+  }, timeLimit(240_000));
+
+  it("are what they were with the field kernel on", () => {
+    try {
+      expect(setFieldKernel(true)).toBe(true);
+      expect(digests()).toEqual(PINNED);
+    } finally {
+      setFieldKernel(false);
+    }
   }, timeLimit(240_000));
 });
