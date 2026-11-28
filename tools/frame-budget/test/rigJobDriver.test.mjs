@@ -3,7 +3,6 @@
 import { spawn } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import net from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -53,6 +52,20 @@ writeFileSync(out + "/sub/also.txt", "also");
 writeFileSync(out + "/" + "n".repeat(120) + ".txt", "name too long for the archive");
 symlinkSync(out + "/good.txt", out + "/link.txt");
 symlinkSync(out + "/sub", out + "/dirlink");
+`,
+  "steps/nap.mjs": `console.log("napping");
+setTimeout(() => {}, 1500);
+`,
+  "steps/sleepbrief.mjs": `console.log("sleeping briefly");
+setTimeout(() => {}, 3000);
+`,
+  "steps/logdir.mjs": `import { mkdirSync, rmSync } from "node:fs";
+const [kit, step] = process.argv.slice(2);
+const log = kit + "/_rigjob/logs/" + step + ".log";
+rmSync(log);
+mkdirSync(log);
+console.log("replaced my own log with a directory");
+setTimeout(() => {}, 6000);
 `,
   "steps/sleep.mjs": `console.log("sleeping");
 setTimeout(() => {}, 60000);
@@ -107,14 +120,14 @@ afterEach(() => {
 });
 
 /** Writes the driver and a kit of `steps` in the temp directory and runs it; resolves to { code, stdout }. */
-function runDriver({ steps, base, extraFiles = [], sendMinutes = 0.3, port = 9555, env = {} }) {
+function runDriver({ steps, base, extraFiles = [], sendMinutes = 0.3, deadlineMinutes, port = 9555, env = {} }) {
   const urls = {
     put: Object.fromEntries(steps.map((s) => [s.name, { ok: `${base}/put/${s.name}/ok`, failed: `${base}/put/${s.name}/failed` }])),
     progress: `${base}/progress`,
     log: `${base}/log`,
     done: `${base}/done`,
   };
-  const plan = buildPlan({ name: "t", port, sendMinutes, steps, urls });
+  const plan = buildPlan({ name: "t", port, sendMinutes, deadlineMinutes, steps, urls });
   const kit = buildKit([
     ["_rigjob/rigJob.mjs", readFileSync(LIB)],
     ...Object.entries(STEPS).map(([to, text]) => [to, Buffer.from(text)]),
@@ -124,7 +137,7 @@ function runDriver({ steps, base, extraFiles = [], sendMinutes = 0.3, port = 955
   copyFileSync(DRIVER, join(dir, "driver.mjs"));
   writeFileSync(join(dir, "kit.json"), kit);
   return new Promise((done) => {
-    const child = spawn(process.execPath, ["driver.mjs"], { cwd: dir, env: { ...process.env, RIGJOB_RETRY_MS: "5", RIGJOB_BEAT_MS: "40", RIGJOB_SEND_WAIT_MS: "20", RIGJOB_MINUTE_MS: "1000", RIGJOB_FS_WAIT_MS: "1", ...env } });
+    const child = spawn(process.execPath, ["driver.mjs"], { cwd: dir, env: { ...process.env, RIGJOB_TEST: "1", RIGJOB_RETRY_MS: "5", RIGJOB_BEAT_MS: "40", RIGJOB_SEND_WAIT_MS: "20", RIGJOB_MINUTE_MS: "1000", RIGJOB_FS_WAIT_MS: "1", ...env } });
     let stdout = "";
     child.stdout.on("data", (c) => (stdout += c));
     child.stderr.on("data", (c) => (stdout += c));
@@ -240,21 +253,36 @@ describe("the rig's job driver", () => {
     }
   }, 30000);
 
-  it("holds a connection to the Chrome port for its whole life", async () => {
+  it("holds a connection to the Chrome port that stays open and silent while a step runs", async () => {
     const bucket = fakeBucket();
     const base = `http://127.0.0.1:${await bucket.listen()}`;
-    let connections = 0;
-    const chrome = net.createServer((socket) => {
-      connections++;
+    // A fake Chrome that answers /json/version and closes that connection, as the driver's own probe expects,
+    // and counts the sockets that stay open without ever sending a request.
+    const open = new Set();
+    const chrome = createServer((request, response) => {
+      request.socket.asked = true;
+      response.setHeader("Connection", "close");
+      response.end(JSON.stringify({ Browser: "Fake/1" }));
+    });
+    chrome.on("connection", (socket) => {
+      socket.connectedAt = Date.now();
       socket.on("error", () => {});
+      open.add(socket);
+      socket.on("close", () => open.delete(socket));
     });
     const port = await new Promise((done) => chrome.listen(0, "127.0.0.1", () => done(chrome.address().port)));
+    let held = 0;
+    const watch = setInterval(() => {
+      const idle = [...open].filter((socket) => !socket.asked && Date.now() - socket.connectedAt > 300);
+      held = Math.max(held, idle.length);
+    }, 50);
     try {
-      const steps = [{ ...run("slow", "{kit}/steps/write.mjs", "{out}", "1"), tries: 1 }];
+      const steps = [{ ...run("nap", "{kit}/steps/nap.mjs"), tries: 1 }];
       const { code } = await runDriver({ steps, base, port });
       expect(code).toBe(0);
-      expect(connections).toBeGreaterThanOrEqual(1);
+      expect(held).toBeGreaterThanOrEqual(1);
     } finally {
+      clearInterval(watch);
       chrome.close();
       await bucket.close();
     }
@@ -344,7 +372,7 @@ describe("the rig's job driver", () => {
     try {
       const steps = [{ ...run("slow", "{kit}/steps/sleep.mjs"), tries: 1, minutes: 1 }, { ...run("after", "{kit}/steps/write.mjs", "{out}", "1"), tries: 1 }];
       const started = Date.now();
-      const { code } = await runDriver({ steps, base, env: { RIGJOB_MINUTE_MS: "400" } });
+      const { code } = await runDriver({ steps, base, env: { RIGJOB_MINUTE_MS: "1500" } });
       expect(Date.now() - started).toBeLessThan(20000);
       expect(code).toBe(1);
       const slow = files(bucket, "/put/slow/failed");
@@ -352,6 +380,101 @@ describe("the rig's job driver", () => {
       expect(slow["slow.log"]).toContain("timed out after 1 minutes");
       expect(JSON.parse(slow["slow.exit.json"]).code).toBe(-3);
       expect(JSON.parse(bucket.bodies.get("/done").toString()).steps).toEqual({ slow: "failed", after: "ok" });
+    } finally {
+      await bucket.close();
+    }
+  }, 30000);
+
+  it("goes on when a step replaces its own log with a directory, so that writing to it fails", async () => {
+    const bucket = fakeBucket();
+    const base = `http://127.0.0.1:${await bucket.listen()}`;
+    try {
+      const steps = [{ ...run("weird", "{kit}/steps/logdir.mjs", "{kit}", "weird"), tries: 1, minutes: 1 }, { ...run("after", "{kit}/steps/write.mjs", "{out}", "1"), tries: 1 }];
+      const { code, stdout } = await runDriver({ steps, base, env: { RIGJOB_MINUTE_MS: "3000" } });
+      expect(code).toBe(1);
+      expect(stdout).toContain("cannot write");
+      const done = JSON.parse(bucket.bodies.get("/done").toString());
+      expect(done.steps).toEqual({ weird: "failed", after: "ok" });
+    } finally {
+      await bucket.close();
+    }
+  }, 30000);
+
+  it("declares a try over when the kill fails and the process never reports its end", async () => {
+    const bucket = fakeBucket();
+    const base = `http://127.0.0.1:${await bucket.listen()}`;
+    try {
+      const steps = [{ ...run("stuck", "{kit}/steps/sleepbrief.mjs"), tries: 1, minutes: 1 }, { ...run("after", "{kit}/steps/write.mjs", "{out}", "1"), tries: 1 }];
+      const { code, stdout } = await runDriver({ steps, base, env: { RIGJOB_MINUTE_MS: "1000", RIGJOB_NO_KILL: "1" } });
+      expect(code).toBe(1);
+      expect(stdout).toContain("did not end after the kill: the try is declared over");
+      expect(JSON.parse(bucket.bodies.get("/done").toString()).steps).toEqual({ stuck: "failed", after: "ok" });
+      expect(files(bucket, "/put/stuck/failed")["stuck.exit.json"]).toContain('"code": -3');
+    } finally {
+      await bucket.close();
+    }
+  }, 30000);
+
+  it("stops at the job's deadline: kills what runs, marks the rest unsent, sends the log and done.json, exits 2", async () => {
+    const bucket = fakeBucket();
+    const base = `http://127.0.0.1:${await bucket.listen()}`;
+    try {
+      const steps = [{ ...run("long", "{kit}/steps/sleep.mjs"), tries: 1 }, { ...run("after", "{kit}/steps/write.mjs", "{out}", "1"), tries: 1 }];
+      const started = Date.now();
+      const { code } = await runDriver({ steps, base, deadlineMinutes: 1, env: { RIGJOB_MINUTE_MS: "1500" } });
+      expect(Date.now() - started).toBeLessThan(15000);
+      expect(code).toBe(2);
+      const done = JSON.parse(bucket.bodies.get("/done").toString());
+      expect(done).toMatchObject({ ok: false, deadlinePassed: true, steps: { long: "unsent", after: "unsent" } });
+      expect(bucket.bodies.get("/log").toString()).toContain("deadline of 1 minutes passed");
+      expect(bucket.bodies.has("/put/after/ok")).toBe(false);
+    } finally {
+      await bucket.close();
+    }
+  }, 30000);
+
+  it("ends at the deadline even when the kill does nothing and the final sending hangs", async () => {
+    const bucket = fakeBucket({ hang: ["/log", "/done"] });
+    const base = `http://127.0.0.1:${await bucket.listen()}`;
+    try {
+      const steps = [{ ...run("long", "{kit}/steps/sleepbrief.mjs"), tries: 1 }];
+      const started = Date.now();
+      const { code, stdout } = await runDriver({ steps, base, deadlineMinutes: 1, env: { RIGJOB_MINUTE_MS: "800", RIGJOB_NO_KILL: "1" } });
+      expect(Date.now() - started).toBeLessThan(15000);
+      expect(code).toBe(2);
+      expect(stdout).toContain("deadline of 1 minutes passed");
+      expect(bucket.bodies.has("/done")).toBe(false);
+    } finally {
+      await bucket.close();
+    }
+  }, 30000);
+
+  it("tries an earlier archive once, not four times, after each later step", async () => {
+    // With every PUT refused: 4 attempts when a step ends, 1 after each later step, and with
+    // sendMinutes 0 no rounds at the end. So a: 4 + 1 + 1, b: 4 + 1, c: 4.
+    const bucket = fakeBucket({ refuse: ["/put/a/ok", "/put/b/ok", "/put/c/ok"] });
+    const base = `http://127.0.0.1:${await bucket.listen()}`;
+    try {
+      const steps = ["a", "b", "c"].map((name) => ({ ...run(name, "{kit}/steps/write.mjs", "{out}", "1"), tries: 1 }));
+      const { code } = await runDriver({ steps, base, sendMinutes: 0 });
+      expect(code).toBe(2);
+      expect(["a", "b", "c"].map((name) => bucket.attempts(`/put/${name}/ok`))).toEqual([6, 5, 4]);
+    } finally {
+      await bucket.close();
+    }
+  }, 30000);
+
+  it("takes a time knob only with RIGJOB_TEST=1 and only a finite value above 0", async () => {
+    const bucket = fakeBucket();
+    const base = `http://127.0.0.1:${await bucket.listen()}`;
+    try {
+      // A knob that were taken would kill the try at once (a minute of 1 ms, or of 0), and the step would fail.
+      const steps = [{ ...run("a", "{kit}/steps/write.mjs", "{out}", "1"), tries: 1 }];
+      const off = await runDriver({ steps, base, env: { RIGJOB_TEST: "0", RIGJOB_MINUTE_MS: "1" } });
+      expect(off.code).toBe(0);
+      const bad = await runDriver({ steps, base, env: { RIGJOB_MINUTE_MS: "", RIGJOB_PUT_TIMEOUT_MS: "abc", RIGJOB_BEAT_MS: "-5" } });
+      expect(bad.code).toBe(0);
+      expect(JSON.parse(bucket.bodies.get("/done").toString()).steps).toEqual({ a: "ok" });
     } finally {
       await bucket.close();
     }

@@ -233,10 +233,14 @@ describe("start", () => {
     expect(soon.named("ssm", "send-command")).toHaveLength(0);
   });
 
-  it("passes --send-minutes into the plan", async () => {
+  it("passes --send-minutes and --deadline-minutes into the plan, and works the deadline out when none is given", async () => {
     const aws = fakeAws();
-    await start(startArgs(aws, { sendMinutes: 45 }));
-    expect(uploadedPlan(aws).plan.sendMinutes).toBe(45);
+    await start(startArgs(aws, { sendMinutes: 45, deadlineMinutes: 600 }));
+    expect(uploadedPlan(aws).plan).toMatchObject({ sendMinutes: 45, deadlineMinutes: 600 });
+    const plain = fakeAws();
+    await start(startArgs(plain));
+    expect(uploadedPlan(plain).plan.deadlineMinutes).toBe(2 * 30 + 3 * 30 + 2 * 30 + 30 + 15);
+    expect(await start(startArgs(fakeAws(), { deadlineMinutes: 3000 }))).toBe(2);
   });
 
   it("refuses to start a job another machine seems to be running, unless forced", async () => {
@@ -465,5 +469,8 @@ describe("parseJobArgs", () => {
     expect(parseJobArgs(["setup", "--bucket", "b", "--days", "0"]).error).toMatch(/--days/);
     expect(parseJobArgs(["setup", "--bucket", "b", "--wat"]).error).toBeTruthy();
     expect(parseJobArgs(["start", "j", "--bucket", "b", "--instance", "i", "--send-minutes", "0"]).error).toMatch(/--send-minutes/);
+    expect(parseJobArgs(["start", "j", "--bucket", "b", "--instance", "i", "--deadline-minutes", "2881"]).error).toMatch(/--deadline-minutes/);
+    expect(parseJobArgs(["start", "j", "--bucket", "b", "--instance", "i", "--deadline-minutes", "0"]).error).toMatch(/--deadline-minutes/);
+    expect(parseJobArgs(["start", "j", "--bucket", "b", "--instance", "i", "--deadline-minutes", "90"]).options.deadlineMinutes).toBe(90);
   });
 });

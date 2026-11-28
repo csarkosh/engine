@@ -76,6 +76,15 @@ export const DEFAULT_TRIES = 2;
 export const DEFAULT_MINUTES = 30;
 /** How many minutes the driver goes on trying to send archives that could not be sent, at the end. */
 export const DEFAULT_SEND_MINUTES = 30;
+/** The longest a job's deadline may be, in minutes. */
+export const MAX_DEADLINE_MINUTES = 2880;
+
+/** The job's deadline in minutes when the plan does not say: the sum over the steps of minutes x
+ * tries, plus the wait for unsent archives, plus 15 (at most `MAX_DEADLINE_MINUTES`). */
+export function defaultDeadlineMinutes(steps, sendMinutes = DEFAULT_SEND_MINUTES) {
+  const run = steps.reduce((sum, step) => sum + (step.minutes ?? DEFAULT_MINUTES) * (step.tries ?? DEFAULT_TRIES), 0);
+  return Math.min(MAX_DEADLINE_MINUTES, Math.ceil(run + sendMinutes + 15));
+}
 
 // ---------------------------------------------------------------- the bucket's layout
 
@@ -131,12 +140,14 @@ export function kitFiles(kit) {
 
 /** The plan the driver reads (`plan.json` in the kit). `steps` are the steps to run, from the
  * definition; `urls` is `{ put: { "<step>": { ok, failed } }, progress, log, done }`; `sendMinutes`
- * is how long, at the end, the driver goes on sending what could not be sent. */
-export function buildPlan({ name, port = 9222, sendMinutes = DEFAULT_SEND_MINUTES, steps, urls }) {
+ * is how long, at the end, the driver goes on sending what could not be sent; `deadlineMinutes` is
+ * when the driver gives up on the whole job (by default `defaultDeadlineMinutes`). */
+export function buildPlan({ name, port = 9222, sendMinutes = DEFAULT_SEND_MINUTES, deadlineMinutes, steps, urls }) {
   return {
     name,
     port,
     sendMinutes,
+    deadlineMinutes: deadlineMinutes ?? defaultDeadlineMinutes(steps, sendMinutes),
     steps: steps.map((step) => ({ name: step.name, run: step.run, tries: step.tries ?? DEFAULT_TRIES, minutes: step.minutes ?? DEFAULT_MINUTES })),
     put: urls.put,
     progress: urls.progress,
@@ -430,6 +441,8 @@ export function statusText(status, progress = null, lines = 8) {
   else if (heard < LIVE_MINUTES) out.push(`  state:  RUNNING (${ago})`);
   else if (heard > GONE_MINUTES) out.push(`  state:  no word for ${heard} minutes: the machine may have ended; start again runs what is left`);
   else out.push(`  state:  quiet (${ago}); it may be in a long step`);
+  const deadline = status.finished ? null : (progress ?? "").match(/the job's deadline is (\S+) \((\d+) minutes\)/);
+  if (deadline) out.push(`  deadline: ${deadline[1]} (${deadline[2]} minutes after the start); then the driver stops and the machine ends`);
   if (status.finished && ago !== "") out.push(`  ${ago}`);
   const note = (progress ?? "").trimEnd();
   if (note !== "") out.push(`  progress note, last lines:`, ...note.split("\n").slice(-lines).map((line) => `    ${line}`));

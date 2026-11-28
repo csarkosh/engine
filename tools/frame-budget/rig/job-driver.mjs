@@ -32,22 +32,40 @@
 // use Chrome, or during the retries above.
 //
 // Exit code: 0 every step ok and sent; 1 every archive sent but some step failed; 2 something still
-// unsent after the wait, or the driver itself crashed.
+// unsent after the wait, the deadline passed, or the driver itself crashed. A kit that cannot be
+// read ends the driver before any address is known: nothing can be sent, and the machine ends.
 //
-// plan.json: { name, port, sendMinutes, steps: [{ name, run, tries, minutes }], put: { "<step>": { ok, failed } }, progress, log, done }
+// plan.json: { name, port, sendMinutes, deadlineMinutes, steps: [{ name, run, tries, minutes }], put: { "<step>": { ok, failed } }, progress, log, done }
 //
-// For the tests: RIGJOB_RETRY_MS (the first wait between a PUT's attempts, 5000), RIGJOB_BEAT_MS
-// (the progress note's interval, 30000), RIGJOB_SEND_WAIT_MS (the wait between the final sending
-// rounds, 60000), RIGJOB_MINUTE_MS (a step's minute, 60000), RIGJOB_FS_WAIT_MS (the wait between
-// tries to empty a directory, 1000) and RIGJOB_PUT_TIMEOUT_MS (every PUT's timeout).
+// The whole job has a deadline, `deadlineMinutes` of the plan (by default the sum over the steps
+// of minutes x tries, plus sendMinutes, plus 15; `start --deadline-minutes` sets it). When it
+// passes, the driver kills what is running, marks the steps not finished `unsent` in `done.json`
+// with a line in the log, tries once to PUT `log.txt` and `done.json`, and exits 2; 90 s after the
+// deadline a second timer ends the process whatever is happening, so nothing in the final sending
+// can hold it. It is the last line of defence against a hung driver billing until the rig's
+// run-time cap, now that the held connection keeps the idle watchdog off. A try that has been
+// killed is declared over after a 10 s grace even if its process never reports its end.
+//
+// For the tests, honoured only when RIGJOB_TEST=1 and only as a finite number above 0:
+// RIGJOB_RETRY_MS (the first wait between a PUT's attempts, 5000), RIGJOB_BEAT_MS (the progress
+// note's interval, 30000), RIGJOB_SEND_WAIT_MS (the wait between the final sending rounds, 60000),
+// RIGJOB_MINUTE_MS (a minute of the plan's, 60000; the kill grace and the deadline's 90 s scale
+// with it), RIGJOB_FS_WAIT_MS (the wait between tries to empty a directory, 1000) and
+// RIGJOB_PUT_TIMEOUT_MS (every PUT's timeout); RIGJOB_NO_KILL=1 makes a kill do nothing.
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const env = (name, fallback) => (process.env[name] === undefined ? fallback : Number(process.env[name]));
+const testing = process.env.RIGJOB_TEST === "1";
+/** A test knob: its value when RIGJOB_TEST=1 and it is a finite number above 0, else `fallback`. */
+const env = (name, fallback) => {
+  const value = Number(process.env[name]);
+  return testing && process.env[name] !== undefined && Number.isFinite(value) && value > 0 ? value : fallback;
+};
+const noKill = testing && process.env.RIGJOB_NO_KILL === "1";
 const retryMs = env("RIGJOB_RETRY_MS", 5000);
 const beatMs = env("RIGJOB_BEAT_MS", 30000);
 const sendWaitMs = env("RIGJOB_SEND_WAIT_MS", 60000);
@@ -162,12 +180,16 @@ async function freshDirectory(path) {
   throw last;
 }
 
-/** Kills a child and whatever it started. */
+/** Kills a child and whatever it started; a failure is logged, never thrown. */
 function killTree(child) {
+  if (noKill || child === null || child.pid === undefined) return;
   try {
-    if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
-    else process.kill(-child.pid, "SIGKILL");
-  } catch {
+    if (process.platform === "win32") {
+      const run = spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, timeout: 15000 });
+      if (run.error || run.status !== 0) say(`taskkill of ${child.pid} failed: ${run.error?.message ?? `exit ${run.status}`}`);
+    } else process.kill(-child.pid, "SIGKILL");
+  } catch (error) {
+    say(`kill of ${child.pid} failed: ${error.message}`);
     try {
       child.kill("SIGKILL");
     } catch {
@@ -176,35 +198,62 @@ function killTree(child) {
   }
 }
 
-/** One try of a step: resolves to the exit code (-1 when the command could not start, -3 when it
- * ran over `limitMs` and was killed). */
+/** Appends to a step's log; a failure is told in the driver's own log, never thrown. */
+function note(log, text) {
+  try {
+    appendFileSync(log, text);
+  } catch (error) {
+    say(`cannot write ${log}: ${error.message}`);
+  }
+}
+
+let activeChild = null;
+/** One try of a step: resolves, exactly once, to the exit code (-1 when the command could not
+ * start, -3 when it ran over `limitMs` and was killed; a killed child that does not report its end
+ * within 10 s is declared over all the same). */
 function runOnce(argv, log, limitMs, minutes) {
-  return new Promise((done) => {
-    const fd = openSync(log, "a");
-    let child;
+  return new Promise((resolveTry) => {
+    let settled = false;
+    let fd = null;
+    let timer = null;
+    let grace = null;
+    let timedOut = false;
+    const finish = (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(grace);
+      activeChild = null;
+      try {
+        if (fd !== null) closeSync(fd);
+      } catch {
+        // Not worth more than this.
+      }
+      resolveTry(code);
+    };
+    let child = null;
     try {
+      fd = openSync(log, "a");
       child = spawn(argv[0], argv.slice(1), { cwd: here, stdio: ["ignore", fd, fd], windowsHide: true, detached: process.platform !== "win32" });
     } catch (error) {
-      closeSync(fd);
-      writeFileSync(log, `could not start ${argv[0]}: ${error.message}\n`, { flag: "a" });
-      return done(-1);
+      note(log, `could not start ${argv[0]}: ${error.message}\n`);
+      return finish(-1);
     }
-    let timedOut = false;
-    const timer = setTimeout(() => {
+    activeChild = child;
+    timer = setTimeout(() => {
       timedOut = true;
-      writeFileSync(log, `\ntimed out after ${minutes} minutes: killed\n`, { flag: "a" });
+      note(log, `\ntimed out after ${minutes} minutes: killed\n`);
       killTree(child);
+      grace = setTimeout(() => {
+        say(`${argv[0]} did not end after the kill: the try is declared over`);
+        finish(-3);
+      }, 10000 * minuteMs / 60000);
     }, limitMs);
     child.on("error", (error) => {
-      clearTimeout(timer);
-      writeFileSync(log, `could not run ${argv[0]}: ${error.message}\n`, { flag: "a" });
-      done(-1);
+      note(log, `could not run ${argv[0]}: ${error.message}\n`);
+      finish(-1);
     });
-    child.on("close", (code, signal) => {
-      clearTimeout(timer);
-      closeSync(fd);
-      done(timedOut ? -3 : (code ?? (signal === null ? -1 : -2)));
-    });
+    child.on("close", (code, signal) => finish(timedOut ? -3 : (code ?? (signal === null ? -1 : -2))));
   });
 }
 
@@ -294,7 +343,7 @@ async function runStep(step) {
   active = { name: step.name, log };
   try {
     rmSync(log, { force: true });
-    while (used < tries && code !== 0) {
+    while (used < tries && code !== 0 && !stopping) {
       used++;
       out = await freshDirectory(join(here, "_rigjob", "out", step.name));
       const argv = step.run.map((arg) => lib.substitute(arg, { node: process.execPath, kit: here, port: plan.port ?? 9222, out }));
@@ -327,9 +376,42 @@ async function runStep(step) {
     }
   }
   await send(step.name, { attempts: 4 });
-  // The ones that could not be sent before get another try now.
-  for (const earlier of [...pending.keys()]) if (earlier !== step.name) await send(earlier, { attempts: 4 });
+  // The ones that could not be sent before get one more attempt each now. With every PUT refused,
+  // an archive is attempted 4 times when its step ends, once after each later step, and then by the
+  // end's rounds (one attempt each, every sendWaitMs, for sendMinutes).
+  for (const earlier of [...pending.keys()]) if (earlier !== step.name) await send(earlier, { attempts: 1 });
   await progress();
+}
+
+let stopping = false;
+const skippedOf = () => Object.fromEntries(Object.entries(skippedFiles).filter(([, files]) => files.length > 0));
+/** done.json's text; built from what is known, and from the steps alone if that cannot be. */
+function doneText(ok, extra = {}) {
+  const endedAt = new Date().toISOString();
+  try {
+    return JSON.stringify({ ok, steps: results, skipped: skippedOf(), ...extra, endedAt }) + "\n";
+  } catch {
+    return JSON.stringify({ ok, steps: results, endedAt }) + "\n";
+  }
+}
+
+/** The job's deadline: what runs is killed, the log and done.json are sent once, the process ends
+ * with 2; a second timer ends it 90 s later whatever the sending is doing. */
+function startDeadline(minutes) {
+  const at = new Date(Date.now() + minutes * minuteMs).toISOString();
+  say(`the job's deadline is ${at} (${minutes} minutes)`);
+  setTimeout(async () => {
+    stopping = true;
+    setTimeout(() => process.exit(2), (90000 * minuteMs) / 60000);
+    say(`the job's deadline of ${minutes} minutes passed: stopping what runs; steps not finished are unsent`);
+    killTree(activeChild);
+    try {
+      await put(plan.log, lines.join("\n") + "\n", "the log", { attempts: 1 });
+      await put(plan.done, doneText(false, { deadlinePassed: true }), "done.json", { attempts: 1 });
+    } finally {
+      process.exit(2);
+    }
+  }, minutes * minuteMs);
 }
 
 async function main() {
@@ -347,14 +429,16 @@ async function main() {
   }
   plan = JSON.parse(readFileSync(join(here, "plan.json"), "utf8"));
   const port = plan.port ?? 9222;
-  holdSocket = holdConnection(port);
   for (const step of plan.steps) results[step.name] = "unsent";
+  holdSocket = holdConnection(port);
   beat = setInterval(progress, beatMs);
+  startDeadline(plan.deadlineMinutes ?? lib.defaultDeadlineMinutes(plan.steps, plan.sendMinutes));
   say(`plan ${plan.name}: ${plan.steps.length} steps, Chrome on 127.0.0.1:${port}, node ${process.version} on ${process.platform}`);
   await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(3000) })
     .then(async (r) => say(`Chrome answers on ${port}: ${(await r.json()).Browser ?? r.status}`))
     .catch((error) => say(`NO ANSWER from Chrome on ${port}: ${error.message}`));
   for (const step of plan.steps) {
+    if (stopping) break;
     try {
       await runStep(step);
     } catch (error) {
@@ -364,7 +448,7 @@ async function main() {
   // What could not be sent is tried again every sendWaitMs, for the plan's sendMinutes.
   const deadline = Date.now() + (plan.sendMinutes ?? lib.DEFAULT_SEND_MINUTES) * minuteMs;
   if (pending.size > 0) say(`${pending.size} archive(s) not sent; trying again every ${Math.round(sendWaitMs / 1000)} s for up to ${plan.sendMinutes ?? lib.DEFAULT_SEND_MINUTES} minutes`);
-  while (pending.size > 0 && Date.now() < deadline) {
+  while (pending.size > 0 && Date.now() < deadline && !stopping) {
     await sleep(sendWaitMs);
     for (const step of [...pending.keys()]) await send(step, { attempts: 1 });
   }
@@ -376,16 +460,19 @@ try {
   crashed = true;
   say(`the driver crashed: ${error.stack ?? error}`);
 } finally {
-  if (beat !== null) clearInterval(beat);
-  const values = Object.values(results);
-  const ok = !crashed && values.every((state) => state === "ok");
-  const lost = crashed || values.includes("unsent");
-  say(ok ? "ALL DONE" : lost ? `DONE WITH ${values.filter((state) => state === "unsent").length} STEP(S) LOST` : `DONE WITH ${values.filter((state) => state !== "ok").length} STEP(S) FAILED`);
-  if (plan !== null) {
-    await put(plan.log, lines.join("\n") + "\n", "the log");
-    await put(plan.done, JSON.stringify({ ok, steps: results, skipped: Object.fromEntries(Object.entries(skippedFiles).filter(([, files]) => files.length > 0)), endedAt: new Date().toISOString() }) + "\n", "done.json");
-    await progress();
+  if (!stopping) {
+    if (beat !== null) clearInterval(beat);
+    const values = Object.values(results);
+    const ok = !crashed && values.every((state) => state === "ok");
+    const lost = crashed || values.includes("unsent");
+    const body = doneText(ok);
+    say(ok ? "ALL DONE" : lost ? `DONE WITH ${values.filter((state) => state === "unsent").length} STEP(S) LOST` : `DONE WITH ${values.filter((state) => state !== "ok").length} STEP(S) FAILED`);
+    if (plan !== null) {
+      await put(plan.log, lines.join("\n") + "\n", "the log");
+      await put(plan.done, body, "done.json");
+      await progress();
+    }
+    if (holdSocket !== null) holdSocket();
+    process.exit(ok ? 0 : lost ? 2 : 1);
   }
-  if (holdSocket !== null) holdSocket();
-  process.exit(ok ? 0 : lost ? 2 : 1);
 }

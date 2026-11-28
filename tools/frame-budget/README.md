@@ -213,7 +213,7 @@ never gets to 0 is a failure, and the job goes on to the next step.
 
 ```bash
 node engine/tools/frame-budget/rig/job.mjs setup   --bucket my-rig-runs [--region us-east-1] [--days 7]
-node engine/tools/frame-budget/rig/job.mjs start   jobs/night.json --bucket my-rig-runs --instance i-0123456789abcdef0 [--port 9222] [--no-shutdown] [--expires-hours 72] [--send-minutes 30] [--force]
+node engine/tools/frame-budget/rig/job.mjs start   jobs/night.json --bucket my-rig-runs --instance i-0123456789abcdef0 [--port 9222] [--no-shutdown] [--expires-hours 72] [--send-minutes 30] [--deadline-minutes N] [--force]
 node engine/tools/frame-budget/rig/job.mjs status  night-round --bucket my-rig-runs
 node engine/tools/frame-budget/rig/job.mjs collect night-round --bucket my-rig-runs --out runs/night-round
 ```
@@ -228,10 +228,10 @@ node engine/tools/frame-budget/rig/job.mjs collect night-round --bucket my-rig-r
   that sign the addresses the rig uses); an address made from temporary credentials stops working
   when they end, so `start` shortens the job's addresses to that time and says so. It refuses a job
   whose progress note is under three minutes old and has no `done.json`, which another machine is
-  running, unless `--force`.
+  running, unless `--force`. `--deadline-minutes` (1 to 2880) is the job's deadline, below.
 - `status` prints how many steps are in, which failed, which are left, which were lost (see below),
   the files each step skipped, whether the job has ended, when the rig was last heard from, and the
-  last lines of its progress note. With no `done.json`, a note under 3 minutes old reads RUNNING, and
+  last lines of its progress note, and while the job runs, its deadline. With no `done.json`, a note under 3 minutes old reads RUNNING, and
   one over 10 reads "no word for N minutes: the machine may have ended; `start` again runs what is
   left". Exit code 0: ended with every step in. 3: steps left and the job has not ended. 1: ended
   with a step missing.
@@ -244,7 +244,9 @@ node engine/tools/frame-budget/rig/job.mjs collect night-round --bucket my-rig-r
   fetched. Safe to run any number of times, while the job runs or long after. It prints the status.
 
 On the rig the job is a scheduled task, `rigjob-<name>`, run as SYSTEM with no time limit, so it
-outlives the command that started it. It runs `driver.mjs` in `C:\rigjob\<name>`, which unpacks the
+outlives the command that started it. Starting a job first cancels a shutdown still pending on that
+machine (the previous job's countdown); if the bootstrap then fails, nothing replaces it, and the
+idle watchdog is the backstop. It runs `driver.mjs` in `C:\rigjob\<name>`, which unpacks the
 kit and runs the steps in order. Each step's log, its exit record (`code`, `tries`, the times,
 `skipped`) and everything it wrote under `{out}` are packed into one archive and PUT to the bucket
 the moment the step ends: to `steps/<step>.tgz` when the last try exited 0, otherwise to
@@ -267,8 +269,19 @@ The driver holds one idle TCP connection to the rig Chrome's port for its whole 
 again whenever it closes. The rig's idle watchdog (`rig/idle-stop.ps1`) ends the machine 15 minutes
 after the last connection to 9222 closes; this connection means the watchdog cannot cut a job
 between steps, during a step that does not use Chrome, or during the retries above. Behind it stay
-each step's `minutes` and the rig's run-time cap. The driver sends a progress note every 30 s and
-after each step.
+each step's `minutes`, the job's deadline and the rig's run-time cap. The driver sends a progress
+note every 30 s and after each step.
+
+A try that is killed for running over its `minutes` is declared over after a 10 s grace even if its
+process never reports its end (a failed `taskkill` is logged), so a step cannot hang the job. The
+whole job has a deadline, `--deadline-minutes` (by default the sum over the steps of `minutes` x
+`tries`, plus `--send-minutes`, plus 15): when it passes, the driver kills what is running, marks the
+steps not finished `unsent` in `done.json` with a line in the log saying so, tries once to send
+`log.txt` and `done.json`, and exits 2; 90 s later a second timer ends the process whatever the
+sending is doing. The wrapper then shuts the machine down. The earlier archives that could not be
+sent get one more attempt after each later step, and the end's rounds after the last. A kit that
+cannot be read ends the driver before any address is known: nothing is sent, the machine ends, and
+`status` shows "no word".
 
 To pick a job up later, run `status`, and `collect` for what is in. To go on after the machine ended
 (a failure, an expired cap, a lost machine), make another rig with Chrome on 9222 and run `start`
@@ -446,6 +459,12 @@ given once for each root (the game's own source, and the engine's, wherever it s
 under any root. The files must be the revision the build came from. A method of a class or an object,
 `export default function` and `var`/`let` functions are not declarations it knows: time in them is
 named after the declaration above them.
+
+A file is looked up by every tail of its whole path, so two roots with a file of the same tail are
+told apart by the root's own name: `../../node_modules/@csarkosh/engine/src/sim/a.ts` goes to the
+file under a root named `.../engine`, and `../engine/src/sim/a.ts` the same. Where two files fit a
+path equally (`../../src/sim/a.ts` with both roots holding one) it is never guessed: the path is
+counted as not found and named in a warning ("ambiguous").
 
 It prints the profile's total, idle (`(idle)` samples) and busy seconds, and for each named function
 the inclusive seconds (a sample counts once for each named function anywhere on its stack), the share

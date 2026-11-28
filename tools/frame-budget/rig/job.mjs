@@ -6,7 +6,7 @@
 // line. See "A job that runs by itself on the rig" in tools/frame-budget/README.md.
 //
 //   node <engine>/tools/frame-budget/rig/job.mjs setup   --bucket <b> [--region us-east-1] [--days 7]
-//   node <engine>/tools/frame-budget/rig/job.mjs start   <job.json> --bucket <b> --instance <i-...> [--region us-east-1] [--port 9222] [--no-shutdown] [--expires-hours 72] [--send-minutes 30] [--force]
+//   node <engine>/tools/frame-budget/rig/job.mjs start   <job.json> --bucket <b> --instance <i-...> [--region us-east-1] [--port 9222] [--no-shutdown] [--expires-hours 72] [--send-minutes 30] [--deadline-minutes N] [--force]
 //   node <engine>/tools/frame-budget/rig/job.mjs status  <name> --bucket <b> [--region us-east-1]
 //   node <engine>/tools/frame-budget/rig/job.mjs collect <name> --bucket <b> --out <dir> [--region us-east-1]
 //
@@ -18,7 +18,9 @@
 //   command has ended (seconds, at most three minutes). Exit 0 also when nothing is left. It refuses
 //   a job another machine seems to be running (a progress note under three minutes old and no
 //   done.json) unless --force. --send-minutes is how long the rig goes on sending archives it could
-//   not send, at the end, before it gives up and the machine ends.
+//   not send, at the end, before it gives up and the machine ends. --deadline-minutes (1 to 2880) is
+//   when the driver gives up on the whole job, kills what runs and ends it (by default the sum of
+//   each step's minutes x tries, plus --send-minutes, plus 15).
 // status: where the job stands, and when the rig last wrote its progress note. Exit 0 finished with
 //   every step in, 3 while steps are left and the job has not ended, 1 finished with a step missing.
 // collect: downloads every step's archive not yet collected, or changed since (by its ETag), into
@@ -133,7 +135,7 @@ const TERMINAL = new Set(["Success", "Failed", "TimedOut", "Cancelled", "Cancell
 
 /** `start`: returns the exit code. */
 export async function start({
-  aws: awsCall, jobPath, bucket, instance, region, port = 9222, shutdown = true, expiresHours = 72, sendMinutes = 30, force = false, cwd = process.cwd(),
+  aws: awsCall, jobPath, bucket, instance, region, port = 9222, shutdown = true, expiresHours = 72, sendMinutes = 30, deadlineMinutes, force = false, cwd = process.cwd(),
   now = () => new Date(), sleep = sleepFor, log, pollMs = 3000, waitLimitMs = 180000, scriptPath = "node <engine>/tools/frame-budget/rig/job.mjs",
 }) {
   let job;
@@ -146,6 +148,10 @@ export async function start({
   const problems = jobProblems(job);
   if (problems.length > 0) {
     for (const problem of problems) log(`job definition: ${problem}`);
+    return 2;
+  }
+  if (deadlineMinutes !== undefined && !(Number.isInteger(deadlineMinutes) && deadlineMinutes >= 1 && deadlineMinutes <= 2880)) {
+    log("--deadline-minutes is a whole number from 1 to 2880");
     return 2;
   }
   if (!Number.isInteger(expiresHours) || expiresHours < 1 || expiresHours > 168) {
@@ -199,7 +205,7 @@ export async function start({
     log: sign("PUT", jobKey(job.name, "log"), seconds),
     done: sign("PUT", jobKey(job.name, "done"), seconds),
   };
-  const kit = buildKit([...pairs, ["plan.json", Buffer.from(JSON.stringify(buildPlan({ name: job.name, port, sendMinutes, steps: left, urls }), null, 2))]]);
+  const kit = buildKit([...pairs, ["plan.json", Buffer.from(JSON.stringify(buildPlan({ name: job.name, port, sendMinutes, deadlineMinutes, steps: left, urls }), null, 2))]]);
 
   // A done.json of an earlier run would say the job had ended while this one starts.
   if (keys.includes(jobKey(job.name, "done"))) awsCall(["s3", "rm", s3(bucket, jobKey(job.name, "done")), "--region", region, "--only-show-errors"]);
@@ -343,7 +349,7 @@ export function collect({ aws: awsCall, name, bucket, region, out, log, now = ()
 
 const USAGE = `usage:
   job.mjs setup   --bucket <b> [--region us-east-1] [--days 7]
-  job.mjs start   <job.json> --bucket <b> --instance <i-...> [--region us-east-1] [--port 9222] [--no-shutdown] [--expires-hours 72] [--send-minutes 30] [--force]
+  job.mjs start   <job.json> --bucket <b> --instance <i-...> [--region us-east-1] [--port 9222] [--no-shutdown] [--expires-hours 72] [--send-minutes 30] [--deadline-minutes N] [--force]
   job.mjs status  <name> --bucket <b> [--region us-east-1]
   job.mjs collect <name> --bucket <b> --out <dir> [--region us-east-1]`;
 
@@ -363,6 +369,7 @@ export function parseJobArgs(argv) {
         "no-shutdown": { type: "boolean", default: false },
         "expires-hours": { type: "string", default: "72" },
         "send-minutes": { type: "string", default: "30" },
+        "deadline-minutes": { type: "string" },
         force: { type: "boolean", default: false },
         out: { type: "string" },
       },
@@ -387,7 +394,9 @@ export function parseJobArgs(argv) {
   if (Number.isNaN(expiresHours)) return { error: "--expires-hours is a whole number" };
   const sendMinutes = whole(o["send-minutes"]);
   if (!(sendMinutes >= 1 && sendMinutes <= 720)) return { error: "--send-minutes is a whole number from 1 to 720" };
-  return { command, positional, options: { bucket: o.bucket, region: o.region, days, instance: o.instance, port, shutdown: !o["no-shutdown"], expiresHours, sendMinutes, force: o.force, out: o.out } };
+  const deadlineMinutes = o["deadline-minutes"] === undefined ? undefined : whole(o["deadline-minutes"]);
+  if (deadlineMinutes !== undefined && !(deadlineMinutes >= 1 && deadlineMinutes <= 2880)) return { error: "--deadline-minutes is a whole number from 1 to 2880" };
+  return { command, positional, options: { bucket: o.bucket, region: o.region, days, instance: o.instance, port, shutdown: !o["no-shutdown"], expiresHours, sendMinutes, deadlineMinutes, force: o.force, out: o.out } };
 }
 
 async function main() {
@@ -400,7 +409,7 @@ async function main() {
   const log = (text) => process.stdout.write(`${text}\n`);
   try {
     if (command === "setup") process.exitCode = setup({ aws, bucket: o.bucket, region: o.region, days: o.days, log });
-    else if (command === "start") process.exitCode = await start({ aws, jobPath: positional[0], bucket: o.bucket, instance: o.instance, region: o.region, port: o.port, shutdown: o.shutdown, expiresHours: o.expiresHours, sendMinutes: o.sendMinutes, force: o.force, log, scriptPath: `node ${process.argv[1]}` });
+    else if (command === "start") process.exitCode = await start({ aws, jobPath: positional[0], bucket: o.bucket, instance: o.instance, region: o.region, port: o.port, shutdown: o.shutdown, expiresHours: o.expiresHours, sendMinutes: o.sendMinutes, deadlineMinutes: o.deadlineMinutes, force: o.force, log, scriptPath: `node ${process.argv[1]}` });
     else if (command === "status") process.exitCode = status({ aws, name: positional[0], bucket: o.bucket, region: o.region, log });
     else process.exitCode = collect({ aws, name: positional[0], bucket: o.bucket, region: o.region, out: o.out, log });
   } catch (error) {

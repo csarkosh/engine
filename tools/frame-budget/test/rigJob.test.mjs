@@ -8,6 +8,7 @@ import {
   bootstrapScript,
   buildKit,
   buildPlan,
+  defaultDeadlineMinutes,
   jobIsLive,
   jobKey,
   jobProblems,
@@ -118,6 +119,7 @@ describe("the kit and the plan", () => {
       name: "j",
       port: 9222,
       sendMinutes: 30,
+      deadlineMinutes: 2 * 30 + 3 * 30 + 30 + 15,
       steps: [
         { name: "warm", run: job.steps[0].run, tries: 2, minutes: 30 },
         { name: "cull.a", run: job.steps[1].run, tries: 3, minutes: 30 },
@@ -128,6 +130,7 @@ describe("the kit and the plan", () => {
       done: "d",
     });
     expect(buildPlan({ name: "j", port: 9444, steps: [], urls }).port).toBe(9444);
+    expect(buildPlan({ name: "j", deadlineMinutes: 77, steps: [], urls }).deadlineMinutes).toBe(77);
     expect(buildPlan({ name: "j", sendMinutes: 5, steps: [{ name: "x", run: ["a"], minutes: 9 }], urls })).toMatchObject({ sendMinutes: 5, steps: [{ minutes: 9 }] });
   });
 
@@ -136,6 +139,14 @@ describe("the kit and the plan", () => {
     expect(substitute("{node}", c)).toBe("/n/node");
     expect(substitute("--remote={port}:{port}", c)).toBe("--remote=9222:9222");
     expect(substitute("{kit}/a.mjs {out}", c)).toBe("/k/a.mjs /o");
+  });
+});
+
+describe("defaultDeadlineMinutes", () => {
+  it("is the sum of minutes x tries, plus the wait for unsent archives, plus 15, at most 2880", () => {
+    expect(defaultDeadlineMinutes([{ minutes: 10, tries: 2 }, { minutes: 5, tries: 1 }], 30)).toBe(20 + 5 + 30 + 15);
+    expect(defaultDeadlineMinutes([{}], 0)).toBe(2 * 30 + 15);
+    expect(defaultDeadlineMinutes([{ minutes: 720, tries: 5 }], 30)).toBe(2880);
   });
 });
 
@@ -355,6 +366,13 @@ describe("jobStatus and statusText", () => {
     expect(text).toContain("RUNNING (last heard 1 minute ago)");
     expect(text).toContain("    line2\n    line3");
     expect(text).not.toContain("line1");
+  });
+
+  it("prints the deadline from the progress note while the job has not ended", () => {
+    const note = "10:00:00 the job's deadline is 2026-01-01T14:00:00.000Z (120 minutes)\n10:00:01 start a\n";
+    expect(statusText(jobStatus(job, [key("job")], null, ago(1)), note)).toContain("deadline: 2026-01-01T14:00:00.000Z (120 minutes after the start)");
+    const ended = jobStatus(job, job.steps.map((s) => key("step", s.name)), { ok: true, steps: {}, endedAt: "e" }, ago(1));
+    expect(statusText(ended, note)).not.toContain("deadline:");
   });
 
   it("tells a live job from one that has gone quiet or never spoke", () => {

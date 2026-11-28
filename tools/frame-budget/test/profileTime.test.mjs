@@ -182,6 +182,46 @@ describe("profile-time.mjs", () => {
     expect(JSON.parse(r.stdout).functions.leaf.seen).toBe(true);
   }, 30000);
 
+  describe("two roots with a file of the same tail", () => {
+    // The game has its own src/sim/a.ts, the engine another: the engine's functions are outer, inner, leaf.
+    const GAME_SOURCE = "function gameFn1() {}\nfunction gameFn2() {}\nfunction gameFn3() {}\nfunction gameFn4() {}\nfunction gameFn5() {}\nfunction gameFn6() {}\nfunction gameFn7() {}\nfunction gameFn8() {}\n";
+    const both = (source, ...extra) => {
+      mkdirSync(join(dir, "game", "src", "sim"), { recursive: true });
+      mkdirSync(join(dir, "engine", "src", "sim"), { recursive: true });
+      writeFileSync(join(dir, "game", "src", "sim", "a.ts"), GAME_SOURCE);
+      writeFileSync(join(dir, "engine", "src", "sim", "a.ts"), SOURCE);
+      writeFileSync(join(dir, "maps", "index-1.js.map"), JSON.stringify({ version: 3, sources: [source], mappings: encode([[[0, 0, 0, 0], [100, 0, 3, 0], [200, 0, 7, 0]]]) }));
+      return spawnSync(process.execPath, [SCRIPT, join(dir, "p.cpuprofile"), "--maps", join(dir, "maps"), "--sources", join(dir, "game"), "--sources", join(dir, "engine"), "--functions", "outer,inner,leaf,gameFn4", "--json", ...extra], { encoding: "utf8" });
+    };
+
+    it("sends a node_modules path to the root whose own name matches, not the first root's file", () => {
+      const r = both("../../node_modules/@csarkosh/engine/src/sim/a.ts");
+      expect(r.status).toBe(0);
+      const json = JSON.parse(r.stdout);
+      expect(json.functions.leaf.seen).toBe(true);
+      expect(json.functions.inner.seen).toBe(true);
+      expect(json.functions.gameFn4.seen).toBe(false);
+    }, 30000);
+
+    it("does the same for a sibling checkout named in a relative path", () => {
+      const json = JSON.parse(both("../engine/src/sim/a.ts").stdout);
+      expect(json.functions.leaf.seen).toBe(true);
+      expect(json.functions.gameFn4.seen).toBe(false);
+    }, 30000);
+
+    it("does not guess when the path fits both equally: counted as not found, named as ambiguous", () => {
+      const r = both("../../src/sim/a.ts");
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain("ambiguous");
+      expect(r.stderr).toContain(join(dir, "game", "src", "sim", "a.ts"));
+      expect(r.stderr).toContain(join(dir, "engine", "src", "sim", "a.ts"));
+      const json = JSON.parse(r.stdout);
+      expect(json.functions.leaf.seen).toBe(false);
+      expect(json.functions.gameFn4.seen).toBe(false);
+      expect(json.unresolved).toBeGreaterThan(0);
+    }, 30000);
+  });
+
   it("warns on stderr, naming sources not found, and exits 2 when most busy time has no source file", () => {
     writeFileSync(join(dir, "maps", "index-1.js.map"), JSON.stringify({ version: 3, sources: ["../../src/gone/x.ts"], mappings: encode([[[0, 0, 0, 0]]]) }));
     const r = run("--functions", "outer");

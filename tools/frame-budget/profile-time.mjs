@@ -9,9 +9,12 @@
 // --maps      the build's source maps, named after the script they map (assets/index-x.js -> index-x.js.map)
 // --sources   a directory holding source files the maps name; give it once for each root (the game's
 //             own source, and the engine's, a checkout or node_modules/@csarkosh/engine). A map's
-//             source path is matched to a file by its longest tail under any root, at least two
-//             segments (../../src/sim/a.ts is looked for as src/sim/a.ts, then sim/a.ts).
-//             The files must be the revision the build came from.
+//             source path is matched to a file by its longest tail, at least two segments, against
+//             the tails of every file's whole path: ../../node_modules/@csarkosh/engine/src/sim/a.ts
+//             goes to the file of the root named .../engine, and ../../src/sim/a.ts to a root's
+//             src/sim/a.ts. Where two files match equally the path is ambiguous: it is counted as not
+//             found and named in a warning, never guessed. The files must be the revision the
+//             build came from.
 // --functions the functions to report, by name
 // --json      prints { total, idle, busy, unresolved, native, unnamed, functions: { <name>: { inclusive, self, share, seen } } } (seconds)
 // --allow-unresolved  go on, with exit code 0, when over half the busy time is in frames whose source
@@ -20,7 +23,7 @@
 // Besides each function the output has a line for the busy time in frames with no source file found,
 // the busy time in frames with no script, and the busy time in files found but under no declaration.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { basename, join, posix, relative, sep } from "node:path";
+import { basename, join, posix, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { NATIVE, functionAt, functionTable, originalPosition, profileTimes, readSourceMap } from "./lib/profileTime.mjs";
 
@@ -52,15 +55,16 @@ function filesUnder(dir) {
   }
   return found;
 }
-// Each file under each root, by every tail of its path from the whole of it down to its name; the
-// first root to hold a tail keeps it.
+// Each file by every tail of its whole path, from its name up to the filesystem's root, so a tail
+// that reaches into the root's own name (engine/src/sim/a.ts) tells two roots' same-named files apart.
 const byTail = new Map();
 for (const root of values.sources) {
-  for (const path of filesUnder(root)) {
-    const parts = relative(root, path).split(sep);
+  for (const path of filesUnder(resolve(root))) {
+    const parts = path.split(sep).filter(Boolean);
     for (let i = 0; i < parts.length; i++) {
       const tail = parts.slice(i).join("/");
-      if (!byTail.has(tail)) byTail.set(tail, path);
+      if (!byTail.has(tail)) byTail.set(tail, new Set());
+      byTail.get(tail).add(path);
     }
   }
 }
@@ -75,15 +79,20 @@ const mapFor = (script) => {
 };
 const tables = new Map();
 const notFound = new Set();
+const ambiguous = new Map();
 /** The declarations of the source file a map names, by the longest tail of its path that a file
- * under a root has; null when there is none. */
+ * under a root has; null when there is none, or when two files match it equally (never guessed). */
 function tableFor(source) {
   if (!tables.has(source)) {
     const parts = posix.normalize(source.replace(/^[a-z-]+:\/+/i, "")).split("/").filter((part) => part !== ".." && part !== "." && part !== "");
-    let file;
-    for (let i = 0; i < Math.max(1, parts.length - 1) && file === undefined; i++) file = byTail.get(parts.slice(i).join("/"));
-    if (file === undefined) notFound.add(source);
-    tables.set(source, file === undefined ? null : functionTable(readFileSync(file, "utf8")));
+    let found = null;
+    for (let i = 0; i < Math.max(1, parts.length - 1) && found === null; i++) {
+      const files = byTail.get(parts.slice(i).join("/"));
+      if (files !== undefined) found = [...files];
+    }
+    if (found === null) notFound.add(source);
+    else if (found.length > 1) ambiguous.set(source, found);
+    tables.set(source, found?.length === 1 ? functionTable(readFileSync(found[0], "utf8")) : null);
   }
   return tables.get(source);
 }
@@ -125,6 +134,10 @@ if (values.json) {
   line(times.unresolved, "in frames whose source file was not found");
   line(times.native, "in frames with no script (the engine's own, the garbage collector)");
   line(times.unnamed, "in files found, under no named function");
+}
+if (ambiguous.size > 0) {
+  const [source, files] = [...ambiguous][0];
+  process.stderr.write(`warning: ${ambiguous.size} source path(s) in the maps are ambiguous, matching files under more than one root, and were not guessed (counted as not found); e.g. ${source} matches ${files.join(" and ")}\n`);
 }
 if (times.busy > 0 && times.unresolved / times.busy > 0.5) {
   const examples = [...notFound].slice(0, 3);
