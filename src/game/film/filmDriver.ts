@@ -44,13 +44,15 @@ export type FilmFrame = { settled: boolean; draws: number };
 
 export type FilmDriverDeps = {
   clock: FilmClock;
-  def: { hour: number; weather: WeatherParams; path: CameraPath };
+  def: { hour: number; weather: WeatherParams; path: CameraPath; wind?: number };
   /** Runs the simulation ticks the accumulator gives for the clock's step just made. */
   step(): void;
   /** The session's renderer, read when called: what the frame's view goes to and the settle reads. */
   view: {
     setView(hour: number, weather: WeatherParams): void;
     setFreecam(view: FreecamView | null): void;
+    /** Holds the wind at a speed, 0 to 1, in place of the weather's (`WorldRenderer.setWindOverride`). */
+    setWindOverride(next: number | null): void;
     waitingItems(): number;
     /** The wind sea's loop and the forest's impostors still baking (`WorldRenderer.baking`). */
     baking(): number;
@@ -85,6 +87,7 @@ export function createFilmDriver(deps: FilmDriverDeps): FilmDriver {
   let cut = true;
   const place = (): void => {
     view.setView(def.hour, def.weather);
+    if (def.wind !== undefined) view.setWindOverride(def.wind);
     view.setFreecam(samplePath(def.path, clock.time()));
   };
   const busy = (): boolean => view.waitingItems() > 0 || view.baking() > 0 || view.streaming();

@@ -27,6 +27,7 @@ function rig(busyDraws = 0, bakeDraws = 0) {
     step: () => void calls.push(`step@${clock.time().toFixed(4)}`),
     view: {
       setView: (hour, w) => void calls.push(`setView ${hour} ${w === weather ? "def" : "other"}`),
+      setWindOverride: (next) => void calls.push(`wind ${next}`),
       setFreecam: (view) => {
         calls.push("setFreecam");
         if (view !== null) views.push(view);
@@ -50,6 +51,19 @@ function rig(busyDraws = 0, bakeDraws = 0) {
 }
 
 describe("film driver", () => {
+  it("holds the wind a film gives, with its view, and leaves the weather's wind alone when it gives none", async () => {
+    const held = rig();
+    const film = createFilmDriver({ ...held.deps, def: { ...held.deps.def, wind: 0.9 } });
+    film.seek(1);
+    await film.frame();
+    expect(held.calls.slice(0, 2)).toEqual(["setView 7.5 def", "wind 0.9"]);
+    const plain = rig();
+    const own = createFilmDriver(plain.deps);
+    own.seek(1);
+    await own.frame();
+    expect(plain.calls.some((c) => c.startsWith("wind"))).toBe(false);
+  });
+
   it("draws the frame after a seek at the seek's time, then steps the clock and the ticks before each later frame", async () => {
     const r = rig();
     const film = createFilmDriver(r.deps);
