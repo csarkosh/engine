@@ -77,6 +77,8 @@ export type WindSeaField<T> = {
    * shaders take the fetch's share of it near shore), then each field's slope variance (the loop's alone in
    * mode 1, the three cascades' in mode 2). */
   readonly stats: [number, number, number, number];
+  /** Whether the loop has been asked for and has neither landed nor failed: the sea is still the swell alone where it is to be drawn. */
+  readonly loopPending: boolean;
   /** The loop's time (s), run at the sea's rate and folded into [0, LOOP_SECONDS). */
   readonly loopTime: number;
   /** Per frame, before the scene renders: the wind sea's state for the wind as it blows now, the sea's
@@ -124,6 +126,7 @@ export function createWindSeaField<T>(seed: number, tier: QualityTier, makers: W
   // OCEAN_GPU_FRAME_MAX: what its deadline is measured by.
   let gpuWaited = 0;
   let loopAsked = false;
+  let loopPending = false;
   let disposed = false;
   // Ends the loop's worker when the sea goes before it answers.
   const abort = new AbortController();
@@ -140,8 +143,10 @@ export function createWindSeaField<T>(seed: number, tier: QualityTier, makers: W
   function askLoop(): void {
     if (loopAsked) return;
     loopAsked = true;
+    loopPending = true;
     makers.loop(abort.signal)
       .then((made) => {
+        loopPending = false;
         if (disposed) {
           makers.dropLoop(made.texture);
           return;
@@ -149,7 +154,9 @@ export function createWindSeaField<T>(seed: number, tier: QualityTier, makers: W
         loop = made;
         if (gpu === null) useLoop();
       })
-      .catch(() => undefined);
+      .catch(() => {
+        loopPending = false;
+      });
   }
 
   // The FFT gone (failed, or still compiling past its deadline): the loop instead.
@@ -194,6 +201,9 @@ export function createWindSeaField<T>(seed: number, tier: QualityTier, makers: W
     get stats() {
       return stats;
     },
+    get loopPending() {
+      return loopPending;
+    },
     get loopTime() {
       return loopTime;
     },
@@ -237,6 +247,7 @@ export function createWindSeaField<T>(seed: number, tier: QualityTier, makers: W
     },
     dispose() {
       disposed = true;
+      loopPending = false;
       abort.abort();
       gpu?.dispose();
       gpu = null;

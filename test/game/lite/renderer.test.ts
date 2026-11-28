@@ -30,4 +30,13 @@ describe("the hike's renderer on Babylon Lite, before its engine stands", () => 
     const text = sourceText("game/lite/renderer.ts");
     expect(text).toContain("      return uploads.last.streamed > 0 || uploads.last.held > 0 || jobs.busy();");
   });
+
+  it("counts the sea's loop and the forest's impostor bakes apart from the waiting items: play's loading and governor read those, a film's settle reads both", () => {
+    const text = sourceText("game/lite/renderer.ts");
+    expect(text).toContain("      return (standing?.forest?.baking() ?? 0) + (standing?.sea?.loopPending === true ? 1 : 0);");
+    const waiting = text.slice(text.indexOf("    waitingItems() {"), text.indexOf("    baking() {"));
+    expect(waiting).not.toContain("baking");
+    expect(waiting).not.toContain("loopPending");
+    expect(sourceText("game/film/filmDriver.ts")).toContain("view.waitingItems() > 0 || view.baking() > 0 || view.streaming()");
+  });
 });

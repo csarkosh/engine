@@ -1368,6 +1368,7 @@ function buildGame<
         setView: (hour, weather) => renderer.setView(hour, weather),
         setFreecam: (at) => renderer.setFreecam(at),
         waitingItems: () => renderer.waitingItems(),
+        baking: () => renderer.baking(),
         streaming: () => renderer.streaming(),
         restartAntialiasing: () => renderer.restartAntialiasing(),
       },

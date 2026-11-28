@@ -93,6 +93,8 @@ export type WorldRenderer<S> = {
   whenReady(maxMs: number): Promise<void>;
   /** How many of the scene's loads (models, textures) are still in flight. */
   waitingItems(): number;
+  /** The bakes still to land: the wind sea's loop and the forest's impostors. Apart from `waitingItems`, which the loading and the governor read: play draws on without them, a film's settle waits for them. */
+  baking(): number;
   /** Whether the last frame still streamed or held bytes for the GPU (`frameUploads.ts`): the world near the camera is still being built. */
   streaming(): boolean;
   /** Starts the anti-aliasing's jitter walk again from its first step and its history afresh, the frames after it

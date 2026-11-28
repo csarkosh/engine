@@ -164,6 +164,8 @@ export type LiteSea = {
   readonly lip: LiteLip | null;
   /** Whether the curl is the lip drawn: it is made, and the cascades are the field drawn. */
   readonly curl: boolean;
+  /** Whether the wind sea's loop has been asked for and has neither landed nor failed (`WindSeaField.loopPending`). */
+  readonly loopPending: boolean;
   /** The way the swell travels (x, z), a unit vector. */
   readonly travel: readonly [number, number];
   /** The frame the last `update` was for has been drawn. */
@@ -377,6 +379,9 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
     lip,
     get curl() {
       return lip !== null && ocean.numbers.coast[3] === 2;
+    },
+    get loopPending() {
+      return field.loopPending;
     },
     get travel() {
       return ocean.field.travel;

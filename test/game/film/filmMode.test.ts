@@ -15,7 +15,7 @@ const path: CameraPath = {
 const weather = WEATHER_PRESETS.clear;
 
 /** A fake renderer and session that write down what the driver asks of them, in order. */
-function rig(busyDraws = 0) {
+function rig(busyDraws = 0, bakeDraws = 0) {
   const calls: string[] = [];
   const views: FreecamView[] = [];
   let draws = 0;
@@ -32,6 +32,7 @@ function rig(busyDraws = 0) {
         if (view !== null) views.push(view);
       },
       waitingItems: () => 0,
+      baking: () => (draws <= bakeDraws ? 1 : 0),
       streaming: () => draws <= busyDraws,
       restartAntialiasing: () => void calls.push(`restart@${draws}`),
     },
@@ -87,6 +88,14 @@ describe("film driver", () => {
     await film.frame();
     // Busy through draw 40; then SETTLE_FRAMES quiet draws, and the anti-aliasing's fixed run.
     expect(r.draws()).toBe(40 + SETTLE_FRAMES + FILM_TAA_DRAWS);
+  });
+
+  it("settles a world whose sea's loop or forest's impostors are still baking before the frame resolves", async () => {
+    const r = rig(0, 25);
+    const film = createFilmDriver(r.deps);
+    film.seek(0);
+    await film.frame();
+    expect(r.draws()).toBe(25 + SETTLE_FRAMES + FILM_TAA_DRAWS);
   });
 
   it("treats its first frame as one after a seek", async () => {

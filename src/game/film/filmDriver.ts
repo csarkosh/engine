@@ -40,6 +40,8 @@ export type FilmDriverDeps = {
     setView(hour: number, weather: WeatherParams): void;
     setFreecam(view: FreecamView | null): void;
     waitingItems(): number;
+    /** The wind sea's loop and the forest's impostors still baking (`WorldRenderer.baking`). */
+    baking(): number;
     /** The uploads still streaming, or a rebuild job still pending (one waiting on its worker too). */
     streaming(): boolean;
     /** Starts the anti-aliasing's walk and history again (`WorldRenderer.restartAntialiasing`). */
@@ -70,7 +72,7 @@ export function createFilmDriver(deps: FilmDriverDeps): FilmDriver {
     view.setView(def.hour, def.weather);
     view.setFreecam(samplePath(def.path, clock.time()));
   };
-  const busy = (): boolean => view.waitingItems() > 0 || view.streaming();
+  const busy = (): boolean => view.waitingItems() > 0 || view.baking() > 0 || view.streaming();
   let stretch = 0;
   let draws = 0;
   const draw = (): void => {
