@@ -67,6 +67,15 @@ function load(): Kernel {
   return kernel;
 }
 
+let montaneCalls = 0;
+
+/** How many montane samples have been asked of the module so far: one for each `kernelMontane` and
+ * `kernelMontaneInto`, `nx * nz` for each `kernelMontaneGrid`. For tests and for the measurement of the
+ * switch in montane.ts; nothing in the simulation reads it. */
+export function kernelMontaneCalls(): number {
+  return montaneCalls;
+}
+
 /** `hash2` of field.ts. */
 export function kernelHash2(x: number, z: number, seed: number): number {
   return load().ex.hash2(x, z, seed);
@@ -128,6 +137,7 @@ export function kernelMontaneConfig(tunables: Readonly<Record<string, number>>):
 /** One sample of the montane pipeline under the config `handle` names: montane.ts's `sampleWith`. */
 export function kernelMontane(handle: number, seed: number, x: number, z: number): TerrainSample {
   const k = load();
+  montaneCalls++;
   k.ex.montane(handle, seed, x, z);
   return { h: k.out[0] as number, dx: k.out[1] as number, dz: k.out[2] as number };
 }
@@ -135,6 +145,7 @@ export function kernelMontane(handle: number, seed: number, x: number, z: number
 /** The same sample written to `into` at `at` as h, dx, dz, making no object. */
 export function kernelMontaneInto(handle: number, seed: number, x: number, z: number, into: Float64Array, at: number): void {
   const k = load();
+  montaneCalls++;
   k.ex.montane(handle, seed, x, z);
   into[at] = k.out[0] as number;
   into[at + 1] = k.out[1] as number;
@@ -156,5 +167,6 @@ export function kernelMontaneGrid(handle: number, seed: number, ox: number, oz: 
   // A grid of no samples is refused with one too large: the kernel answers 0 for both, and 0 by 4 is 0 too.
   const made = nx >= 1 && nz >= 1 ? k.ex.montane_grid(handle, seed, ox, oz, step, nx, nz) : 0;
   if (made < 1 || made !== nx * nz) throw new Error(`a grid of ${nx} by ${nz} samples does not fit the field kernel (1 to ${k.samples})`);
+  montaneCalls += made;
   return k.out.subarray(0, made * 3);
 }

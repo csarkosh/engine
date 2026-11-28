@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { timeLimit } from "../../testing/timeLimit.js";
 import {
   kernelFbm2, kernelFbm2d, kernelGradientNoise2, kernelHash2, kernelHash3, kernelMontaneConfig, kernelMontaneGrid,
-  kernelMontaneInto, kernelValueNoise2,
+  kernelMontaneCalls, kernelMontaneInto, kernelValueNoise2,
 } from "../../src/sim/fieldKernel.js";
 import { fbm2, fbm2d, gradientNoise2, hash2, hash3, valueNoise2 } from "../../src/sim/field.js";
 import {
@@ -113,8 +113,10 @@ describe("the switch", () => {
       denseSampleInto(20261121, x, z);
       off[3 * i] = MONTANE_OUT.h; off[3 * i + 1] = MONTANE_OUT.dx; off[3 * i + 2] = MONTANE_OUT.dz;
     });
+    const beforeOn = kernelMontaneCalls();
     expect(setFieldKernel(true)).toBe(true);
     expect(fieldKernelOn()).toBe(true);
+    expect(kernelMontaneCalls()).toBe(beforeOn);
     // The out record is written by every call: poison it first.
     pts.forEach(([x, z], i) => {
       MONTANE_OUT.h = NaN; MONTANE_OUT.dx = NaN; MONTANE_OUT.dz = NaN;
@@ -123,8 +125,12 @@ describe("the switch", () => {
         throw new Error(`switch differs at ${x}, ${z}`);
       }
     });
+    expect(kernelMontaneCalls() - beforeOn).toBe(pts.length);
     expect(setFieldKernel(false)).toBe(false);
     expect(fieldKernelOn()).toBe(false);
+    const beforeOff = kernelMontaneCalls();
+    for (const [x, z] of pts.slice(0, 500)) denseSampleInto(20261121, x, z);
+    expect(kernelMontaneCalls()).toBe(beforeOff);
   }, timeLimit(120_000));
 
   it("stays off, and does not try again, when WebAssembly is unavailable", async () => {
@@ -142,7 +148,10 @@ describe("the switch", () => {
     expect(fresh.fieldKernelOn()).toBe(false);
     expect(fresh.setFieldKernel(true)).toBe(false);
     expect(tries).toBe(1);
+    const freshKernel = await import("../../src/sim/fieldKernel.js");
+    expect(freshKernel.kernelMontaneCalls()).toBe(0);
     fresh.denseSampleInto(20261121, 100.5, -200.25);
+    expect(freshKernel.kernelMontaneCalls()).toBe(0);
     const got = [fresh.MONTANE_OUT.h, fresh.MONTANE_OUT.dx, fresh.MONTANE_OUT.dz];
     vi.unstubAllGlobals();
     setFieldKernel(false);

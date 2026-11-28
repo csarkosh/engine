@@ -15,6 +15,7 @@ import { createGroundField } from "../../src/sim/ground.js";
 import { generateChunk } from "../../src/sim/chunk.js";
 import { setActiveTerrainVariant, terrainVariant, elevationAt, elevationSampleAt } from "../../src/sim/terrain.js";
 import { clutterInRect } from "../../src/sim/clutter.js";
+import { kernelMontaneCalls } from "../../src/sim/fieldKernel.js";
 import { setFieldKernel } from "../../src/sim/montane.js";
 
 /**
@@ -266,7 +267,9 @@ describe("the terrain's numbers", () => {
   it("are what they were with the field kernel on", () => {
     try {
       expect(setFieldKernel(true)).toBe(true);
+      const before = kernelMontaneCalls();
       expect(digests()).toEqual(PINNED);
+      expect(kernelMontaneCalls() - before).toBeGreaterThan(100_000);
     } finally {
       setFieldKernel(false);
     }
