@@ -160,3 +160,67 @@ describe("the switch", () => {
     expect(fresh.setFieldKernel(false)).toBe(false);
   });
 });
+
+/**
+ * A fresh module registry with the coast registered, the kernel on or off before anything is sampled: the road's grade
+ * line, then full samples inside its corridor, read in the same order in each. The grade line's lattice of heights is
+ * made on the first reads, so with the switch on it is made by the kernel. A registry that has sampled already holds a
+ * lattice made by whichever answered first.
+ */
+async function roadReadings(kernel: boolean, seeds: readonly number[]) {
+  vi.resetModules();
+  const montane = await import("../../src/sim/montane.js");
+  const field = await import("../../src/sim/fieldKernel.js");
+  const olympic = await import("../../src/sim/olympic.js");
+  await import("../../src/sim/passes/elevation.js");
+  const terrain = await import("../../src/sim/terrain.js");
+  if (kernel) expect(montane.setFieldKernel(true)).toBe(true);
+  olympic.registerOlympic(null);
+  const calls = field.kernelMontaneCalls();
+  const grades: number[] = [];
+  const samples: number[] = [];
+  const r = rng(4242);
+  for (const seed of seeds) {
+    for (let i = 0; i < 300; i++) {
+      const z = (r() * 2 - 1) * 6000;
+      const g = olympic.roadGradeAt(seed, z);
+      grades.push(g.h, g.dz);
+    }
+  }
+  const afterGrades = field.kernelMontaneCalls();
+  const corridorHalf = (await import("../../src/sim/road.js")).ROAD_CORRIDOR_HALF;
+  for (const seed of seeds) {
+    for (let i = 0; i < 3000; i++) {
+      const z = (r() * 2 - 1) * 6000;
+      const x = olympic.roadCenterX(seed, z) + (r() * 2 - 1) * corridorHalf;
+      const s = terrain.elevationSampleAt(seed, x, z);
+      samples.push(s.h, s.dx, s.dz);
+    }
+  }
+  return { grades, samples, calls, afterGrades, after: field.kernelMontaneCalls() };
+}
+
+describe("the road under the kernel in a fresh registry", () => {
+  it("lays the same grade line and the same corridor, to the bit, as the TypeScript does", async () => {
+    const seeds = [20261121, 1, 0xbe4c4];
+    const kernel = await roadReadings(true, seeds);
+    const ts = await roadReadings(false, seeds);
+    // The kernel answered while the lattice was filled, and the TypeScript's registry never called it.
+    expect(kernel.afterGrades).toBeGreaterThan(kernel.calls);
+    expect(kernel.after).toBeGreaterThan(kernel.afterGrades);
+    expect(ts.after).toBe(0);
+    expect(kernel.grades.length).toBe(seeds.length * 300 * 2);
+    expect(kernel.samples.length).toBe(seeds.length * 3000 * 3);
+    expect(ts.grades.length).toBe(kernel.grades.length);
+    expect(ts.samples.length).toBe(kernel.samples.length);
+    for (let i = 0; i < kernel.grades.length; i++) {
+      if (!Object.is(kernel.grades[i], ts.grades[i])) throw new Error(`grade [${i}] differs: kernel ${kernel.grades[i]} ts ${ts.grades[i]}`);
+    }
+    for (let i = 0; i < kernel.samples.length; i++) {
+      if (!Object.is(kernel.samples[i], ts.samples[i])) throw new Error(`corridor sample [${i}] differs: kernel ${kernel.samples[i]} ts ${ts.samples[i]}`);
+    }
+    // The grade is not flat, nor the corridor a plane.
+    expect(new Set(kernel.grades).size).toBeGreaterThan(500);
+    expect(new Set(kernel.samples).size).toBeGreaterThan(5000);
+  }, timeLimit(120_000));
+});

@@ -202,11 +202,13 @@ export function shoreStrip(seed: number, x: number, z: number): number {
 
 /**
  * The height the shore's rules read at a place whose ground stands at `h`: the ground's own outside the strip.
- * `h` is the ground's own height at `(x, z)`, and is handed to the strip's weight as that.
+ * `h` is the ground's own height at `(x, z)`, and is handed to the strip's weight as that. A caller whose `h` is not
+ * the ground's own to the bit passes `handed` false: the weight is then asked without it, and reads the world itself.
+ * Everything else is computed from `h` either way.
  */
-export function shoreHeight(seed: number, x: number, z: number, h: number): number {
+export function shoreHeight(seed: number, x: number, z: number, h: number, handed = true): number {
   const strip = VARIANTS.get(activeName)?.shoreStrip;
   if (strip === undefined) return h;
-  const s = strip.at(seed, x, z, h);
+  const s = handed ? strip.at(seed, x, z, h) : strip.at(seed, x, z);
   return s === 0 ? h : h + strip.lift * s;
 }

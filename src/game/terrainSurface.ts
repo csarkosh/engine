@@ -190,7 +190,9 @@ function mixW(a: W, b: W, t: number): W {
  * untouched endpoint at t = 0, so every pre-canopy, pre-duff call site gets
  * bitwise-identical results. `water` is what the lake, its marsh and the cove
  * make of the ground here (`waterGround.ts`); its default leaves every value
- * bitwise unchanged.
+ * bitwise unchanged. `altitude` is handed to the shore strip's weight as the ground's own height at (x, z)
+ * (`shoreHeight`); a caller whose altitude is not that to the bit passes `handed` false and the weight reads the
+ * world itself.
  */
 export function classifySurface(
   seed: number,
@@ -201,6 +203,7 @@ export function classifySurface(
   canopy = 0,
   duff = 0,
   water: WaterGround = NO_WATER_GROUND,
+  handed = true,
 ): { albedo: Rgb; weights: TerrainWeights } {
   // Gentle ground is a mottle of leaf litter and grass rather than one flat
   // green, which is most of what stops it reading as a painted plane.
@@ -236,7 +239,7 @@ export function classifySurface(
   // Inland of the trailhead's pad the sand gives way by the strip's height
   // (`sim/shoreStrip.ts`). Ground at 9 m and above has no sand to take, and
   // is not asked about the strip.
-  const inland = smoothstep(SAND_TOP, COAST_FADE_END, altitude >= COAST_FADE_END ? altitude : shoreHeight(seed, x, z, altitude));
+  const inland = smoothstep(SAND_TOP, COAST_FADE_END, altitude >= COAST_FADE_END ? altitude : shoreHeight(seed, x, z, altitude, handed));
   colour = mixRgb(coastal, colour, inland);
   w = mixW(wCoastal, w, inland);
 
@@ -284,7 +287,8 @@ export function classifySurface(
 /**
  * Ground albedo from slope and altitude. Thin wrapper over `classifySurface`,
  * which walks the palette once for both the colour and the material weights
- * `surfaceWeights` returns — see there for the palette and its ordering.
+ * `surfaceWeights` returns — see there for the palette and its ordering. `handed` is
+ * `classifySurface`'s: false where `altitude` is not the ground's own height to the bit.
  */
 export function surfaceAlbedo(
   seed: number,
@@ -293,8 +297,9 @@ export function surfaceAlbedo(
   altitude: number,
   slope: number,
   canopy = 0,
+  handed = true,
 ): Rgb {
-  return classifySurface(seed, x, z, altitude, slope, canopy).albedo;
+  return classifySurface(seed, x, z, altitude, slope, canopy, 0, NO_WATER_GROUND, handed).albedo;
 }
 
 /**

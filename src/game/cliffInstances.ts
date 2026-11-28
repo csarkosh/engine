@@ -115,11 +115,13 @@ export function createCliffLists(seed: number, quality: QualityTier, density?: n
       // of a module's height lower a sea cliff would be tinted from a band it
       // never touches. Rock is outside the trampled set, so the frame is the
       // identity — asked for rather than assumed, as every other writer does.
+      // That height is the ground's within rounding only (the field takes the sink off and it is put back here),
+      // not to the bit, so the shore strip is asked without it and reads the world itself.
       const onGround: ClutterInstance = {
         ...m,
         groundH: m.groundH + CLIFF_SINK * m.scale * (CLIFF_MODEL_HEIGHT[m.variant] as number),
       };
-      writeFoliage(seed, onGround, tint, 0, trampleFrame(seed, onGround));
+      writeFoliage(seed, onGround, tint, 0, trampleFrame(seed, onGround), false);
       tints.set(m, tint);
     }
     return tint;

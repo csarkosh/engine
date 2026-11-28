@@ -367,11 +367,15 @@ function driftLogMatrix(inst: ClutterInstance, out: Float32Array): void {
  * writes none), from which the foliage's shaders take the canopy's
  * share of the sky and of the sun (`FOLIAGE_CANOPY_SKY`, `FOLIAGE_CANOPY_SUN`),
  * in place of the shade the bush palette used to carry by hand.
- * slope = |∇h|; canopy = forestDensity. */
-export function writeFoliage(seed: number, inst: ClutterInstance, buf: Float32Array, offset: number, frame: TrampleFrame): void {
+ * slope = |∇h|; canopy = forestDensity. `inst.groundH` is handed to the shore strip's weight as the ground's own
+ * height at the instance; a caller whose height is not that to the bit passes `handed` false and the weight
+ * reads the world itself. */
+export function writeFoliage(
+  seed: number, inst: ClutterInstance, buf: Float32Array, offset: number, frame: TrampleFrame, handed = true,
+): void {
   const slope = Math.hypot(inst.groundDx, inst.groundDz);
   const canopy = forestDensity(seed, inst.x, inst.z);
-  const c = surfaceAlbedo(seed, inst.x, inst.z, inst.groundH, slope, canopy);
+  const c = surfaceAlbedo(seed, inst.x, inst.z, inst.groundH, slope, canopy, handed);
   // The floor applies the same tint in lite/terrainPlugins.ts, so a tuft and the
   // ground under it agree where the ground is grass and inside the relief
   // fade; on non-grass ground the card carries this tint alone, and past the

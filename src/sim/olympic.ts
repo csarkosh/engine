@@ -1060,7 +1060,8 @@ function roadDistance(seed: number, x: number, z: number): number {
 }
 
 /** World x of the road centerline at z — where `roadDistance` is zero. The
- * same two calls `roadDistance` makes, minus the subtraction. A function
+ * one call of `frameFor` `roadDistance` makes, and the sum its distance is
+ * taken from, without the subtraction of x. A function
  * hook rather than a tunable, so the level id does not move; the renderer
  * bakes it into a 1-D table for per-fragment road paint. */
 export function roadCenterX(seed: number, z: number): number {

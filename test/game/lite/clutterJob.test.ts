@@ -520,7 +520,7 @@ describe("clutterLead", () => {
 });
 
 describe("a job waits only for a set that holds a cell it lacks", () => {
-  it("with its cells in no set out while an unrelated one is out, does not wait (it waited for the newest set posted before)", () => {
+  it("with its cells in no set out while an unrelated one is out, does not wait", () => {
     const w = world();
     w.work.ask(stripsOf([90]));
     // Its cells are reported asked, but no set out holds them: nothing out could bring them.
