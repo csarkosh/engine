@@ -173,6 +173,104 @@ every frame at half speed (46 ms against 24, 2026-10-24).
 `--engine webgpu` forces the engine on every page: for a rig whose Chrome runs on Linux, which the
 game's own rule would put on WebGL2 (`docs/rendering/2026-10-22-parallel-rigs-research.md` §4).
 
+## A job that runs by itself on the rig
+
+A measurement of hours must not depend on the laptop: with the harness on the laptop and Chrome behind
+a forwarded port, closing the lid ends it. `rig/job.mjs` makes a measurement a job that runs on the
+rig itself. The rig runs the steps one after another, sends each step's output to a private S3 bucket
+as the step ends, and ends the machine when the job is over. The laptop starts it, and checks it,
+collects its output and resumes it whenever it is open again.
+
+A job is a JSON file a game keeps (`jobs/night.json`):
+
+```json
+{
+  "name": "night-round",
+  "files": [
+    { "from": "tools/my-harness.mjs", "to": "tools/my-harness.mjs" },
+    { "from": "node_modules/@csarkosh/engine/tools/frame-budget/lib/cdp.mjs", "to": "tools/frame-budget/lib/cdp.mjs" }
+  ],
+  "steps": [
+    { "name": "before", "run": ["{node}", "tools/my-harness.mjs", "--base", "https://example.test/a/", "--remote", "{port}", "--out", "{out}/rows.jsonl"] },
+    { "name": "after", "run": ["{node}", "tools/my-harness.mjs", "--base", "https://example.test/b/", "--remote", "{port}", "--out", "{out}/rows.jsonl"], "tries": 3 }
+  ]
+}
+```
+
+`name` and the step names are lowercase letters, digits and `-_.` (a step name once); `files` are
+read from the game's root and written to `to`, a relative forward-slash path, in a directory on the
+rig that is the job's kit; `tries` is 1 to 5 (2 when absent). `run` is the argument list of a command
+run in the kit's directory, with four names replaced: `{node}` (the rig's own Node), `{out}` (the
+step's output directory, emptied before each try), `{kit}` (the kit's directory) and `{port}` (the
+rig Chrome's DevTools port, 9222 unless `--port` says otherwise). A step is tried up to `tries` times
+and ends at the first exit code 0; a step that never gets there is a failure, and the job goes on to
+the next step.
+
+```bash
+node engine/tools/frame-budget/rig/job.mjs setup   --bucket my-rig-runs [--region us-east-1] [--days 7]
+node engine/tools/frame-budget/rig/job.mjs start   jobs/night.json --bucket my-rig-runs --instance i-0123456789abcdef0 [--port 9222] [--no-shutdown] [--expires-hours 72]
+node engine/tools/frame-budget/rig/job.mjs status  night-round --bucket my-rig-runs
+node engine/tools/frame-budget/rig/job.mjs collect night-round --bucket my-rig-runs --out runs/night-round
+```
+
+- `setup` makes the bucket if it is not there, blocks every kind of public access and expires every
+  object after `--days` days. Safe to run again.
+- `start` checks the definition, lists what the bucket already holds of this job, uploads the
+  definition, the driver and the kit, and sends the rig a PowerShell (through SSM Run Command) that
+  downloads them and starts the job. It returns in seconds, with the job's name and the commands to
+  check and collect it. It needs the `aws` command line, whose credentials sign the addresses the
+  rig uses (`aws configure export-credentials`); an address made from temporary credentials stops
+  working when they end, so `start` shortens the job's addresses to that time and says so.
+- `status` prints how many steps are in, which failed, which are left, whether the job has ended, and
+  the last lines of its progress note. Exit code 0: ended with every step in. 3: steps left and the
+  job has not ended. 1: ended with a step missing.
+- `collect` downloads and unpacks every step's output not yet collected into `<dir>/<step>/`, its
+  log into `<dir>/<step>.log` and its exit record into `<dir>/<step>.exit.json`; a step that failed
+  goes under `<dir>/failed/`. A step is collected once (`<dir>/.collected/<step>` marks it), so it is
+  safe to run any number of times, while the job runs or long after. It prints the status.
+
+On the rig the job is a scheduled task, `rigjob-<name>`, run as SYSTEM with no time limit, so it
+outlives the command that started it. It runs `driver.mjs` in `C:\rigjob\<name>`, which unpacks the
+kit and runs the steps in order. Each step's log, its exit record (`code`, `tries`, the times) and
+everything it wrote under `{out}` are packed into one archive and PUT to the bucket the moment the
+step ends: to `steps/<step>.tgz` when the last try exited 0, otherwise to `failed/<step>.tgz`. A PUT
+that fails is tried four times with growing waits; a step that could not be sent counts as failed.
+The driver sends a progress note every 30 s and after each step, and at the end `log.txt` and
+`done.json`. Then the wrapper shuts the machine down, whatever the driver's exit code was (the
+results are in the bucket either way, and a machine left running bills); `--no-shutdown` leaves it
+to the idle watchdog (`rig/idle-stop.ps1`), which ends the machine 15 minutes after the last
+connection to 9222 closes, and behind that to the rig's run-time cap. A step's harness holds a
+connection to 9222 while it runs, so the watchdog does not end a rig mid-step, but a step that does
+not use Chrome for a quarter of an hour can be cut by it.
+
+To pick a job up later, run `status`, and `collect` for what is in. To go on after the machine ended
+(a failure, an expired cap, a lost machine), make another rig with Chrome on 9222 and run `start`
+again with the same definition: it lists the bucket and runs only the steps with no
+`steps/<step>.tgz`, so a failed step runs again and a finished one never does.
+
+The bucket holds, under `<name>/`: `job.json` (the definition as started), `driver.mjs`, `kit.json`
+(the kit: its files in base64, and the plan with the addresses), `steps/<step>.tgz`,
+`failed/<step>.tgz`, `progress.txt`, `log.txt` and `done.json` (`{ ok, steps, endedAt }`, a step
+being `ok`, `failed` or `unsent`). The archives are gzipped tar.
+
+It costs the bucket's objects while they live (they expire, so an idle bucket costs nothing) and the
+machine while it runs (it ends itself). The addresses in `kit.json` and in the SSM command let
+whoever holds them write that job's keys until they expire, so the bucket stays private and SSM's
+command history is as private as the account.
+
+Its limits:
+
+- Making the machine still needs the laptop, for the few minutes until `start` returns; the job runs
+  from there.
+- A harness must run on Windows from the kit's files alone: Node's own modules, and what the job's
+  `files` carry, such as this directory's `lib/cdp.mjs` (as in the example). The rig's Node is the
+  one at `C:\Program Files\nodejs\node.exe`.
+- A step's whole output is read into memory to be packed, and the archive is sent in one request:
+  keep a step's output under a few hundred MB. A step whose output cannot be packed is sent as a
+  failure with its log alone.
+- `start` signs for at most 7 days (`--expires-hours` is 1 to 168), so a job longer than that is
+  resumed, not run through.
+
 ## A scene's frames, one by one
 
 The views above time ten settled seconds of a place. What happens as a world changes (the summit
