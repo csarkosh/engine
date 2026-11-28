@@ -39,4 +39,15 @@ describe("the hike's renderer on Babylon Lite, before its engine stands", () => 
     expect(waiting).not.toContain("loopPending");
     expect(sourceText("game/film/filmDriver.ts")).toContain("view.waitingItems() > 0 || view.baking() > 0 || view.streaming()");
   });
+
+  it("tells a film when the GPU has done its draws, and a film's stills and frames wait for it: play's loop never does", () => {
+    const text = sourceText("game/lite/renderer.ts");
+    expect(text).toContain("      return standing === null ? Promise.resolve() : waitForGpuIdle(standing.engine);");
+    // Asked for in one place: the film's driver, from the session's start (`app.ts`), where its stills wait for it too.
+    expect([...text.matchAll(/waitForGpuIdle\(/g)].length).toBe(1);
+    const app = sourceText("app.ts");
+    expect(app).toContain("      gpuDone: () => renderer.gpuDone(),");
+    expect(app).toContain("    while (!done && !disposed && !broken) await at.still();");
+    expect([...app.matchAll(/gpuDone\(\)/g)].length).toBe(1);
+  });
 });

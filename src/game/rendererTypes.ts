@@ -101,6 +101,9 @@ export type WorldRenderer<S> = {
    * averaged evenly (`TaaFrame.restart`): a film's frame, drawn a fixed number of times after it, is then the same
    * picture however long it settled. Nothing on a tier with no post chain. */
   restartAntialiasing(): void;
+  /** Resolves once the GPU has done every draw and copy asked of it so far: a film waits for it before it gives the
+   * page a turn, so its draws never run far ahead of the GPU and a picture read back off it (a bake's) waits for few. */
+  gpuDone(): Promise<void>;
   /**
    * `frame` carries this frame's local, non-simulated view inputs — its
    * duration in seconds and whether sprint is held. Only the walking cue reads

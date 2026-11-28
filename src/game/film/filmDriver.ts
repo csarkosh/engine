@@ -12,6 +12,18 @@
  * resumed at that frame alike. It resolves on the animation frame after, when the picture has
  * been presented and a screenshot reads it, with whether it settled and how many draws it took.
  * The clock does not move while it settles: every draw of a frame is of the same moment.
+ *
+ * **The film never runs far ahead of the GPU.** A film draws when it is asked, not on the
+ * display's frames: under a recorder's flags (no vsync, no frame-rate limit) the page's animation
+ * frames come as fast as the page asks, and a settle draws several frames a task. Paced by the page
+ * alone, its draws ran some 300 frames, 5 to 8 s, ahead of the GPU, and every read of a picture back
+ * off it (a forest impostor's bake reads two, one bake at a time) waited behind all of them: the
+ * bakes took a minute or more, past their warning and up to their bound, and the forest stood
+ * undrawn. So a turn the film gives the page while it settles, or after a still, first waits for
+ * the GPU to have done the draws made before the turn before it, the GPU kept busy with the last
+ * stretch meanwhile; the turn a frame ends on waits for all of them, so the picture is drawn when
+ * the frame resolves. Play draws on the display's frames, two or three ahead of the GPU at most,
+ * and is not touched.
  */
 import { TAA_SAMPLES } from "../postParams.js";
 import type { FreecamView } from "../rendererTypes.js";
@@ -51,6 +63,8 @@ export type FilmDriverDeps = {
   draw(): void;
   /** Resolves on the page's next animation frame. */
   nextFrame(): Promise<void>;
+  /** Resolves once the GPU has done every draw made so far (`WorldRenderer.gpuDone`). */
+  gpuDone(): Promise<void>;
 };
 
 export type FilmDriver = {
@@ -60,8 +74,9 @@ export type FilmDriver = {
   frame(): Promise<FilmFrame>;
   /** The film's time in seconds. */
   time(): number;
-  /** Puts the camera where the path is at the clock's time and draws, the clock unmoved: the frames that bring the world in before the first. */
-  still(): void;
+  /** Puts the camera where the path is at the clock's time and draws, the clock unmoved: the frames that bring the world in before the first.
+   * Resolves on the animation frame after the GPU has done the still before it. */
+  still(): Promise<void>;
 };
 
 export function createFilmDriver(deps: FilmDriverDeps): FilmDriver {
@@ -75,6 +90,21 @@ export function createFilmDriver(deps: FilmDriverDeps): FilmDriver {
   const busy = (): boolean => view.waitingItems() > 0 || view.baking() > 0 || view.streaming();
   let stretch = 0;
   let draws = 0;
+  /** What the GPU has done by: every draw made before the last turn. */
+  let lastTurn: Promise<void> | null = null;
+  /** The page's turn once the GPU has done the draws before the last turn: the GPU is never more than two stretches behind. */
+  const turn = async (): Promise<void> => {
+    const before = lastTurn;
+    lastTurn = deps.gpuDone();
+    if (before !== null) await before;
+    await deps.nextFrame();
+  };
+  /** The page's turn once the GPU has done every draw made so far. */
+  const caughtUp = async (): Promise<void> => {
+    lastTurn = null;
+    await deps.gpuDone();
+    await deps.nextFrame();
+  };
   const draw = (): void => {
     deps.draw();
     draws += 1;
@@ -88,7 +118,7 @@ export function createFilmDriver(deps: FilmDriverDeps): FilmDriver {
     stretch += 1;
     if (stretch >= SETTLE_STRETCH || busy()) {
       stretch = 0;
-      await deps.nextFrame();
+      await turn();
     }
   };
   return {
@@ -113,13 +143,14 @@ export function createFilmDriver(deps: FilmDriverDeps): FilmDriver {
       // The picture kept is of a fixed run of draws from a fresh start of the anti-aliasing: the same however long it settled.
       view.restartAntialiasing();
       for (let i = 0; i < FILM_TAA_DRAWS; i++) draw();
-      await deps.nextFrame();
+      await caughtUp();
       return { settled, draws };
     },
     time: () => clock.time(),
-    still() {
+    async still() {
       place();
       deps.draw();
+      await turn();
     },
   };
 }

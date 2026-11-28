@@ -392,7 +392,7 @@ import {
   NeutralToneMapping, addTask, addToScene, createBankedFreeCamera, createTexture2DFromPixels, createDirectionalLight, createEngine, createHemisphericLight, createPbrMaterial, createSpotLight,
   createPluginUniformBlock, createRenderTarget, createRenderTask, createSceneContext, disposeEngine, disposeScene, enableAsyncPbrPipelines, enableRenderTaskBreak, enableAsyncShaderMaterialPipelines,
   enableMaterialPlugins, enablePbrLinearOutput, enablePbrMaterialPluginVertexData, getGpuDevice, getProjectionMatrix,
-  markLightDirty, markMaterialUboDirty, onEngineDeviceLost, onEngineGpuError, registerScene, renderFrame, setPipelineAsksPerFrame, setSurfaceSize, vec3,
+  markLightDirty, markMaterialUboDirty, onEngineDeviceLost, onEngineGpuError, registerScene, renderFrame, setPipelineAsksPerFrame, setSurfaceSize, vec3, waitForGpuIdle,
   whenPbrPipelinesIdle, writePluginUniformBlock,
   type BankedFreeCamera, type DirectionalLight, type EngineContext, type HemisphericLight, type MaterialPlugin, type Mesh, type PbrMaterialProps,
   type PluginUniformBlock, type RenderTaskBreak, type SceneContext, type SpotLight,
@@ -1766,6 +1766,9 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     },
     streaming() {
       return uploads.last.streamed > 0 || uploads.last.held > 0 || jobs.busy();
+    },
+    gpuDone() {
+      return standing === null ? Promise.resolve() : waitForGpuIdle(standing.engine);
     },
     restartAntialiasing() {
       standing?.chain?.restartAntialiasing();

@@ -1377,6 +1377,7 @@ function buildGame<
         dt = 0;
       },
       nextFrame: () => new Promise((resolve) => requestAnimationFrame(() => resolve())),
+      gpuDone: () => renderer.gpuDone(),
     });
   }
 
@@ -1604,10 +1605,8 @@ function buildGame<
       () => void (done = true),
       () => void (done = true),
     );
-    while (!done && !disposed && !broken) {
-      at.still();
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    }
+    // Each still waits for the GPU to have drawn it before the next: a bake's read back waits behind no queue of them.
+    while (!done && !disposed && !broken) await at.still();
   }
   // A look named in the URL (`?cmd=seed hollow;time 22;escape`) is called once the world is in,
   // so a link opens on its scene; on a client it says whose it is to call, as the typed one does.

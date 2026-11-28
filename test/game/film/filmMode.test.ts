@@ -44,6 +44,7 @@ function rig(busyDraws = 0, bakeDraws = 0) {
       turns += 1;
       return Promise.resolve();
     },
+    gpuDone: () => Promise.resolve(),
   };
   return { calls, views, clock, deps, draws: () => draws, turns: () => turns };
 }
@@ -132,6 +133,81 @@ describe("film driver", () => {
       expect(r.calls.slice(restart + 1).filter((c) => c === "draw").length).toBe(FILM_TAA_DRAWS);
       expect(r.calls.filter((c) => c.startsWith("restart@")).length).toBe(1);
     }
+  });
+
+  /** A GPU that does the draws asked of it a task later: `done` is how many it has done, `made` how many were asked. */
+  function lateGpu(deps: FilmDriverDeps, calls: string[]) {
+    const gpu = { made: 0, done: 0, most: 0 };
+    return {
+      gpu,
+      deps: {
+        ...deps,
+        draw: () => {
+          deps.draw();
+          gpu.made += 1;
+          gpu.most = Math.max(gpu.most, gpu.made - gpu.done);
+        },
+        gpuDone: () => {
+          const upTo = gpu.made;
+          return new Promise<void>((resolve) => setTimeout(() => {
+            gpu.done = Math.max(gpu.done, upTo);
+            calls.push(`gpu done ${upTo}`);
+            resolve();
+          }, 0));
+        },
+        nextFrame: () => Promise.resolve(void calls.push(`turn ${gpu.done}/${gpu.made}`)),
+      } satisfies FilmDriverDeps,
+    };
+  }
+
+  it("gives the page each turn only once the GPU has done every draw made before the turn before it", async () => {
+    const r = rig(40, 30);
+    const late = lateGpu(r.deps, r.calls);
+    const film = createFilmDriver(late.deps);
+    await film.frame();
+    const turns = r.calls.filter((c) => c.startsWith("turn "));
+    expect(turns.length).toBeGreaterThan(30);
+    // Each turn: the GPU has done the draws before the turn before it (none before the first).
+    let before = 0;
+    let last = 0;
+    for (const t of turns) {
+      const [done, made] = t.slice("turn ".length).split("/").map(Number) as [number, number];
+      expect(done).toBeGreaterThanOrEqual(before);
+      before = last;
+      last = made;
+    }
+  });
+
+  it("resolves a frame only once the GPU has done every draw of it", async () => {
+    const r = rig(40);
+    const late = lateGpu(r.deps, r.calls);
+    const film = createFilmDriver(late.deps);
+    await film.frame();
+    expect(r.calls.at(-1)).toBe(`turn ${late.gpu.made}/${late.gpu.made}`);
+    expect(late.gpu.done).toBe(late.gpu.made);
+  });
+
+  it("never lets the GPU fall more than a first frame's fixed draws behind, settling or quiet: not a settle's hundreds", async () => {
+    for (const busy of [0, 90, Number.POSITIVE_INFINITY]) {
+      const r = rig(busy);
+      const late = lateGpu(r.deps, r.calls);
+      const film = createFilmDriver(late.deps);
+      await film.frame();
+      await film.frame();
+      expect(late.gpu.most).toBeLessThanOrEqual(1 + 2 * SETTLE_FRAMES + FILM_TAA_DRAWS);
+    }
+  });
+
+  it("draws a still and gives the page a turn once the GPU has done the still before it", async () => {
+    const r = rig();
+    const late = lateGpu(r.deps, r.calls);
+    const film = createFilmDriver(late.deps);
+    await film.still();
+    await film.still();
+    await film.still();
+    expect(r.calls.filter((c) => c === "draw").length).toBe(3);
+    expect(r.calls.filter((c) => c.startsWith("turn "))).toEqual(["turn 0/1", "turn 1/2", "turn 2/3"]);
+    expect(film.time()).toBe(0);
   });
 
   it("says when a frame never settled", async () => {
