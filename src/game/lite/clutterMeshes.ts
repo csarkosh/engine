@@ -77,7 +77,7 @@ import {
 import { DRAW_ORDER, createDrawOrders } from "./drawOrder.js";
 import type { FrameUploads } from "./frameUploads.js";
 import { listBytes, listMesh, showList, type ListMesh } from "./listMeshes.js";
-import { askThenRebuild, fillThenAskAhead } from "./clutterJob.js";
+import { askThenRebuild, clutterLead, fillThenAskAhead } from "./clutterJob.js";
 import { cellOrigin, createRebuilds } from "./rebuildJobs.js";
 
 /** What showing the clutter's lists is expected to take (ms): every bucket handed its list, one step. The scheduler
@@ -383,16 +383,21 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
     if (!taken) refusedAnswers++;
     return taken;
   }
+  /** The place the look-ahead asks for: where the view will be (`clutterLead`), the next crossing of the grid where that is nearer. */
+  function leadPlace(x: number, z: number, hx: number, hz: number, speed: number): { x: number; z: number } | null {
+    const next = new Float64Array(2);
+    const crossing = nextCrossing(x, z, hx, hz, CLUTTER_GRASS_CELL, next) ? { x: next[0] as number, z: next[1] as number } : null;
+    return clutterLead(x, z, hx, hz, speed, crossing);
+  }
   /** The rebuild of a crossing at a walk: asks the worker, waits a bounded time, fills, then `rebuild`. */
-  function* scheduled(x: number, z: number, hx: number, hz: number): Slices {
+  function* scheduled(x: number, z: number, hx: number, hz: number, speed: number): Slices {
     const work = liveWork();
     const made = lists;
     if (work === null || made === null) {
       yield* rebuild(x, z);
       return;
     }
-    const next = new Float64Array(2);
-    const ahead = nextCrossing(x, z, hx, hz, CLUTTER_GRASS_CELL, next) ? { x: next[0] as number, z: next[1] as number } : null;
+    const ahead = leadPlace(x, z, hx, hz, speed);
     yield* askThenRebuild(
       {
         work, unknown: (px, pz, asked) => made.unknown(px, pz, asked), take: (strips, answer, px, pz) => takeAnswer(made, strips, answer, px, pz), rebuild, ahead, behind,
@@ -409,11 +414,10 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
     );
   }
   /** The idle work: with a live client, fills the answers that have arrived and asks for the next crossing's cells; else the lists' prefetch. */
-  function askedAhead(work: ClutterWork, x: number, z: number, hx: number, hz: number): Slices | null {
+  function askedAhead(work: ClutterWork, x: number, z: number, hx: number, hz: number, speed: number): Slices | null {
     const made = lists;
     if (made === null) return null;
-    const next = new Float64Array(2);
-    const ahead = nextCrossing(x, z, hx, hz, CLUTTER_GRASS_CELL, next) ? { x: next[0] as number, z: next[1] as number } : null;
+    const ahead = leadPlace(x, z, hx, hz, speed);
     return fillThenAskAhead({ work, unknown: (px, pz, asked) => made.unknown(px, pz, asked), take: (strips, answer, px, pz) => takeAnswer(made, strips, answer, px, pz) }, x, z, ahead);
   }
   // One snap for every class, on the smallest cell.
@@ -423,9 +427,9 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
     origin: cellOrigin(CLUTTER_GRASS_CELL),
     rebuild,
     ...(options.clutterWork == null ? {} : { scheduled }),
-    ahead: (x, z, hx, hz) => {
+    ahead: (x, z, hx, hz, speed) => {
       const work = liveWork();
-      return work === null ? (lists?.prefetch(x, z, hx, hz) ?? null) : askedAhead(work, x, z, hx, hz);
+      return work === null ? (lists?.prefetch(x, z, hx, hz) ?? null) : askedAhead(work, x, z, hx, hz, speed);
     },
     jobs: options.jobs,
     firstBuilds: options.firstBuilds,

@@ -50,6 +50,11 @@ export type ClutterWork = {
   ask(strips: Int32Array): number;
   /** True for a cell (by `clutterCellKey`) named by a set posted and not yet `filled`. */
   asked(key: number): boolean;
+  /**
+   * The newest set out that names any cell of `strips`: posted and not yet `filled` (an answer that has arrived and
+   * not been filled counts, its cells are not in the page's memory yet); 0 if none, and after a reset, a failure or `dispose`.
+   */
+  newestFor(strips: Int32Array): number;
   /** The newest set posted, 0 before any. */
   readonly last: number;
   /** The newest set whose answer has arrived, 0 before any. `last` once reset or failed, so nothing waits for a set that will be dropped. */
@@ -85,8 +90,8 @@ export function createClutterWork(link: WorldLink, input: { seed: number; varian
   const out = new Set<number>();
   /** Sets posted since the last reset and not yet filled, with the strips they were asked with. */
   const live = new Map<number, Int32Array>();
-  /** How many live sets name each cell's key. */
-  const counts = new Map<number, number>();
+  /** The live sets that name each cell's key, oldest first. */
+  const naming = new Map<number, number[]>();
   /** Answers arrived and not taken, oldest first. */
   let waiting: ClutterTaken[] = [];
 
@@ -103,14 +108,14 @@ export function createClutterWork(link: WorldLink, input: { seed: number; varian
     if (strips === undefined) return;
     live.delete(set);
     forEachKey(strips, (key) => {
-      const n = (counts.get(key) as number) - 1;
-      if (n > 0) counts.set(key, n);
-      else counts.delete(key);
+      const sets = naming.get(key) as number[];
+      sets.splice(sets.indexOf(set), 1);
+      if (sets.length === 0) naming.delete(key);
     });
   };
   const letGo = (): void => {
     live.clear();
-    counts.clear();
+    naming.clear();
     waiting = [];
   };
   const fail = (): void => {
@@ -161,12 +166,22 @@ export function createClutterWork(link: WorldLink, input: { seed: number; varian
       live.set(set, own);
       askedCount += 1;
       forEachKey(own, (key) => {
-        counts.set(key, (counts.get(key) ?? 0) + 1);
+        const sets = naming.get(key);
+        if (sets === undefined) naming.set(key, [set]);
+        else sets.push(set);
         cells += 1;
       });
       return set;
     },
-    asked: (key) => counts.has(key),
+    asked: (key) => naming.has(key),
+    newestFor(strips) {
+      let newest = 0;
+      forEachKey(strips, (key) => {
+        const sets = naming.get(key);
+        if (sets !== undefined && (sets[sets.length - 1] as number) > newest) newest = sets[sets.length - 1] as number;
+      });
+      return newest;
+    },
     get last() {
       return last;
     },

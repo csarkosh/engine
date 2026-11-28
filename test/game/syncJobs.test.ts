@@ -3,7 +3,7 @@ import { runBySlices } from "../../testing/sliceRun.js";
 import {
   SLICE_READ_UNITS, SLICE_TARGET_MS, SYNC_BUDGET_MS, SYNC_PATIENT_MAX_MS, SYNC_PATIENT_WAIT_FRAMES, SYNC_LATE_BUDGET_MS, SYNC_LATE_FRAMES_MAX, SYNC_LATE_MS_MAX, SYNC_OVERDUE_MS,
   SYNC_OVERDUE_BUDGET_MS,
-  SLICE_WAITS, SYNC_SPEED_MIN_S, createCrossing, createSyncJobs, crossingAt, finish, jobClockOf, nextCrossing, sliceDue, sortSlices, stepSlices, syncJobsRecord, turn,
+  SLICE_WAITS, SYNC_SPEED_MIN_S, createCrossing, createSyncJobs, crossingAt, crossingSpeed, finish, jobClockOf, nextCrossing, sliceDue, sortSlices, stepSlices, syncJobsRecord, turn,
   type Slices, type SyncJobs,
 } from "../../src/game/syncJobs.js";
 
@@ -2267,5 +2267,47 @@ describe("whether the jobs are busy, and the clock they run on (a film's settle)
     } finally {
       page.mockRestore();
     }
+  });
+});
+
+describe("crossingSpeed", () => {
+  const CELL = 2;
+  let clock = 0;
+  const at = (c: ReturnType<typeof createCrossing>, x: number, frameMs = 1000 / 60) =>
+    crossingAt(c, x, 0, Math.floor(x / CELL) * CELL, 0, CELL, true, (clock += frameMs));
+
+  it("is 0 for a new record, and until the window holds SYNC_SPEED_MIN_S", () => {
+    const c = createCrossing();
+    expect(crossingSpeed(c)).toBe(0);
+    let x = 0;
+    at(c, x);
+    for (let n = 0; n * (1 / 60) < SYNC_SPEED_MIN_S - 0.02; n++) {
+      x += 0.5;
+      at(c, x);
+    }
+    expect(crossingSpeed(c)).toBe(0);
+  });
+
+  it("is 30 after a steady 30 m/s for a quarter of a second", () => {
+    const c = createCrossing();
+    let x = 0;
+    at(c, x);
+    for (let n = 0; n < 15; n++) {
+      x += 0.5;
+      at(c, x);
+    }
+    expect(crossingSpeed(c)).toBeCloseTo(30, 0);
+  });
+
+  it("is 0 after a jump, which empties the window", () => {
+    const c = createCrossing();
+    let x = 0;
+    at(c, x);
+    for (let n = 0; n < 15; n++) {
+      x += 0.5;
+      at(c, x);
+    }
+    at(c, x + 500);
+    expect(crossingSpeed(c)).toBe(0);
   });
 });

@@ -310,3 +310,46 @@ describe("createClutterWork", () => {
     expect(work.take()).toBeNull();
   });
 });
+
+describe("newestFor", () => {
+  it("names the newest set out that holds a cell of the strips, 0 for none, and 0 once filled", () => {
+    const { work, answer } = make();
+    const a = work.ask(strip(0, 0, 1, 0, 0));
+    expect(work.newestFor(strip(0, 0, 0, 0, 0))).toBe(a);
+    const b = work.ask(strip(0, 1, 2, 0, 0));
+    // In the first only.
+    expect(work.newestFor(strip(0, 0, 0, 0, 0))).toBe(a);
+    // In the second only.
+    expect(work.newestFor(strip(0, 2, 2, 0, 0))).toBe(b);
+    // In both: the newer.
+    expect(work.newestFor(strip(0, 1, 1, 0, 0))).toBe(b);
+    expect(work.newestFor(strip(0, 0, 2, 0, 0))).toBe(b);
+    // In neither.
+    expect(work.newestFor(strip(0, 5, 6, 0, 0))).toBe(0);
+    expect(work.newestFor(strip(1, 0, 1, 0, 0))).toBe(0);
+    // An answered set not yet filled still counts.
+    answer(a);
+    answer(b);
+    expect(work.newestFor(strip(0, 1, 1, 0, 0))).toBe(b);
+    work.filled(b);
+    expect(work.newestFor(strip(0, 1, 1, 0, 0))).toBe(a);
+    expect(work.newestFor(strip(0, 2, 2, 0, 0))).toBe(0);
+    work.filled(a);
+    expect(work.newestFor(strip(0, 0, 2, 0, 0))).toBe(0);
+  });
+
+  it("is 0 after a reset, a failure and dispose", () => {
+    const one = make();
+    one.work.ask(strip(0, 0, 0, 0, 0));
+    one.work.reset();
+    expect(one.work.newestFor(strip(0, 0, 0, 0, 0))).toBe(0);
+    const two = make();
+    two.work.ask(strip(0, 0, 0, 0, 0));
+    two.failedReply((two.worker.posted[0] as WorldClutterRequest).id);
+    expect(two.work.newestFor(strip(0, 0, 0, 0, 0))).toBe(0);
+    const three = make();
+    three.work.ask(strip(0, 0, 0, 0, 0));
+    three.work.dispose();
+    expect(three.work.newestFor(strip(0, 0, 0, 0, 0))).toBe(0);
+  });
+});

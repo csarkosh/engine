@@ -1053,6 +1053,12 @@ function emptyWindow(c: Crossing): void {
   c.olderS = 0;
 }
 
+/** The view's speed (m/s) over the record's window: its metres over its seconds, 0 while the window holds less than `SYNC_SPEED_MIN_S`. */
+export function crossingSpeed(c: Crossing): number {
+  const held = c.olderS + c.newerS;
+  return held >= SYNC_SPEED_MIN_S ? (c.olderM + c.newerM) / held : 0;
+}
+
 /** The frame a view's step is reckoned against (s): 60 a second. */
 export const SYNC_FRAME_S = 1 / 60;
 

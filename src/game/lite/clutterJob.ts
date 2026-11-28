@@ -5,7 +5,8 @@
  * worker saved it.
  *
  * The wait costs no slice: a turn that has nothing to take yields `SLICE_WAITS`, and the scheduler tries again the
- * next frame. It ends when the newest set this job's own ask left out is answered, when the client has failed (a
+ * next frame. It ends when the newest set out that holds a cell this job lacks is answered (`ClutterWork.newestFor`:
+ * a look-ahead set that holds none of them is not waited for, and a job whose cells are in no set out does not wait), when the client has failed (a
  * failed client's `through` is its `last`), or `CLUTTER_WAIT_MS` after the job began, by the clock handed in.
  * A job whose own non-empty ask was refused (two sets already out) does not wait: it takes what has arrived and
  * rebuilds at once. The clutter is behind once a wait ends at the bound, and stops being behind when a job begins
@@ -18,11 +19,37 @@ import type { ClutterWork } from "../clutterWork.js";
 import type { ClutterAnswer } from "../clutterWire.js";
 import { SLICE_WAITS, type Slices } from "../syncJobs.js";
 
+/** How far ahead of the view the look-ahead asks (s of travel at the view's speed). */
+export const CLUTTER_LEAD_S = 0.4;
+
+/** The farthest the look-ahead asks (m). */
+export const CLUTTER_LEAD_MAX_M = 16;
+
+/**
+ * The place to ask ahead for: (x, z) moved along the unit heading (hx, hz) by `speed * CLUTTER_LEAD_S`, at most
+ * `CLUTTER_LEAD_MAX_M`; or `crossing` (the next crossing of the clutter's grid on the heading) where that is further
+ * from (x, z) than the lead, or the speed is 0. Null where there is no heading and no crossing. At a standstill, after a
+ * jump and at a walk it is the one crossing.
+ */
+export function clutterLead(
+  x: number,
+  z: number,
+  hx: number,
+  hz: number,
+  speed: number,
+  crossing: { x: number; z: number } | null,
+): { x: number; z: number } | null {
+  if (hx === 0 && hz === 0) return crossing;
+  const d = Math.min(Math.max(speed * CLUTTER_LEAD_S, 0), CLUTTER_LEAD_MAX_M);
+  if (speed <= 0 || (crossing !== null && Math.hypot(crossing.x - x, crossing.z - z) > d)) return crossing;
+  return { x: x + hx * d, z: z + hz * d };
+}
+
 /** The longest a job waits for the worker's answers (ms). */
 export const CLUTTER_WAIT_MS = 250;
 
 export type ClutterAsking = {
-  work: Pick<ClutterWork, "ask" | "asked" | "last" | "through" | "take" | "filled" | "failed">;
+  work: Pick<ClutterWork, "ask" | "asked" | "newestFor" | "last" | "through" | "take" | "filled" | "failed">;
   /** Strips of the cells the lists lack at (x, z) that `asked` does not name (`ClutterLists.unknown`). */
   unknown(x: number, z: number, asked: (key: number) => boolean): Int32Array;
   /** Fills the page's memory from an answer (`ClutterLists.take`); false for one that did not fit, dropped whole. */
@@ -35,7 +62,7 @@ export type ClutterAsking = {
    * A job that begins while it is set asks as usual and does not wait.
    */
   behind: { value: boolean };
-  /** The next crossing's place, or null for none. */
+  /** The look-ahead place (`clutterLead`), or null for none. */
   ahead: { x: number; z: number } | null;
   /** The clock (ms). */
   now(): number;
@@ -69,7 +96,7 @@ export function* fillArrived(p: Pick<ClutterAsking, "work" | "take">, x: number,
 /**
  * The idle work: fills each arrived answer whole, with no yield between taking it and marking it filled (an answer is
  * a few thousand cells, a moment to remember, so it is not sliced), a yield after each, so none is held across one, then asks for the cells of
- * `ahead` (the next crossing), if any.
+ * `ahead` (`clutterLead`), if any.
  */
 export function* fillThenAskAhead(
   p: Pick<ClutterAsking, "work" | "unknown" | "take">,
@@ -94,8 +121,8 @@ export function* fillThenAskAhead(
  * Asks the worker for the cells this job lacks, waits for them (a bounded time, at no cost) where it should, fills
  * them, then rebuilds. The order at its start: with the client failed, rebuild and return; else take and fill every
  * arrived answer; clear `behind` where everything asked is answered; note whether any cell is lacking (none: the worker has caught up, `behind` is cleared); ask for the
- * cells not already asked, and for the look-ahead; yield. It then waits only if cells were lacking, its own ask was
- * not refused, and the clutter was not behind when it began.
+ * cells not already asked, and for the look-ahead; yield. It then waits only if cells were lacking, a set out holds one
+ * of them, its own ask was not refused, and the clutter was not behind when it began.
  */
 export function* askThenRebuild(p: ClutterAsking, x: number, z: number): Slices {
   const { work } = p;
@@ -108,16 +135,18 @@ export function* askThenRebuild(p: ClutterAsking, x: number, z: number): Slices 
   if (p.disposed()) return;
   // The worker has caught up when it has answered everything asked, or nothing is lacking at this place.
   if (work.through >= work.last) p.behind.value = false;
-  const lacking = p.unknown(x, z, () => false).length > 0;
+  const lackingStrips = p.unknown(x, z, () => false);
+  const lacking = lackingStrips.length > 0;
   if (!lacking) p.behind.value = false;
   const wasBehind = p.behind.value;
   const own = p.unknown(x, z, work.asked);
   const refused = own.length > 0 && work.ask(own) === 0;
-  const waitFor = work.last;
   if (p.ahead !== null) askAhead(p, p.ahead.x, p.ahead.z);
+  // The newest set out that holds a cell this job lacks: its own, or an older one, but not a look-ahead's that holds none.
+  const waitFor = work.newestFor(lackingStrips);
   yield;
   let waitedAFrame = false;
-  if (lacking && !refused && !wasBehind) {
+  if (lacking && !refused && !wasBehind && waitFor > 0) {
     for (;;) {
       const got = yield* fillArrived(p, x, z);
       if (p.disposed()) return;

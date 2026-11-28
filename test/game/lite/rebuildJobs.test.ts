@@ -15,7 +15,7 @@ function shell(options: { jobs?: SyncJobs; firstBuilds?: ReturnType<typeof creat
   const jobs = options.jobs;
   const shown: { x: number; z: number }[] = [];
   const begun: { x: number; z: number }[] = [];
-  const ahead: { x: number; z: number; hx: number; hz: number }[] = [];
+  const ahead: { x: number; z: number; hx: number; hz: number; speed: number }[] = [];
   let idled = 0;
   const rebuilds: Rebuilds = createRebuilds({
     name: "stand-in",
@@ -29,8 +29,8 @@ function shell(options: { jobs?: SyncJobs; firstBuilds?: ReturnType<typeof creat
       }
       shown.push({ x, z });
     },
-    *ahead(x, z, hx, hz): Slices {
-      ahead.push({ x, z, hx, hz });
+    *ahead(x, z, hx, hz, speed): Slices {
+      ahead.push({ x, z, hx, hz, speed });
       yield;
       idled++;
     },
@@ -280,7 +280,7 @@ describe("a shell's rebuilds on the renderer's scheduler", () => {
     expect(s.ahead).toHaveLength(0);
     frame();
     // Idle work runs with what the jobs leave: its first slice names where it was aimed from, and on which heading.
-    expect(s.ahead).toEqual([{ x: 0.55, z: 0.5, hx: expect.closeTo(0.05, 9), hz: 0 }]);
+    expect(s.ahead).toEqual([{ x: 0.55, z: 0.5, hx: 1, hz: 0, speed: 0 }]);
     frame();
     expect(s.idled()).toBe(1);
     s.rebuilds.update(0.65, 0.5);
@@ -389,7 +389,7 @@ describe("a shell's scheduled rebuild", () => {
   /** A shell whose rebuild and scheduled rebuild each note the view they were begun for. */
   function scheduledShell(jobs: SyncJobs, withScheduled: boolean) {
     const rebuilt: { x: number; z: number }[] = [];
-    const scheduled: { x: number; z: number; hx: number; hz: number }[] = [];
+    const scheduled: { x: number; z: number; hx: number; hz: number; speed: number }[] = [];
     const rebuilds = createRebuilds({
       name: "stand-in",
       cell: CELL,
@@ -400,8 +400,8 @@ describe("a shell's scheduled rebuild", () => {
       },
       ...(withScheduled
         ? {
-            *scheduled(x: number, z: number, hx: number, hz: number): Slices {
-              scheduled.push({ x, z, hx, hz });
+            *scheduled(x: number, z: number, hx: number, hz: number, speed: number): Slices {
+              scheduled.push({ x, z, hx, hz, speed });
               yield;
             },
           }
@@ -424,7 +424,8 @@ describe("a shell's scheduled rebuild", () => {
     frame();
     expect(s.scheduled).toHaveLength(1);
     expect(s.scheduled[0]?.x).toBe(3.0);
-    expect(s.scheduled[0]?.hx).toBeCloseTo(0.05);
+    expect(s.scheduled[0]?.hx).toBe(1);
+    expect(s.scheduled[0]?.speed).toBe(0);
     expect(s.scheduled[0]?.hz).toBe(0);
     expect(s.rebuilt).toEqual([{ x: 2.9, z: 0 }]);
     // A jump of 9 m in one frame is built at once, by rebuild.
@@ -444,5 +445,49 @@ describe("a shell's scheduled rebuild", () => {
     frame();
     frame();
     expect(s.rebuilt).toEqual([{ x: 2.9, z: 0 }, { x: 3.0, z: 0 }]);
+  });
+});
+
+describe("a shell's heading and speed", () => {
+  it("hands scheduled and ahead a unit heading and the speed the crossing was judged at", () => {
+    const { jobs, frame } = scheduler();
+    const scheduled: { hx: number; hz: number; speed: number }[] = [];
+    const ahead: { hx: number; hz: number; speed: number }[] = [];
+    const rebuilds = createRebuilds({
+      name: "stand-in",
+      cell: CELL,
+      origin: cellOrigin(CELL),
+      *rebuild(): Slices {
+        yield;
+      },
+      *scheduled(_x: number, _z: number, hx: number, hz: number, speed: number): Slices {
+        scheduled.push({ hx, hz, speed });
+        yield;
+      },
+      *ahead(_x, _z, hx, hz, speed): Slices {
+        ahead.push({ hx, hz, speed });
+        yield;
+      },
+      jobs,
+    });
+    // 0.05 m a frame along a diagonal (3 m/s in all).
+    let x = 0.1;
+    let z = 0.1;
+    rebuilds.update(x, z);
+    frame();
+    for (let n = 0; n < 100; n++) {
+      x += 0.03;
+      z += 0.04;
+      rebuilds.update(x, z);
+      frame();
+    }
+    expect(scheduled.length).toBeGreaterThan(0);
+    const last = scheduled[scheduled.length - 1] as { hx: number; hz: number; speed: number };
+    expect(last.hx).toBeCloseTo(0.6, 9);
+    expect(last.hz).toBeCloseTo(0.8, 9);
+    expect(last.speed).toBeCloseTo(3, 0);
+    for (const c of scheduled) expect(c.speed).toBeCloseTo(3, 0);
+    expect(ahead.length).toBeGreaterThan(0);
+    for (const a of ahead) expect(Math.hypot(a.hx, a.hz)).toBeCloseTo(1, 9);
   });
 });

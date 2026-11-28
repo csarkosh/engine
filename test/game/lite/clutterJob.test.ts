@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CLUTTER_STRIP_INTS, clutterCellKey, type ClutterAnswer } from "../../../src/game/clutterWire.js";
-import { CLUTTER_WAIT_MS, askAhead, askThenRebuild, fillThenAskAhead, type ClutterAsking } from "../../../src/game/lite/clutterJob.js";
+import { CLUTTER_LEAD_MAX_M, CLUTTER_LEAD_S, CLUTTER_WAIT_MS, askAhead, askThenRebuild, clutterLead, fillThenAskAhead, type ClutterAsking } from "../../../src/game/lite/clutterJob.js";
 import { createRebuilds, cellOrigin } from "../../../src/game/lite/rebuildJobs.js";
-import { SLICE_WAITS, createSyncJobs, type Slices } from "../../../src/game/syncJobs.js";
+import { SLICE_WAITS, createSyncJobs, nextCrossing, type Slices } from "../../../src/game/syncJobs.js";
 
 /** The cells a place needs: three in a row, from `x * 10` (the place is `x` cells along). */
 const needed = (x: number): number[] => [x * 10, x * 10 + 1, x * 10 + 2];
@@ -39,6 +39,13 @@ function world() {
       return set;
     },
     asked: (key) => asked.has(key),
+    newestFor(s) {
+      let newest = 0;
+      for (let i = 0; i < s.length; i += CLUTTER_STRIP_INTS) {
+        for (const p of posted) if (p.set > newest && !filledSets.includes(p.set) && p.cells.includes(s[i + 1] as number)) newest = p.set;
+      }
+      return newest;
+    },
     get last() {
       return state.last;
     },
@@ -483,5 +490,198 @@ describe("the idle work that fills and asks ahead", () => {
     job.next();
     expect(w.filledSets).toEqual([1]);
     expect(w.known.size).toBe(0);
+  });
+});
+
+describe("clutterLead", () => {
+  const crossing = { x: 3.001, z: 0 };
+  it("is the crossing at a standstill, at a walk and at 2 m/s, then grows with speed up to the cap", () => {
+    expect(CLUTTER_LEAD_S).toBe(0.4);
+    expect(CLUTTER_LEAD_MAX_M).toBe(16);
+    expect(clutterLead(1, 0, 1, 0, 0, crossing)).toBe(crossing);
+    expect(clutterLead(1, 0, 1, 0, 2, crossing)).toBe(crossing);
+    expect(clutterLead(0, 0, 1, 0, 15, crossing)).toEqual({ x: 6, z: 0 });
+    expect(clutterLead(0, 0, 1, 0, 30, crossing)).toEqual({ x: 12, z: 0 });
+    expect(clutterLead(0, 0, 1, 0, 60, crossing)).toEqual({ x: 16, z: 0 });
+  });
+
+  it("moves along the heading, whichever way it points", () => {
+    expect(clutterLead(10, 20, 0, -1, 30, null)).toEqual({ x: 10, z: 8 });
+    const p = clutterLead(0, 0, 0.6, 0.8, 30, { x: 0.1, z: 0.1 }) as { x: number; z: number };
+    expect(p.x).toBeCloseTo(7.2, 9);
+    expect(p.z).toBeCloseTo(9.6, 9);
+  });
+
+  it("is null with no heading and no crossing, and the crossing with no heading", () => {
+    expect(clutterLead(1, 1, 0, 0, 30, null)).toBeNull();
+    expect(clutterLead(1, 1, 0, 0, 30, crossing)).toBe(crossing);
+  });
+});
+
+describe("a job waits only for a set that holds a cell it lacks", () => {
+  it("with its cells in no set out while an unrelated one is out, does not wait (it waited for the newest set posted before)", () => {
+    const w = world();
+    w.work.ask(stripsOf([90]));
+    // Its cells are reported asked, but no set out holds them: nothing out could bring them.
+    const asking = { ...w.asking(), work: { ...w.work, asked: () => true } } as ClutterAsking;
+    const { jobs, frame } = scheduler(w.clock);
+    jobs.begin({}, askThenRebuild(asking, 1, 0), false, "clutter");
+    frame();
+    expect(jobs.last.waits).toBe(0);
+    expect(w.shown).toEqual([1]);
+    expect(w.lookedHere).toEqual([10, 11, 12]);
+  });
+
+  it("waits for an older set that holds its cells, though a newer look-ahead set is out and unanswered", () => {
+    const w = world();
+    w.work.ask(stripsOf(needed(1)));
+    const { jobs, frame } = scheduler(w.clock);
+    jobs.begin({}, askThenRebuild(w.asking({ x: 2, z: 0 }), 1, 0), false, "clutter");
+    frame();
+    expect(w.posted.map((p) => p.set)).toEqual([1, 2]);
+    frame();
+    expect(jobs.last.waits).toBe(1);
+    // Answered the older set, which holds its cells: the newer, unanswered look-ahead is not waited for.
+    w.answer(1);
+    frame();
+    expect(w.shown).toEqual([1]);
+    expect(w.lookedHere).toEqual([]);
+  });
+
+  it("after a turn, asks its own cells first and waits for that request only, though a look-ahead request is also out", () => {
+    const w = world();
+    const { jobs, frame } = scheduler(w.clock);
+    jobs.begin({}, askThenRebuild(w.asking({ x: 5, z: 0 }), 3, 0), false, "clutter");
+    frame();
+    // Its own set first, then the look-ahead's, which holds none of its cells.
+    expect(w.posted).toEqual([{ set: 1, cells: [30, 31, 32] }, { set: 2, cells: [50, 51, 52] }]);
+    frame();
+    expect(jobs.last.waits).toBe(1);
+    w.answer(1);
+    frame();
+    expect(w.shown).toEqual([3]);
+    expect(w.lookedHere).toEqual([]);
+    expect(w.isAsked(50)).toBe(true);
+  });
+});
+
+describe("the look-ahead at a steady 30 m/s", () => {
+  it("after the first job no job waits, and no cell is asked twice", () => {
+    const clock = { now: 0 };
+    const jobs = createSyncJobs(() => clock.now);
+    let frameNo = 0;
+    const known = new Set<number>();
+    const askedKeys = new Set<number>();
+    const everAsked: number[] = [];
+    type Out = { set: number; strips: Int32Array; due: number; cells: number[] };
+    const live: Out[] = [];
+    const arrived: Out[] = [];
+    const out: Out[] = [];
+    let last = 0;
+    let through = 0;
+    const cellsAt = (x: number): number[] => {
+      const base = Math.floor(x);
+      return [base - 1, base, base + 1, base + 2, base + 3, base + 4];
+    };
+    const work: ClutterAsking["work"] = {
+      ask(strips) {
+        if (strips.length < CLUTTER_STRIP_INTS || out.length >= 2) return 0;
+        const cells: number[] = [];
+        for (let i = 0; i < strips.length; i += CLUTTER_STRIP_INTS) cells.push(strips[i + 1] as number);
+        const o = { set: ++last, strips: strips.slice(), due: frameNo + 3, cells };
+        live.push(o);
+        out.push(o);
+        for (const c of cells) {
+          askedKeys.add(keyOf(c));
+          everAsked.push(c);
+        }
+        return o.set;
+      },
+      asked: (key) => askedKeys.has(key),
+      newestFor(strips) {
+        let newest = 0;
+        for (let i = 0; i < strips.length; i += CLUTTER_STRIP_INTS) {
+          for (const o of live) if (o.set > newest && o.cells.includes(strips[i + 1] as number)) newest = o.set;
+        }
+        return newest;
+      },
+      get last() {
+        return last;
+      },
+      get through() {
+        return through;
+      },
+      take() {
+        const o = arrived.shift();
+        return o === undefined ? null : { strips: o.strips, answer: { set: o.set } as unknown as ClutterAnswer };
+      },
+      filled(set) {
+        const at = live.findIndex((o) => o.set === set);
+        if (at < 0) return;
+        for (const c of live[at]?.cells ?? []) askedKeys.delete(keyOf(c));
+        live.splice(at, 1);
+      },
+      failed: false,
+    };
+    const unknown = (x: number, _z: number, isAsked: (key: number) => boolean): Int32Array =>
+      stripsOf(cellsAt(x).filter((c) => !known.has(keyOf(c)) && !isAsked(keyOf(c))));
+    const behind = { value: false };
+    const base = (): Pick<ClutterAsking, "work" | "unknown" | "take"> => ({
+      work,
+      unknown,
+      *take(strips): Slices<boolean> {
+        for (let i = 0; i < strips.length; i += CLUTTER_STRIP_INTS) known.add(keyOf(strips[i + 1] as number));
+        return true;
+      },
+    });
+    const next = new Float64Array(2);
+    const lead = (x: number, z: number, hx: number, hz: number, speed: number) =>
+      clutterLead(x, z, hx, hz, speed, nextCrossing(x, z, hx, hz, 3, next) ? { x: next[0] as number, z: next[1] as number } : null);
+    const looked: number[] = [];
+    function* rebuild(x: number): Slices {
+      for (const c of cellsAt(x)) {
+        if (known.has(keyOf(c))) continue;
+        looked.push(c);
+        known.add(keyOf(c));
+      }
+      yield;
+    }
+    const rebuilds = createRebuilds({
+      name: "clutter",
+      cell: 3,
+      origin: cellOrigin(3),
+      rebuild,
+      *scheduled(x, z, hx, hz, speed): Slices {
+        yield* askThenRebuild({ ...base(), rebuild, ahead: lead(x, z, hx, hz, speed), behind, now: () => clock.now, disposed: () => false }, x, z);
+      },
+      ahead: (x, z, hx, hz, speed) => fillThenAskAhead(base(), x, z, lead(x, z, hx, hz, speed)),
+      jobs,
+    });
+    let x = 0;
+    let waitsAfterFirst = 0;
+    let jobsRun = 0;
+    for (let n = 0; n < 240; n++) {
+      frameNo++;
+      for (const o of [...out]) {
+        if (o.due <= frameNo) {
+          out.splice(out.indexOf(o), 1);
+          through = Math.max(through, o.set);
+          arrived.push(o);
+        }
+      }
+      x += 0.5;
+      rebuilds.update(x, 0);
+      clock.now += 1000 / 60;
+      jobs.run();
+      if (n > 40) {
+        waitsAfterFirst += jobs.last.waits;
+        jobsRun++;
+      }
+    }
+    expect(jobsRun).toBeGreaterThan(100);
+    expect(waitsAfterFirst).toBe(0);
+    expect(everAsked.length).toBe(new Set(everAsked).size);
+    // The look-ahead got ahead of the view: the cells asked reach well past the view's own.
+    expect(Math.max(...everAsked)).toBeGreaterThan(x + 8);
   });
 });

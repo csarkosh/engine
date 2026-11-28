@@ -23,7 +23,7 @@
  * Loads no engine: a test drives it with a scheduler on a clock of its own.
  */
 import { buildAtOnce, type FirstBuilds } from "../firstBuilds.js";
-import { createCrossing, crossingAt, turn, type CrossingKind, type Heading, type Slices, type SyncJobs } from "../syncJobs.js";
+import { createCrossing, crossingAt, crossingSpeed, turn, type CrossingKind, type Heading, type Slices, type SyncJobs } from "../syncJobs.js";
 
 export type RebuildOptions = {
   /** The job's name in the scheduler's record and the loader's. */
@@ -36,11 +36,12 @@ export type RebuildOptions = {
   rebuild(x: number, z: number): Slices;
   /**
    * The rebuild a crossing judged "later" begins in place of `rebuild`, given the view's heading: it may wait a frame
-   * (`SLICE_WAITS`). A build at once and a first build always run `rebuild`, which never waits.
+   * (`SLICE_WAITS`). A build at once and a first build always run `rebuild`, which never waits. The heading is a unit
+   * vector (0, 0 where the view has not moved) and `speed` the view's, in m/s, as `crossingSpeed` reads it when the crossing is judged.
    */
-  scheduled?(x: number, z: number, headingX: number, headingZ: number): Slices;
-  /** Idle work ahead of the next crossing from (x, z) on the heading; absent or null, none. */
-  ahead?(x: number, z: number, headingX: number, headingZ: number): Slices | null;
+  scheduled?(x: number, z: number, headingX: number, headingZ: number, speed: number): Slices;
+  /** Idle work ahead of the next crossing from (x, z) on the heading (a unit vector) at the speed last read; absent or null, none. */
+  ahead?(x: number, z: number, headingX: number, headingZ: number, speed: number): Slices | null;
   /** The renderer's scheduler; absent, every crossing builds at once. */
   jobs?: SyncJobs;
   /** The loader of first builds, while the intro's film covers the hike. */
@@ -65,14 +66,25 @@ export function createRebuilds(options: RebuildOptions): Rebuilds {
   const origin = new Float64Array(2);
   /** Whether the idle work is aimed at the next crossing from where the last rebuild left the shell, on the present heading. */
   let aimed = false;
+  /** The view's speed as `crossingSpeed` last read it (m/s). */
+  let speed = 0;
+
+  /** The heading as a unit vector: (0, 0) where it has no length. */
+  function unit(out: Heading): Heading {
+    const length = Math.hypot(heading.x, heading.z);
+    out.x = length > 0 ? heading.x / length : 0;
+    out.z = length > 0 ? heading.z / length : 0;
+    return out;
+  }
+  const unitHeading: Heading = { x: 0, z: 0 };
 
   function* rebuild(x: number, z: number): Slices {
     yield* options.rebuild(x, z);
     aimed = false;
   }
 
-  function* scheduledRebuild(x: number, z: number, hx: number, hz: number): Slices {
-    yield* (options.scheduled as NonNullable<RebuildOptions["scheduled"]>)(x, z, hx, hz);
+  function* scheduledRebuild(x: number, z: number, hx: number, hz: number, at: number): Slices {
+    yield* (options.scheduled as NonNullable<RebuildOptions["scheduled"]>)(x, z, hx, hz, at);
     aimed = false;
   }
 
@@ -80,7 +92,8 @@ export function createRebuilds(options: RebuildOptions): Rebuilds {
   function aim(x: number, z: number): void {
     if (aimed || jobs === undefined || options.ahead === undefined || jobs.pending(owner)) return;
     aimed = true;
-    jobs.idle(owner, options.ahead(x, z, heading.x, heading.z) ?? null);
+    const u = unit(unitHeading);
+    jobs.idle(owner, options.ahead(x, z, u.x, u.z, speed) ?? null);
   }
 
   return {
@@ -88,6 +101,7 @@ export function createRebuilds(options: RebuildOptions): Rebuilds {
       if (turn(heading, x - crossing.lastX, z - crossing.lastZ)) aimed = false;
       options.origin(x, z, origin);
       const kind = crossingAt(crossing, x, z, origin[0] as number, origin[1] as number, cell, jobs !== undefined, jobs?.viewedAt(), jobs, name);
+      speed = crossingSpeed(crossing);
       if (kind === "none") {
         // While the loader steps this shell's build, nothing is prepared ahead of it.
         if (firstBuilds?.queued(owner) !== true) aim(x, z);
@@ -96,7 +110,8 @@ export function createRebuilds(options: RebuildOptions): Rebuilds {
       // A new place: a build the loader still holds for the last one is dropped.
       firstBuilds?.cancel(owner);
       if (kind === "later") {
-        (jobs as SyncJobs).begin(owner, options.scheduled === undefined ? rebuild(x, z) : scheduledRebuild(x, z, heading.x, heading.z), false, name);
+        const u = unit(unitHeading);
+        (jobs as SyncJobs).begin(owner, options.scheduled === undefined ? rebuild(x, z) : scheduledRebuild(x, z, u.x, u.z, speed), false, name);
         return kind;
       }
       jobs?.cancel(owner);
