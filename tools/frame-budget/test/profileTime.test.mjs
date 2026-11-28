@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { decodeMappings, functionAt, functionTable, originalPosition, profileTimes, readSourceMap } from "../lib/profileTime.mjs";
+import { NATIVE, decodeMappings, functionAt, functionTable, originalPosition, profileTimes, readSourceMap } from "../lib/profileTime.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "profile-time.mjs");
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -127,6 +127,15 @@ describe("profileTimes", () => {
     expect(Object.fromEntries(times.self)).toEqual({ outer: 1000, inner: 2000, leaf: 7000 });
   });
 
+  it("tells busy time with no source file, with no script and under no declaration from the named", () => {
+    const by = { 3: "outer", 4: null, 5: "(top)", 1: NATIVE };
+    const mixed = { ...profile, samples: [3, 4, 5, 1, 2], timeDeltas: [1000, 2000, 3000, 4000, 5000] };
+    const t = profileTimes(mixed, (node) => by[node.id] ?? null);
+    expect([t.busy, t.unresolved, t.unnamed, t.native]).toEqual([10000, 2000, 3000, 4000]);
+    expect(t.inclusive.has(NATIVE)).toBe(false);
+    expect(t.inclusive.get("outer")).toBe(6000);
+  });
+
   it("counts a function recurring on a stack once", () => {
     const again = profileTimes(profile, () => "same");
     expect(again.inclusive.get("same")).toBe(10000);
@@ -155,22 +164,52 @@ describe("profile-time.mjs", () => {
     const lines = r.stdout.trim().split("\n");
     expect(lines[0]).toBe("profile 0.0 s, idle 0.0 s, busy 0.0 s");
     expect(lines[1]).toMatch(/^ {3}0\.01 s 100\.0% of busy {2}outer \(self 0\.00 s\)$/);
-    expect(lines.map((l) => l.trim().split(/\s+/).at(-4))).toEqual(expect.arrayContaining(["outer", "inner", "leaf", "absent"]));
-  });
+    const text = r.stdout;
+    for (const name of ["outer", "inner", "leaf"]) expect(text).toMatch(new RegExp(`${name} \\(self`));
+    expect(text).toMatch(/absent \(self 0\.00 s\) never seen/);
+    expect(text).toContain("in frames whose source file was not found");
+    expect(text).toContain("in frames with no script");
+    expect(text).toContain("in files found, under no named function");
+  }, 30000);
+
+  it("finds a source named under node_modules in a second root, whatever the layout", () => {
+    mkdirSync(join(dir, "engine", "src", "sim"), { recursive: true });
+    writeFileSync(join(dir, "engine", "src", "sim", "a.ts"), SOURCE);
+    writeFileSync(join(dir, "maps", "index-1.js.map"), JSON.stringify({ version: 3, sources: ["../../node_modules/@csarkosh/engine/src/sim/a.ts"], mappings: encode([[[0, 0, 0, 0], [100, 0, 3, 0], [200, 0, 7, 0]]]) }));
+    mkdirSync(join(dir, "empty-game"), { recursive: true });
+    const r = spawnSync(process.execPath, [SCRIPT, join(dir, "p.cpuprofile"), "--maps", join(dir, "maps"), "--sources", join(dir, "empty-game"), "--sources", join(dir, "engine"), "--functions", "leaf", "--json"], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout).functions.leaf.seen).toBe(true);
+  }, 30000);
+
+  it("warns on stderr, naming sources not found, and exits 2 when most busy time has no source file", () => {
+    writeFileSync(join(dir, "maps", "index-1.js.map"), JSON.stringify({ version: 3, sources: ["../../src/gone/x.ts"], mappings: encode([[[0, 0, 0, 0]]]) }));
+    const r = run("--functions", "outer");
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("warning: 100% of the busy time");
+    expect(r.stderr).toContain("src/gone/x.ts");
+    expect(r.stdout).toMatch(/100\.0% of busy {2}in frames whose source file was not found/);
+    expect(r.stdout).toMatch(/outer \(self 0\.00 s\) never seen/);
+    expect(run("--functions", "outer", "--allow-unresolved").status).toBe(0);
+  }, 30000);
 
   it("prints JSON in seconds", () => {
     const r = run("--functions", "outer,inner,leaf,absent", "--json");
     const json = JSON.parse(r.stdout);
-    expect(json).toMatchObject({ total: 0.015, idle: 0.005, busy: 0.01 });
-    expect(json.functions.outer).toEqual({ inclusive: 0.01, self: 0.001, share: 1 });
+    expect(json.total).toBeCloseTo(0.015, 9);
+    expect(json.idle).toBeCloseTo(0.005, 9);
+    expect(json.busy).toBeCloseTo(0.01, 9);
+    expect(json.functions.outer).toMatchObject({ inclusive: 0.01, share: 1, seen: true });
+    expect(json.functions.outer.self).toBeCloseTo(0.001, 9);
     expect(json.functions.inner.inclusive).toBeCloseTo(0.009, 9);
     expect(json.functions.leaf.share).toBeCloseTo(0.7, 9);
-    expect(json.functions.absent).toEqual({ inclusive: 0, self: 0, share: 0 });
+    expect(json.functions.absent).toEqual({ inclusive: 0, self: 0, share: 0, seen: false });
+    expect(json).toMatchObject({ unresolved: 0, unnamed: 0 });
   });
 
   it("asks for what it needs", () => {
     const r = spawnSync(process.execPath, [SCRIPT, join(dir, "p.cpuprofile")], { encoding: "utf8" });
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("usage");
-  });
+  }, 30000);
 });

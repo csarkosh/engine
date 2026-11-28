@@ -179,7 +179,9 @@ A measurement of hours must not depend on the laptop: with the harness on the la
 a forwarded port, closing the lid ends it. `rig/job.mjs` makes a measurement a job that runs on the
 rig itself. The rig runs the steps one after another, sends each step's output to a private S3 bucket
 as the step ends, and ends the machine when the job is over. The laptop starts it, and checks it,
-collects its output and resumes it whenever it is open again.
+collects its output and resumes it whenever it is open again. A job runs to its end with the laptop
+closed, loses no result it produced, and never leaves a machine billing: where those pull apart,
+results come first for a bounded time, then the machine ends.
 
 A job is a JSON file a game keeps (`jobs/night.json`):
 
@@ -192,23 +194,26 @@ A job is a JSON file a game keeps (`jobs/night.json`):
   ],
   "steps": [
     { "name": "before", "run": ["{node}", "tools/my-harness.mjs", "--base", "https://example.test/a/", "--remote", "{port}", "--out", "{out}/rows.jsonl"] },
-    { "name": "after", "run": ["{node}", "tools/my-harness.mjs", "--base", "https://example.test/b/", "--remote", "{port}", "--out", "{out}/rows.jsonl"], "tries": 3 }
+    { "name": "after", "run": ["{node}", "tools/my-harness.mjs", "--base", "https://example.test/b/", "--remote", "{port}", "--out", "{out}/rows.jsonl"], "tries": 3, "minutes": 90 }
   ]
 }
 ```
 
-`name` and the step names are lowercase letters, digits and `-_.` (a step name once); `files` are
-read from the game's root and written to `to`, a relative forward-slash path, in a directory on the
-rig that is the job's kit; `tries` is 1 to 5 (2 when absent). `run` is the argument list of a command
-run in the kit's directory, with four names replaced: `{node}` (the rig's own Node), `{out}` (the
-step's output directory, emptied before each try), `{kit}` (the kit's directory) and `{port}` (the
-rig Chrome's DevTools port, 9222 unless `--port` says otherwise). A step is tried up to `tries` times
-and ends at the first exit code 0; a step that never gets there is a failure, and the job goes on to
-the next step.
+`name` and the step names are lowercase letters, digits and `-_.` (a step name once, and not
+`failed`); `files` are read from the game's root and written to `to`, a relative forward-slash path,
+in a directory on the rig that is the job's kit; `tries` is 1 to 5 (2 when absent); `minutes`, the
+longest one try may run, is 1 to 720 (30 when absent). `run` is the argument list of a command run in
+the kit's directory, with four names replaced: `{node}` (the rig's own Node), `{out}` (the step's
+output directory, emptied before each try), `{kit}` (the kit's directory) and `{port}` (the rig
+Chrome's DevTools port, 9222 unless `--port` says otherwise). The first word is a program, not a
+script: `{node}` or an `.exe` (a `.cmd` or `.bat` cannot be started this way). A step is tried up to
+`tries` times and ends at the first exit code 0; a try that runs over its `minutes` is killed, with
+everything it started, and counts as failed (its log says "timed out after N minutes"); a step that
+never gets to 0 is a failure, and the job goes on to the next step.
 
 ```bash
 node engine/tools/frame-budget/rig/job.mjs setup   --bucket my-rig-runs [--region us-east-1] [--days 7]
-node engine/tools/frame-budget/rig/job.mjs start   jobs/night.json --bucket my-rig-runs --instance i-0123456789abcdef0 [--port 9222] [--no-shutdown] [--expires-hours 72]
+node engine/tools/frame-budget/rig/job.mjs start   jobs/night.json --bucket my-rig-runs --instance i-0123456789abcdef0 [--port 9222] [--no-shutdown] [--expires-hours 72] [--send-minutes 30] [--force]
 node engine/tools/frame-budget/rig/job.mjs status  night-round --bucket my-rig-runs
 node engine/tools/frame-budget/rig/job.mjs collect night-round --bucket my-rig-runs --out runs/night-round
 ```
@@ -217,46 +222,69 @@ node engine/tools/frame-budget/rig/job.mjs collect night-round --bucket my-rig-r
   object after `--days` days. Safe to run again.
 - `start` checks the definition, lists what the bucket already holds of this job, uploads the
   definition, the driver and the kit, and sends the rig a PowerShell (through SSM Run Command) that
-  downloads them and starts the job. It returns in seconds, with the job's name and the commands to
-  check and collect it. It needs the `aws` command line, whose credentials sign the addresses the
-  rig uses (`aws configure export-credentials`); an address made from temporary credentials stops
-  working when they end, so `start` shortens the job's addresses to that time and says so.
-- `status` prints how many steps are in, which failed, which are left, whether the job has ended, and
-  the last lines of its progress note. Exit code 0: ended with every step in. 3: steps left and the
-  job has not ended. 1: ended with a step missing.
+  downloads them and starts the job. It returns when that command ends, in seconds (it waits at most
+  three minutes), with the job's name and the commands to check and collect it. It needs the `aws`
+  command line, version 2.9 or later (`aws configure export-credentials` gives it the credentials
+  that sign the addresses the rig uses); an address made from temporary credentials stops working
+  when they end, so `start` shortens the job's addresses to that time and says so. It refuses a job
+  whose progress note is under three minutes old and has no `done.json`, which another machine is
+  running, unless `--force`.
+- `status` prints how many steps are in, which failed, which are left, which were lost (see below),
+  the files each step skipped, whether the job has ended, when the rig was last heard from, and the
+  last lines of its progress note. With no `done.json`, a note under 3 minutes old reads RUNNING, and
+  one over 10 reads "no word for N minutes: the machine may have ended; `start` again runs what is
+  left". Exit code 0: ended with every step in. 3: steps left and the job has not ended. 1: ended
+  with a step missing.
 - `collect` downloads and unpacks every step's output not yet collected into `<dir>/<step>/`, its
   log into `<dir>/<step>.log` and its exit record into `<dir>/<step>.exit.json`; a step that failed
-  goes under `<dir>/failed/`. A step is collected once (`<dir>/.collected/<step>` marks it), so it is
-  safe to run any number of times, while the job runs or long after. It prints the status.
+  goes under `<dir>/failed/`. The marker of a collected step (`<dir>/.collected/<step>`) holds its
+  archive's ETag, so an archive that changed since (a step run again) is fetched again and its old
+  folder replaced. A step that has a success in the bucket is in, whatever lies in `failed/`: a
+  failure collected earlier is kept aside as `<dir>/failed/<step>.superseded` and a stale one is not
+  fetched. Safe to run any number of times, while the job runs or long after. It prints the status.
 
 On the rig the job is a scheduled task, `rigjob-<name>`, run as SYSTEM with no time limit, so it
 outlives the command that started it. It runs `driver.mjs` in `C:\rigjob\<name>`, which unpacks the
-kit and runs the steps in order. Each step's log, its exit record (`code`, `tries`, the times) and
-everything it wrote under `{out}` are packed into one archive and PUT to the bucket the moment the
-step ends: to `steps/<step>.tgz` when the last try exited 0, otherwise to `failed/<step>.tgz`. A PUT
-that fails is tried four times with growing waits; a step that could not be sent counts as failed.
-The driver sends a progress note every 30 s and after each step, and at the end `log.txt` and
-`done.json`. Then the wrapper shuts the machine down, whatever the driver's exit code was (the
-results are in the bucket either way, and a machine left running bills); `--no-shutdown` leaves it
-to the idle watchdog (`rig/idle-stop.ps1`), which ends the machine 15 minutes after the last
-connection to 9222 closes, and behind that to the rig's run-time cap. A step's harness holds a
-connection to 9222 while it runs, so the watchdog does not end a rig mid-step, but a step that does
-not use Chrome for a quarter of an hour can be cut by it.
+kit and runs the steps in order. Each step's log, its exit record (`code`, `tries`, the times,
+`skipped`) and everything it wrote under `{out}` are packed into one archive and PUT to the bucket
+the moment the step ends: to `steps/<step>.tgz` when the last try exited 0, otherwise to
+`failed/<step>.tgz`. Nothing a step does stops the job: an error in the driver's own handling of a
+step (a folder that will not empty, a file that cannot be read) becomes that step's failure with the
+error in its log, and `log.txt` and `done.json` are sent whatever happened. A folder that will not
+empty after a few retries is left, and the try runs in `<step>.2`.
+
+Results come first, for a bounded time. An archive that could not be sent (each PUT is tried four
+times with growing waits, and each has a timeout so a hung connection cannot hang the job) is kept
+and tried again after every later step, and at the end every minute for up to `--send-minutes`
+(30). The driver exits 0 when every step is in, 1 when every archive was sent but some step
+failed, and 2 when something is still unsent after that wait or the driver itself crashed. After
+any exit the wrapper writes the code to `run.out` and shuts the machine down: after the bounded
+wait nothing more can be done from the machine, and a machine left running bills. A step still
+unsent is `unsent` in `done.json` and LOST in `status`; `start` again runs it. `--no-shutdown`
+leaves the machine up.
+
+The driver holds one idle TCP connection to the rig Chrome's port for its whole life, opened
+again whenever it closes. The rig's idle watchdog (`rig/idle-stop.ps1`) ends the machine 15 minutes
+after the last connection to 9222 closes; this connection means the watchdog cannot cut a job
+between steps, during a step that does not use Chrome, or during the retries above. Behind it stay
+each step's `minutes` and the rig's run-time cap. The driver sends a progress note every 30 s and
+after each step.
 
 To pick a job up later, run `status`, and `collect` for what is in. To go on after the machine ended
 (a failure, an expired cap, a lost machine), make another rig with Chrome on 9222 and run `start`
 again with the same definition: it lists the bucket and runs only the steps with no
-`steps/<step>.tgz`, so a failed step runs again and a finished one never does.
+`steps/<step>.tgz`, so a failed or lost step runs again and a finished one never does.
 
 The bucket holds, under `<name>/`: `job.json` (the definition as started), `driver.mjs`, `kit.json`
 (the kit: its files in base64, and the plan with the addresses), `steps/<step>.tgz`,
-`failed/<step>.tgz`, `progress.txt`, `log.txt` and `done.json` (`{ ok, steps, endedAt }`, a step
-being `ok`, `failed` or `unsent`). The archives are gzipped tar.
+`failed/<step>.tgz`, `progress.txt`, `log.txt` and `done.json` (`{ ok, steps, skipped, endedAt }`, a
+step being `ok`, `failed` or `unsent`). The archives are gzipped tar.
 
 It costs the bucket's objects while they live (they expire, so an idle bucket costs nothing) and the
 machine while it runs (it ends itself). The addresses in `kit.json` and in the SSM command let
 whoever holds them write that job's keys until they expire, so the bucket stays private and SSM's
-command history is as private as the account.
+command history is as private as the account. Nothing the tool prints holds a secret key, a session
+token or a presigned address's query string.
 
 Its limits:
 
@@ -265,9 +293,13 @@ Its limits:
 - A harness must run on Windows from the kit's files alone: Node's own modules, and what the job's
   `files` carry, such as this directory's `lib/cdp.mjs` (as in the example). The rig's Node is the
   one at `C:\Program Files\nodejs\node.exe`.
-- A step's whole output is read into memory to be packed, and the archive is sent in one request:
-  keep a step's output under a few hundred MB. A step whose output cannot be packed is sent as a
-  failure with its log alone.
+- A step's whole output is read into memory to be packed, and the archive is sent in one request
+  (the log counts too): keep a step's output under a few hundred MB.
+- A file that cannot go into the archive is skipped and the rest is sent: it is listed in
+  `<step>.skipped.txt` in the archive, in `<step>.exit.json`, in the log, in `status` and in
+  `collect`. A file's own name may be up to 100 bytes and its whole path (the step's name and a
+  slash first) up to 255; a link is not followed and anything but a regular file is skipped. If
+  even the rest cannot be packed (memory), the log alone is sent as a failure.
 - `start` signs for at most 7 days (`--expires-hours` is 1 to 168), so a job longer than that is
   resumed, not run through.
 
@@ -403,16 +435,26 @@ early, is kept with a note at its head, and the report says a hold may be missin
 and the build's source maps:
 
 ```bash
-node engine/tools/frame-budget/profile-time.mjs <profile> --maps <dir of *.js.map> --sources <dir> --functions a,b,c [--json]
+node engine/tools/frame-budget/profile-time.mjs <profile> --maps <dir of *.js.map> --sources <dir> [--sources <dir> …] --functions a,b,c [--json] [--allow-unresolved]
 ```
 
 Each profile node's position in the build goes through its script's map (`index-x.js` is read from
-`index-x.js.map`) to a source file and line; the file is read from `--sources` (found by the tail of
-the path the map names) and the function is the nearest declaration (`function name` or
-`const name = (…) =>`) at or above the line. It prints the profile's total, idle (`(idle)` samples)
-and busy seconds, and for each named function the inclusive seconds (a sample counts once for each
-named function anywhere on its stack), the share of busy time, and the self seconds. `--json` prints
-the same as an object. A function the profile never reaches reads 0.
+`index-x.js.map`) to a source file and line; the file is read from `--sources` and the function is the
+nearest declaration (`function name` or `const name = (…) =>`) at or above the line. `--sources` is
+given once for each root (the game's own source, and the engine's, wherever it sits: a checkout or
+`node_modules/@csarkosh/engine`), and a map's source path is matched to a file by its longest tail
+under any root. The files must be the revision the build came from. A method of a class or an object,
+`export default function` and `var`/`let` functions are not declarations it knows: time in them is
+named after the declaration above them.
+
+It prints the profile's total, idle (`(idle)` samples) and busy seconds, and for each named function
+the inclusive seconds (a sample counts once for each named function anywhere on its stack), the share
+of busy time, and the self seconds; a function the profile never reaches is marked "never seen".
+Always after those come three lines of busy time: in frames whose source file was not found, in
+frames with no script (the garbage collector, the engine's own), and in files found but under no
+named function. When over half the busy time is in frames whose source file was not found, a warning
+on stderr names three source paths from the maps that were not found, and the exit code is 2 unless
+`--allow-unresolved`. `--json` prints the same as an object.
 
 ## Budgets
 

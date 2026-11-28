@@ -30,7 +30,8 @@ function relativePath(path) {
  *   { name, files: [{ from, to }], steps: [{ name, run: [argv…], tries? }] }
  *
  * `name` and the step names are lowercase letters, digits and `-_.`, a step name once; `to` is a
- * relative forward-slash path inside the kit's directory; `tries` is 1 to 5 (2 when absent). */
+ * relative forward-slash path inside the kit's directory; `tries` is 1 to 5 (2 when absent);
+ * `minutes`, the longest one try may run, is 1 to 720 (30 when absent). */
 export function jobProblems(job) {
   const problems = [];
   if (job === null || typeof job !== "object" || Array.isArray(job)) return ["the job definition is not an object"];
@@ -62,14 +63,19 @@ export function jobProblems(job) {
         seen.add(step.name);
       }
       if (!Array.isArray(step.run) || step.run.length === 0 || !step.run.every((arg) => typeof arg === "string")) problems.push(`steps[${i}].run must be a non-empty list of strings`);
+      if (step.name === "failed") problems.push(`steps[${i}].name failed is the folder a failed step is collected into`);
       if (step.tries !== undefined && !(Number.isInteger(step.tries) && step.tries >= 1 && step.tries <= 5)) problems.push(`steps[${i}].tries must be a whole number from 1 to 5, got ${JSON.stringify(step.tries)}`);
+      if (step.minutes !== undefined && !(Number.isInteger(step.minutes) && step.minutes >= 1 && step.minutes <= 720)) problems.push(`steps[${i}].minutes must be a whole number from 1 to 720, got ${JSON.stringify(step.minutes)}`);
     });
   }
   return problems;
 }
 
-/** How many times a step is tried when its definition does not say. */
+/** How many times a step is tried, and how many minutes a try may run, when its definition does not say. */
 export const DEFAULT_TRIES = 2;
+export const DEFAULT_MINUTES = 30;
+/** How many minutes the driver goes on trying to send archives that could not be sent, at the end. */
+export const DEFAULT_SEND_MINUTES = 30;
 
 // ---------------------------------------------------------------- the bucket's layout
 
@@ -124,12 +130,14 @@ export function kitFiles(kit) {
 }
 
 /** The plan the driver reads (`plan.json` in the kit). `steps` are the steps to run, from the
- * definition; `urls` is `{ put: { "<step>": { ok, failed } }, progress, log, done }`. */
-export function buildPlan({ name, port = 9222, steps, urls }) {
+ * definition; `urls` is `{ put: { "<step>": { ok, failed } }, progress, log, done }`; `sendMinutes`
+ * is how long, at the end, the driver goes on sending what could not be sent. */
+export function buildPlan({ name, port = 9222, sendMinutes = DEFAULT_SEND_MINUTES, steps, urls }) {
   return {
     name,
     port,
-    steps: steps.map((step) => ({ name: step.name, run: step.run, tries: step.tries ?? DEFAULT_TRIES })),
+    sendMinutes,
+    steps: steps.map((step) => ({ name: step.name, run: step.run, tries: step.tries ?? DEFAULT_TRIES, minutes: step.minutes ?? DEFAULT_MINUTES })),
     put: urls.put,
     progress: urls.progress,
     log: urls.log,
@@ -185,12 +193,24 @@ export function presignUrl({ method, bucket, region = "us-east-1", key, accessKe
   return `https://${host}${path}?${canonicalQuery}&X-Amz-Signature=${signature}`;
 }
 
-/** `text` with every address's query string cut off (a presigned address is a secret until it
- * expires) and each of `secrets` replaced by `***`. */
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+/** A pattern for `secret` that also matches it broken across lines (a line break, with a `+`
+ * continuation mark or indentation, between any two of its characters). */
+const wrapped = (secret) => new RegExp([...secret].map(escapeRegExp).join("(?:\\s*\\+?\\s*)?"), "g");
+
+/** `text` with the secrets taken out: each of `secrets` (and its percent-encoded form) replaced by
+ * `***`, also where a line break splits it; the values of `X-Amz-Signature=` and
+ * `X-Amz-Security-Token=` cut wherever they appear; and every address's query string cut off (a
+ * presigned address is a secret until it expires). */
 export function scrub(text, secrets = []) {
-  let out = String(text).replace(/(https?:\/\/[^\s'"?<>]+)\?[^\s'"<>]*/g, "$1");
-  for (const secret of secrets) if (secret) out = out.split(secret).join("***");
-  return out;
+  let out = String(text);
+  for (const secret of secrets) {
+    if (!secret) continue;
+    for (const form of new Set([secret, encodeURIComponent(secret), encode(secret)])) out = out.replace(wrapped(form), "***");
+  }
+  out = out.replace(/(X-Amz-Signature=)(?:[\s+]*[0-9a-fA-F]){64}/gi, "$1");
+  out = out.replace(/(X-Amz-Security-Token=)[^&\s'"<>]*/gi, "$1");
+  return out.replace(/(https?:\/\/[^\s'"?<>]+)\?[^\s'"<>]*/g, "$1");
 }
 
 // ---------------------------------------------------------------- the archive
@@ -203,6 +223,19 @@ function unsafeName(name) {
   if (name.includes("\0")) return "a NUL in the name";
   if (name.startsWith("/") || name.startsWith("\\") || /^[A-Za-z]:/.test(name)) return "an absolute name";
   if (name.split(/[\\/]/).includes("..")) return "a .. in the name";
+  return null;
+}
+
+/** Why an entry of this name cannot go into the archive (an unsafe name, a name the ustar header
+ * cannot hold: a file's own name is up to 100 bytes and the whole path up to 255), or null. */
+export function packableName(name) {
+  const why = unsafeName(name);
+  if (why !== null) return why;
+  try {
+    splitName(Buffer.from(name, "utf8"));
+  } catch (error) {
+    return error.message.replace(/: .*$/s, "");
+  }
   return null;
 }
 
@@ -297,8 +330,9 @@ export const psQuote = (text) => `'${String(text).replaceAll("'", "''")}'`;
  * scheduled task as SYSTEM with no execution time limit (so the job outlives the command), starts it,
  * and prints the task's state and Node's version. The wrapper runs `node driver.mjs` in `dir` with
  * its output in `run.out`, then, unless `shutdown` is false, shuts the machine down whatever the
- * driver's exit code was: the job is over either way, its results are in the bucket, and a machine
- * left running bills. */
+ * driver's exit code was, after writing the code to `run.out`: the driver has already sent what it
+ * could and waited for what it could not, so nothing more can be done from the machine, and a
+ * machine left running bills. A shutdown still pending from an earlier job is cancelled first. */
 export function bootstrapScript({ driverUrl, kitUrl, dir, node = "C:\\Program Files\\nodejs\\node.exe", task, shutdown = true }) {
   const lines = [
     "$ErrorActionPreference = 'Stop'",
@@ -308,6 +342,7 @@ export function bootstrapScript({ driverUrl, kitUrl, dir, node = "C:\\Program Fi
     "Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue",
     "Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue",
     "New-Item -ItemType Directory -Force -Path $dir | Out-Null",
+    "cmd /c 'shutdown /a >nul 2>&1'",
     "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12",
     "$ProgressPreference = 'SilentlyContinue'",
     `Invoke-WebRequest -UseBasicParsing -Uri ${psQuote(driverUrl)} -OutFile "$dir\\driver.mjs"`,
@@ -335,10 +370,27 @@ export function bootstrapScript({ driverUrl, kitUrl, dir, node = "C:\\Program Fi
 
 // ---------------------------------------------------------------- the status
 
-/** Where a job stands, from its definition, the keys in its bucket prefix and `done.json`'s content
- * (null when absent). `code` is the CLI's exit code: 0 finished with every step in, 3 while steps
- * are left and the job has not ended, 1 finished with a step missing. */
-export function jobStatus(job, keys, done = null) {
+/** How recent a progress note must be for a job to count as running, and how old before it is
+ * called gone, in minutes. */
+export const LIVE_MINUTES = 3;
+export const GONE_MINUTES = 10;
+
+/** Whole minutes from `lastModified` (ms) to `now` (ms), null when there is no note. */
+const minutesSince = (lastModified, now) => (lastModified === null || lastModified === undefined ? null : Math.max(0, Math.floor((now - lastModified) / 60000)));
+
+/** True when another machine seems to be running the job: a progress note newer than `LIVE_MINUTES`
+ * and no `done.json`. `heard` is `{ lastModified, now }` in ms. */
+export function jobIsLive(done, heard) {
+  const age = minutesSince(heard?.lastModified, heard?.now);
+  return done === null && age !== null && age < LIVE_MINUTES;
+}
+
+/** Where a job stands, from its definition, the keys in its bucket prefix, `done.json`'s content
+ * (null when absent) and when the progress note was last written (`heard`: `{ lastModified, now }`
+ * in ms, both from the caller: nothing here reads the clock). A step with `steps/<step>.tgz` is in,
+ * whatever lies in `failed/`. `code` is the CLI's exit code: 0 finished with every step in, 3 while
+ * steps are left and the job has not ended, 1 finished with a step missing. */
+export function jobStatus(job, keys, done = null, heard = null) {
   const have = new Set(keys);
   const names = job.steps.map((step) => step.name);
   const inSteps = names.filter((step) => have.has(jobKey(job.name, "step", step)));
@@ -346,7 +398,19 @@ export function jobStatus(job, keys, done = null) {
   const failed = left.filter((step) => have.has(jobKey(job.name, "failed", step)));
   const finished = done !== null;
   const code = finished && left.length === 0 ? 0 : finished ? 1 : 3;
-  return { name: job.name, total: names.length, in: inSteps, failed, left, finished, code, endedAt: done?.endedAt ?? null, unsent: Object.entries(done?.steps ?? {}).filter(([, state]) => state === "unsent").map(([step]) => step) };
+  return {
+    name: job.name,
+    total: names.length,
+    in: inSteps,
+    failed,
+    left,
+    finished,
+    code,
+    endedAt: done?.endedAt ?? null,
+    unsent: Object.entries(done?.steps ?? {}).filter(([step, state]) => state === "unsent" && left.includes(step)).map(([step]) => step),
+    skipped: done?.skipped ?? {},
+    heardMinutes: minutesSince(heard?.lastModified, heard?.now),
+  };
 }
 
 /** The status as text, with the last `lines` lines of the progress note (null when absent). */
@@ -354,11 +418,19 @@ export function statusText(status, progress = null, lines = 8) {
   const list = (names) => (names.length === 0 ? "none" : names.join(", "));
   const out = [`job ${status.name}: ${status.in.length} of ${status.total} steps in`, `  in:     ${list(status.in)}`];
   if (status.failed.length > 0) out.push(`  failed: ${list(status.failed)} (the log and what each wrote are in failed/<step>.tgz; start runs them again)`);
-  if (status.unsent.length > 0) out.push(`  unsent: ${list(status.unsent)} (the rig could not send them)`);
+  if (status.unsent.length > 0) out.push(`  LOST:   ${list(status.unsent)} (the rig made them but could not send them; start runs them again)`);
+  for (const [step, files] of Object.entries(status.skipped)) if (files.length > 0) out.push(`  skipped in ${step}: ${files.join(", ")} (not in its archive)`);
   out.push(`  left:   ${list(status.left)}`);
-  if (!status.finished) out.push("  state:  running, or stopped before it ended (no done.json yet)");
-  else if (status.left.length === 0) out.push(`  state:  finished, every step in (${status.endedAt ?? "no end time"})`);
-  else out.push(`  state:  finished with ${status.left.length} step${status.left.length === 1 ? "" : "s"} left (${status.endedAt ?? "no end time"}); start runs what is left`);
+  const heard = status.heardMinutes;
+  const ago = heard === null ? "" : `last heard ${heard} minute${heard === 1 ? "" : "s"} ago`;
+  if (status.finished) {
+    if (status.left.length === 0) out.push(`  state:  finished, every step in (${status.endedAt ?? "no end time"})`);
+    else out.push(`  state:  finished with ${status.left.length} step${status.left.length === 1 ? "" : "s"} left (${status.endedAt ?? "no end time"}); start runs what is left`);
+  } else if (heard === null) out.push("  state:  no word from the rig yet (no progress note)");
+  else if (heard < LIVE_MINUTES) out.push(`  state:  RUNNING (${ago})`);
+  else if (heard > GONE_MINUTES) out.push(`  state:  no word for ${heard} minutes: the machine may have ended; start again runs what is left`);
+  else out.push(`  state:  quiet (${ago}); it may be in a long step`);
+  if (status.finished && ago !== "") out.push(`  ${ago}`);
   const note = (progress ?? "").trimEnd();
   if (note !== "") out.push(`  progress note, last lines:`, ...note.split("\n").slice(-lines).map((line) => `    ${line}`));
   return out.join("\n");

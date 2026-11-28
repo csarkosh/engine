@@ -88,7 +88,7 @@ export function functionTable(text) {
 
 /** The name of the nearest declaration at or above `line` (1-based), `(top)` above the first. */
 export function functionAt(table, line) {
-  let name = "(top)";
+  let name = TOP;
   for (const [at, declared] of table) {
     if (at > line) break;
     name = declared;
@@ -96,10 +96,19 @@ export function functionAt(table, line) {
   return name;
 }
 
-/** A profile's time in microseconds: `{ total, idle, busy, inclusive, self }`, the last two Maps of
- * function name to time. `nameOf(node)` names a profile node's function (null for one that is not
- * known); each sample's time delta is counted to the node it names, once for every distinct name on
- * its stack (inclusive) and to its own name alone (self); `(idle)` samples are idle, not busy. */
+/** What `nameOf` answers for a frame with no script (the engine's own `(program)`, `(garbage
+ * collector)`), and what `functionAt` answers above a file's first declaration. */
+export const NATIVE = "(native)";
+export const TOP = "(top)";
+
+/** A profile's time in microseconds: `{ total, idle, busy, unresolved, native, unnamed, inclusive,
+ * self }`, the last two Maps of function name to time. `nameOf(node)` names a profile node's
+ * function: a name, `NATIVE` for a frame with no script, null for a frame of a script whose
+ * source could not be found. Each sample's time delta is counted to the node it names, once for
+ * every distinct name on its stack (inclusive) and to its own name alone (self); `(idle)` samples
+ * are idle, not busy. Of the busy time, `unresolved` is that of samples whose own frame has no
+ * source file found, `native` that of frames with no script and `unnamed` that of frames in a
+ * file found but under no declaration. */
 export function profileTimes(profile, nameOf) {
   const parent = new Map();
   const nodes = new Map();
@@ -108,21 +117,24 @@ export function profileTimes(profile, nameOf) {
     for (const child of node.children ?? []) parent.set(child, node.id);
   }
   const names = new Map([...nodes].map(([id, node]) => [id, nameOf(node)]));
-  const result = { total: 0, idle: 0, busy: 0, inclusive: new Map(), self: new Map() };
+  const result = { total: 0, idle: 0, busy: 0, unresolved: 0, native: 0, unnamed: 0, inclusive: new Map(), self: new Map() };
   const add = (map, name, dt) => map.set(name, (map.get(name) ?? 0) + dt);
   profile.samples.forEach((id, i) => {
     const dt = profile.timeDeltas[i] ?? 0;
     result.total += dt;
     if (nodes.get(id)?.callFrame.functionName === "(idle)") return void (result.idle += dt);
     result.busy += dt;
+    const own = names.get(id);
+    if (own === null || own === undefined) result.unresolved += dt;
+    else if (own === NATIVE) result.native += dt;
+    else if (own === TOP) result.unnamed += dt;
     const seen = new Set();
     for (let at = id; at !== undefined; at = parent.get(at)) {
       const name = names.get(at);
-      if (name) seen.add(name);
+      if (name && name !== NATIVE) seen.add(name);
     }
     for (const name of seen) add(result.inclusive, name, dt);
-    const own = names.get(id);
-    if (own) add(result.self, own, dt);
+    if (own && own !== NATIVE) add(result.self, own, dt);
   });
   return result;
 }

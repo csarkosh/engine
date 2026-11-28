@@ -1,6 +1,7 @@
 // The laptop's side of a rig job against a fake `aws`: it records every call and answers from an
 // in-memory bucket, so nothing here reaches AWS.
-import { mkdirSync, mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,7 +12,7 @@ const SECRET = "SECRETKEYDONOTPRINT0123456789abcdefgh";
 const TOKEN = "SESSIONTOKENDONOTPRINTxyz";
 
 /** A fake `aws`: `calls` is what was run, `objects` the bucket (key to text), `pageSize` splits a listing. */
-function fakeAws({ objects = {}, pageSize = 1000, buckets = null, sessionToken = TOKEN, expiration, commandStatuses = ["InProgress", "Success"], commandOutput = "Running\n22.0.0\n", failSend = false } = {}) {
+function fakeAws({ objects = {}, modified = {}, pageSize = 1000, buckets = null, sessionToken = TOKEN, expiration, commandStatuses = ["InProgress", "Success"], commandOutput = "Running\n22.0.0\n", failSend = false, pollError = null } = {}) {
   const calls = [];
   const store = new Map(Object.entries(objects).map(([k, v]) => [k, Buffer.from(v)]));
   let polls = 0;
@@ -33,7 +34,7 @@ function fakeAws({ objects = {}, pageSize = 1000, buckets = null, sessionToken =
       const from = args.includes("--continuation-token") ? Number(flag("--continuation-token")) : 0;
       const page = keys.slice(from, from + pageSize);
       const more = from + pageSize < keys.length;
-      return JSON.stringify({ Contents: page.map((Key) => ({ Key, Size: store.get(Key).length })), IsTruncated: more, ...(more ? { NextContinuationToken: String(from + pageSize) } : {}) });
+      return JSON.stringify({ Contents: page.map((Key) => ({ Key, Size: store.get(Key).length, LastModified: modified[Key] ?? "2026-01-01T00:00:00Z", ETag: `"${createHash("sha1").update(store.get(Key)).digest("hex")}"` })), IsTruncated: more, ...(more ? { NextContinuationToken: String(from + pageSize) } : {}) });
     }
     if (service === "s3" && command === "cp") {
       const [from, to] = [args[2], args[3]];
@@ -56,6 +57,7 @@ function fakeAws({ objects = {}, pageSize = 1000, buckets = null, sessionToken =
       return JSON.stringify({ Command: { CommandId: "cmd-1" } });
     }
     if (service === "ssm" && command === "get-command-invocation") {
+      if (pollError) throw new Error(pollError);
       const state = commandStatuses[Math.min(polls++, commandStatuses.length - 1)];
       return JSON.stringify({ Status: state, StandardOutputContent: commandOutput, StandardErrorContent: "" });
     }
@@ -153,6 +155,8 @@ describe("start", () => {
     const { plan, files } = uploadedPlan(aws);
     expect(plan.steps.map((s) => s.name)).toEqual(["one", "two", "three"]);
     expect(plan.steps.map((s) => s.tries)).toEqual([2, 3, 2]);
+    expect(plan.steps.map((s) => s.minutes)).toEqual([30, 30, 30]);
+    expect(plan.sendMinutes).toBe(30);
     expect(plan.port).toBe(9222);
     expect(files["tools/harness.mjs"].toString()).toBe("// the game's harness\n");
     expect(files["_rigjob/rigJob.mjs"].toString()).toBe(readFileSync(new URL("../lib/rigJob.mjs", import.meta.url), "utf8"));
@@ -229,6 +233,42 @@ describe("start", () => {
     expect(soon.named("ssm", "send-command")).toHaveLength(0);
   });
 
+  it("passes --send-minutes into the plan", async () => {
+    const aws = fakeAws();
+    await start(startArgs(aws, { sendMinutes: 45 }));
+    expect(uploadedPlan(aws).plan.sendMinutes).toBe(45);
+  });
+
+  it("refuses to start a job another machine seems to be running, unless forced", async () => {
+    const live = { objects: { "night/job.json": "{}", "night/progress.txt": "note" }, modified: { "night/progress.txt": "2026-01-02T03:02:30Z" } };
+    const aws = fakeAws(live);
+    expect(await start(startArgs(aws))).toBe(1);
+    expect(allText()).toContain("seems to be running already");
+    expect(aws.named("ssm", "send-command")).toHaveLength(0);
+    expect(aws.named("s3", "cp")).toHaveLength(0);
+    const forced = fakeAws(live);
+    expect(await start(startArgs(forced, { force: true }))).toBe(0);
+    expect(forced.named("ssm", "send-command")).toHaveLength(1);
+  });
+
+  it("starts a job whose note is old, or that has a done.json", async () => {
+    const old = fakeAws({ objects: { "night/progress.txt": "note" }, modified: { "night/progress.txt": "2026-01-02T02:50:00Z" } });
+    expect(await start(startArgs(old))).toBe(0);
+    const done = fakeAws({ objects: { "night/progress.txt": "note", "night/done.json": "{}" }, modified: { "night/progress.txt": "2026-01-02T03:04:00Z" } });
+    expect(await start(startArgs(done))).toBe(0);
+  });
+
+  it("warns when the task is not Running, and says the job may have started when the answer cannot be read", async () => {
+    const quiet = fakeAws({ commandOutput: "Ready\n22.0.0\n" });
+    expect(await start(startArgs(quiet))).toBe(0);
+    expect(allText()).toContain("is not Running");
+    logs = [];
+    const broken = fakeAws({ pollError: "aws ssm failed (254): An error occurred (ThrottlingException) when calling the GetCommandInvocation operation" });
+    expect(await start(startArgs(broken))).toBe(1);
+    expect(allText()).toContain("the job may have started");
+    expect(allText()).toContain("cmd-1");
+  });
+
   it("refuses a bad definition and a missing file before it touches AWS", async () => {
     writeFileSync(join(game, "bad.json"), JSON.stringify({ ...JOB, name: "Bad Name" }));
     const aws = fakeAws();
@@ -275,6 +315,32 @@ describe("status", () => {
     expect(allText()).toContain("1 of 3 steps in");
     expect(allText()).toContain("failed: two");
     expect(allText()).toContain("end two code=2");
+  });
+
+  it("says how long ago the rig was last heard from", () => {
+    const objects = { "night/job.json": JSON.stringify(JOB), "night/progress.txt": "note\n" };
+    const now = () => new Date("2026-01-01T12:00:00Z");
+    const at = (iso) => fakeAws({ objects, modified: { "night/progress.txt": iso } });
+    status({ aws: at("2026-01-01T11:58:00Z"), name: "night", bucket: "b", region: "us-east-1", log, now });
+    expect(allText()).toContain("RUNNING (last heard 2 minutes ago)");
+    logs = [];
+    status({ aws: at("2026-01-01T11:40:00Z"), name: "night", bucket: "b", region: "us-east-1", log, now });
+    expect(allText()).toContain("no word for 20 minutes: the machine may have ended; start again runs what is left");
+  });
+
+  it("prints a step the rig could not send as LOST, and what was skipped", () => {
+    const done = JSON.stringify({ ok: false, steps: { one: "ok", two: "unsent", three: "ok" }, skipped: { one: ["huge.bin: a link (links are not followed)"] }, endedAt: "e" });
+    const aws = fakeAws({ objects: { "night/job.json": JSON.stringify(JOB), "night/steps/one.tgz": "x", "night/steps/three.tgz": "x", "night/done.json": done } });
+    expect(status({ aws, name: "night", bucket: "b", region: "us-east-1", log })).toBe(1);
+    expect(allText()).toContain("LOST:   two");
+    expect(allText()).toContain("skipped in one: huge.bin: a link");
+  });
+
+  it("does not count a failure that a later success replaced", () => {
+    const aws = fakeAws({ objects: { "night/job.json": JSON.stringify(JOB), "night/steps/one.tgz": "x", "night/failed/one.tgz": "old" } });
+    status({ aws, name: "night", bucket: "b", region: "us-east-1", log });
+    expect(allText()).toContain("1 of 3 steps in");
+    expect(allText()).not.toContain("failed:");
   });
 
   it("exits 0 finished with every step in and 1 finished with some missing", () => {
@@ -330,6 +396,49 @@ describe("collect", () => {
     expect(readFileSync(join(out, "three", "a.txt"), "utf8")).toBe("3");
   });
 
+  it("fetches an archive again when its ETag changed, replacing the old folder", () => {
+    const aws = fakeAws({ objects: objects() });
+    const out = join(game, "got");
+    collect({ aws, name: "night", bucket: "b", region: "us-east-1", out, log });
+    expect(existsSync(join(out, "failed", "two", "partial.txt"))).toBe(true);
+    aws.store.set("night/failed/two.tgz", archive("two", [["second.txt", "again"]]));
+    aws.store.set("night/steps/one.tgz", archive("one", [["only-now.txt", "n"]]));
+    logs = [];
+    collect({ aws, name: "night", bucket: "b", region: "us-east-1", out, log });
+    expect(allText()).toContain("collected again (it changed) failed two");
+    expect(allText()).toContain("collected again (it changed) one");
+    expect(existsSync(join(out, "failed", "two", "partial.txt"))).toBe(false);
+    expect(readFileSync(join(out, "failed", "two", "second.txt"), "utf8")).toBe("again");
+    expect(existsSync(join(out, "one", "rows.jsonl"))).toBe(false);
+    expect(readFileSync(join(out, "one", "only-now.txt"), "utf8")).toBe("n");
+    expect(readFileSync(join(out, ".collected", "one"), "utf8").trim()).toMatch(/^"[0-9a-f]{40}"$/);
+  });
+
+  it("keeps a collected failure aside, and does not fetch a stale one, when the step was made later", () => {
+    const aws = fakeAws({ objects: objects() });
+    const out = join(game, "got");
+    collect({ aws, name: "night", bucket: "b", region: "us-east-1", out, log });
+    aws.store.set("night/steps/two.tgz", archive("two", [["good.txt", "g"]]));
+    logs = [];
+    collect({ aws, name: "night", bucket: "b", region: "us-east-1", out, log });
+    expect(allText()).toContain("failed two superseded");
+    expect(readFileSync(join(out, "failed", "two.superseded", "partial.txt"), "utf8")).toBe("half");
+    expect(readFileSync(join(out, "failed", "two.superseded.log"), "utf8")).toBe("log of two");
+    expect(existsSync(join(out, "failed", "two"))).toBe(false);
+    expect(readFileSync(join(out, "two", "good.txt"), "utf8")).toBe("g");
+    // A step made by the first run is never collected from a stale failure.
+    const fresh = fakeAws({ objects: { ...objects(), "night/steps/two.tgz": archive("two", []) } });
+    const out2 = join(game, "got2");
+    collect({ aws: fresh, name: "night", bucket: "b", region: "us-east-1", out: out2, log });
+    expect(existsSync(join(out2, "failed", "two"))).toBe(false);
+  });
+
+  it("prints the files a step skipped", () => {
+    const o = { "night/job.json": JSON.stringify(JOB), "night/steps/one.tgz": packTgz([["one.log", Buffer.from("l")], ["one.skipped.txt", Buffer.from("big.bin: a link (links are not followed)\n")]]) };
+    collect({ aws: fakeAws({ objects: o }), name: "night", bucket: "b", region: "us-east-1", out: join(game, "got"), log });
+    expect(allText()).toContain("skipped in one, not in its archive:\n    big.bin: a link");
+  });
+
   it("exits 0 when the job has finished with every step in", () => {
     const o = { ...objects(), "night/steps/two.tgz": archive("two", []), "night/steps/three.tgz": archive("three", []), "night/done.json": JSON.stringify({ ok: true, steps: {}, endedAt: "e" }) };
     expect(collect({ aws: fakeAws({ objects: o }), name: "night", bucket: "b", region: "us-east-1", out: join(game, "got"), log })).toBe(0);
@@ -342,6 +451,8 @@ describe("parseJobArgs", () => {
     expect(parseJobArgs(["start", "j.json", "--bucket", "b", "--instance", "i-1", "--no-shutdown", "--expires-hours", "10", "--port", "9333"])).toMatchObject({
       command: "start", positional: ["j.json"], options: { instance: "i-1", shutdown: false, expiresHours: 10, port: 9333 },
     });
+    expect(parseJobArgs(["start", "j.json", "--bucket", "b", "--instance", "i-1", "--send-minutes", "60", "--force"]).options).toMatchObject({ sendMinutes: 60, force: true });
+    expect(parseJobArgs(["start", "j.json", "--bucket", "b", "--instance", "i-1"]).options).toMatchObject({ sendMinutes: 30, force: false });
     expect(parseJobArgs(["collect", "n", "--bucket", "b", "--out", "o", "--region", "eu-west-1"]).options).toMatchObject({ out: "o", region: "eu-west-1" });
   });
 
@@ -353,5 +464,6 @@ describe("parseJobArgs", () => {
     expect(parseJobArgs(["nope", "--bucket", "b"]).error).toMatch(/setup, start/);
     expect(parseJobArgs(["setup", "--bucket", "b", "--days", "0"]).error).toMatch(/--days/);
     expect(parseJobArgs(["setup", "--bucket", "b", "--wat"]).error).toBeTruthy();
+    expect(parseJobArgs(["start", "j", "--bucket", "b", "--instance", "i", "--send-minutes", "0"]).error).toMatch(/--send-minutes/);
   });
 });

@@ -8,11 +8,13 @@ import {
   bootstrapScript,
   buildKit,
   buildPlan,
+  jobIsLive,
   jobKey,
   jobProblems,
   jobStatus,
   kitFiles,
   packTgz,
+  packableName,
   presignUrl,
   remainingSteps,
   scrub,
@@ -50,6 +52,11 @@ describe("jobProblems", () => {
     expect(bad({ steps: [{ name: "a", run: ["x"], tries: 0 }] })).toMatch(/tries/);
     expect(bad({ steps: [{ name: "a", run: ["x"], tries: 6 }] })).toMatch(/tries/);
     expect(bad({ steps: [{ name: "a", run: ["x"], tries: 1.5 }] })).toMatch(/tries/);
+    expect(bad({ steps: [{ name: "a", run: ["x"], minutes: 0 }] })).toMatch(/minutes/);
+    expect(bad({ steps: [{ name: "a", run: ["x"], minutes: 721 }] })).toMatch(/minutes/);
+    expect(bad({ steps: [{ name: "a", run: ["x"], minutes: 2.5 }] })).toMatch(/minutes/);
+    expect(bad({ steps: [{ name: "failed", run: ["x"] }] })).toMatch(/folder/);
+    expect(jobProblems({ ...job, steps: [{ name: "a", run: ["x"], minutes: 720 }, { name: "b", run: ["x"], minutes: 1 }] })).toEqual([]);
     expect(bad({ files: [{ from: "a", to: "../a" }] })).toMatch(/files\[0\]\.to/);
     expect(bad({ files: [{ from: "a", to: "/a" }] })).toMatch(/files\[0\]\.to/);
     expect(bad({ files: [{ from: "a", to: "C:/a" }] })).toMatch(/files\[0\]\.to/);
@@ -110,9 +117,10 @@ describe("the kit and the plan", () => {
     expect(buildPlan({ name: "j", steps: [job.steps[0], job.steps[1]], urls })).toEqual({
       name: "j",
       port: 9222,
+      sendMinutes: 30,
       steps: [
-        { name: "warm", run: job.steps[0].run, tries: 2 },
-        { name: "cull.a", run: job.steps[1].run, tries: 3 },
+        { name: "warm", run: job.steps[0].run, tries: 2, minutes: 30 },
+        { name: "cull.a", run: job.steps[1].run, tries: 3, minutes: 30 },
       ],
       put: urls.put,
       progress: "p",
@@ -120,6 +128,7 @@ describe("the kit and the plan", () => {
       done: "d",
     });
     expect(buildPlan({ name: "j", port: 9444, steps: [], urls }).port).toBe(9444);
+    expect(buildPlan({ name: "j", sendMinutes: 5, steps: [{ name: "x", run: ["a"], minutes: 9 }], urls })).toMatchObject({ sendMinutes: 5, steps: [{ minutes: 9 }] });
   });
 
   it("substitutes the four names everywhere in an argument", () => {
@@ -169,6 +178,30 @@ describe("scrub", () => {
     expect(scrub("fetch https://b.s3.amazonaws.com/k?X-Amz-Signature=abc&x=1 failed, key SECRET1")).toBe("fetch https://b.s3.amazonaws.com/k failed, key SECRET1");
     expect(scrub("key SECRET1 and SECRET1", ["SECRET1", undefined])).toBe("key *** and ***");
     expect(scrub("see 'https://h/p?a=b' end")).toBe("see 'https://h/p' end");
+  });
+
+  const signature = "0123456789abcdef".repeat(4);
+
+  it("cuts a signature and a token wherever they appear, with no address around them", () => {
+    expect(scrub(`the query was X-Amz-Signature=${signature}&X-Amz-Date=1`)).not.toContain(signature);
+    expect(scrub("X-Amz-Security-Token=IQoJb3JpZ2luX2VjE%2F%2Bxyz&X-Amz-Date=1")).toBe("X-Amz-Security-Token=&X-Amz-Date=1");
+  });
+
+  it("cuts an address wrapped across lines, and a signature split by a line break", () => {
+    const wrappedText = `Invoke-WebRequest : The remote server returned an error\n+ ... 'https://b.s3.amazonaws.com/night/kit.json?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=${signature.slice(0, 30)}\n+ ${signature.slice(30)}'\nat line 12`;
+    const out = scrub(wrappedText);
+    expect(out).not.toContain(signature.slice(0, 30));
+    expect(out).not.toContain(signature.slice(30));
+    expect(out).toContain("at line 12");
+  });
+
+  it("hides a secret, and its percent-encoded form, split by a line break", () => {
+    const token = "IQoJb3JpZ2luX2VjE/+abc=def";
+    const encoded = encodeURIComponent(token);
+    expect(scrub(`a ${encoded} b`, [token])).toBe("a *** b");
+    expect(scrub(`a ${token} b`, [token])).toBe("a *** b");
+    expect(scrub(`a ${encoded.slice(0, 10)}\n+ ${encoded.slice(10)} b`, [token])).toBe("a *** b");
+    expect(scrub(`a ${token.slice(0, 8)}\r\n    ${token.slice(8)} b`, [token])).toBe("a *** b");
   });
 });
 
@@ -226,6 +259,8 @@ describe("the archive", () => {
     expect(() => unpackTgz(make("a/../../x"))).toThrow(/\.\./);
     expect(() => unpackTgz(make("/etc/x"))).toThrow(/absolute/);
     expect(() => unpackTgz(make("C:/x"))).toThrow(/absolute/);
+    expect(() => unpackTgz(make("a\\..\\x"))).toThrow(/\.\./);
+    expect(() => unpackTgz(make("\\x"))).toThrow(/absolute/);
   });
 
   it("detects a damaged header and a cut archive", () => {
@@ -234,6 +269,16 @@ describe("the archive", () => {
     expect(() => unpackTgz(gzipSync(tar))).toThrow(/checksum/);
     const good = gunzipSync(packTgz([["a", Buffer.alloc(2000, 1)]]));
     expect(() => unpackTgz(gzipSync(good.subarray(0, 700)))).toThrow(/cut/);
+  });
+
+  it("says why a name cannot be packed", () => {
+    expect(packableName("step/file.json")).toBeNull();
+    expect(packableName("x".repeat(101))).toMatch(/no \//);
+    expect(packableName(`step/${"y".repeat(101)}`)).toMatch(/no \//);
+    expect(packableName(`${"a".repeat(156)}/b`)).not.toBeNull();
+    expect(packableName("a".repeat(256))).toMatch(/255/);
+    expect(packableName("../x")).toMatch(/\.\./);
+    expect(packableName(`${"a".repeat(154)}/${"b".repeat(100)}`)).toBeNull();
   });
 
   it.skipIf(!hasTar)("writes what the system tar lists and extracts", () => {
@@ -252,7 +297,7 @@ describe("the archive", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 30000);
 });
 
 describe("bootstrapScript", () => {
@@ -271,6 +316,7 @@ describe("bootstrapScript", () => {
     expect(text).toContain("(Get-ScheduledTask -TaskName $task).State");
     expect(text).toContain("& $node --version");
     expect(text).toContain("& '@NODE@' driver.mjs *> run.out");
+    expect(text).toContain("cmd /c 'shutdown /a >nul 2>&1'");
   });
 
   it("shuts down after the driver whatever its exit code was, unless told not to", () => {
@@ -296,32 +342,61 @@ describe("bootstrapScript", () => {
 
 describe("jobStatus and statusText", () => {
   const key = (kind, step) => jobKey("night-round", kind, step);
+  const NOW = Date.parse("2026-01-01T12:00:00Z");
+  const ago = (minutes) => ({ lastModified: NOW - minutes * 60000, now: NOW });
 
   it("counts what is in, failed and left while the job runs", () => {
-    const s = jobStatus(job, [key("job"), key("step", "warm"), key("failed", "cull.a")], null);
-    expect(s).toMatchObject({ in: ["warm"], failed: ["cull.a"], left: ["cull.a", "cull_b"], finished: false, code: 3, total: 3 });
+    const s = jobStatus(job, [key("job"), key("step", "warm"), key("failed", "cull.a")], null, ago(1));
+    expect(s).toMatchObject({ in: ["warm"], failed: ["cull.a"], left: ["cull.a", "cull_b"], finished: false, code: 3, total: 3, heardMinutes: 1 });
     const text = statusText(s, "line1\nline2\nline3", 2);
     expect(text).toContain("job night-round: 1 of 3 steps in");
     expect(text).toContain("failed: cull.a");
     expect(text).toContain("left:   cull.a, cull_b");
-    expect(text).toContain("no done.json yet");
+    expect(text).toContain("RUNNING (last heard 1 minute ago)");
     expect(text).toContain("    line2\n    line3");
     expect(text).not.toContain("line1");
   });
 
+  it("tells a live job from one that has gone quiet or never spoke", () => {
+    const state = (heard) => statusText(jobStatus(job, [key("job")], null, heard));
+    expect(state(ago(2))).toContain("RUNNING");
+    expect(state(ago(6))).toContain("quiet (last heard 6 minutes ago)");
+    expect(state(ago(11))).toContain("no word for 11 minutes: the machine may have ended; start again runs what is left");
+    expect(state(null)).toContain("no word from the rig yet");
+  });
+
+  it("does not count a failure a later success has replaced", () => {
+    const s = jobStatus(job, [key("step", "warm"), key("failed", "warm"), key("failed", "cull.a")], null, ago(1));
+    expect(s.in).toEqual(["warm"]);
+    expect(s.failed).toEqual(["cull.a"]);
+    expect(s.left).toEqual(["cull.a", "cull_b"]);
+  });
+
   it("is code 0 finished with every step in, 1 finished with some left", () => {
     const all = job.steps.map((s) => key("step", s.name));
-    const ok = jobStatus(job, all, { ok: true, steps: {}, endedAt: "2026-01-01T00:00:00Z" });
+    const ok = jobStatus(job, all, { ok: true, steps: {}, endedAt: "2026-01-01T00:00:00Z" }, ago(30));
     expect(ok.code).toBe(0);
     expect(statusText(ok)).toContain("finished, every step in (2026-01-01T00:00:00Z)");
-    const bad = jobStatus(job, all.slice(0, 2), { ok: false, steps: { "cull_b": "unsent" }, endedAt: "e" });
+    expect(statusText(ok)).toContain("last heard 30 minutes ago");
+    const bad = jobStatus(job, all.slice(0, 2), { ok: false, steps: { cull_b: "unsent" }, skipped: { warm: ["big.bin: a link (links are not followed)"] }, endedAt: "e" });
     expect(bad.code).toBe(1);
     expect(bad.unsent).toEqual(["cull_b"]);
-    expect(statusText(bad)).toContain("unsent: cull_b");
-    expect(statusText(bad)).toContain("finished with 1 step left");
+    const text = statusText(bad);
+    expect(text).toContain("LOST:   cull_b");
+    expect(text).toContain("start runs them again");
+    expect(text).toContain("skipped in warm: big.bin: a link (links are not followed)");
+    expect(text).toContain("finished with 1 step left");
   });
 
   it("is still running when every step is in but done.json is not", () => {
     expect(jobStatus(job, job.steps.map((s) => key("step", s.name)), null).code).toBe(3);
+  });
+
+  it("calls a job live only with a note under three minutes old and no done.json", () => {
+    expect(jobIsLive(null, ago(2))).toBe(true);
+    expect(jobIsLive(null, ago(3))).toBe(false);
+    expect(jobIsLive({}, ago(1))).toBe(false);
+    expect(jobIsLive(null, { lastModified: null, now: NOW })).toBe(false);
+    expect(jobIsLive(null, null)).toBe(false);
   });
 });

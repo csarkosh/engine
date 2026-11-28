@@ -6,7 +6,7 @@
 // line. See "A job that runs by itself on the rig" in tools/frame-budget/README.md.
 //
 //   node <engine>/tools/frame-budget/rig/job.mjs setup   --bucket <b> [--region us-east-1] [--days 7]
-//   node <engine>/tools/frame-budget/rig/job.mjs start   <job.json> --bucket <b> --instance <i-...> [--region us-east-1] [--port 9222] [--no-shutdown] [--expires-hours 72]
+//   node <engine>/tools/frame-budget/rig/job.mjs start   <job.json> --bucket <b> --instance <i-...> [--region us-east-1] [--port 9222] [--no-shutdown] [--expires-hours 72] [--send-minutes 30] [--force]
 //   node <engine>/tools/frame-budget/rig/job.mjs status  <name> --bucket <b> [--region us-east-1]
 //   node <engine>/tools/frame-budget/rig/job.mjs collect <name> --bucket <b> --out <dir> [--region us-east-1]
 //
@@ -15,15 +15,19 @@
 // start: checks the job definition, works out which steps are not yet in the bucket (a job started
 //   again is a resume: it runs only those), uploads the definition, the driver and the kit, and sends
 //   the rig a PowerShell that registers and starts the job as a scheduled task; returns when that
-//   command has ended (seconds). Exit 0 also when nothing is left.
-// status: where the job stands. Exit 0 finished with every step in, 3 while steps are left and the
-//   job has not ended, 1 finished with a step missing.
-// collect: downloads every step's archive not yet collected into <dir>/<step>/ (and <dir>/<step>.log;
-//   a step that failed goes under <dir>/failed/), then prints the status; the same exit codes.
+//   command has ended (seconds, at most three minutes). Exit 0 also when nothing is left. It refuses
+//   a job another machine seems to be running (a progress note under three minutes old and no
+//   done.json) unless --force. --send-minutes is how long the rig goes on sending archives it could
+//   not send, at the end, before it gives up and the machine ends.
+// status: where the job stands, and when the rig last wrote its progress note. Exit 0 finished with
+//   every step in, 3 while steps are left and the job has not ended, 1 finished with a step missing.
+// collect: downloads every step's archive not yet collected, or changed since (by its ETag), into
+//   <dir>/<step>/ (and <dir>/<step>.log; a step that failed goes under <dir>/failed/), then prints
+//   the status; the same exit codes.
 //
 // A secret key or session token is never printed, and a presigned address only without its query.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,6 +37,7 @@ import {
   bootstrapScript,
   buildKit,
   buildPlan,
+  jobIsLive,
   jobKey,
   jobPrefix,
   jobProblems,
@@ -60,32 +65,38 @@ export function aws(args, { input } = {}) {
 const s3 = (bucket, key) => `s3://${bucket}/${key}`;
 const parseJson = (text) => (text.trim() === "" ? {} : JSON.parse(text));
 
-/** Every key under `prefix`, following the continuation token past 1,000. */
-export function listKeys(awsCall, { bucket, region, prefix }) {
-  const keys = [];
+/** Every object under `prefix` as `{ key, lastModified (ms), etag }`, following the continuation
+ * token past 1,000. */
+export function listObjects(awsCall, { bucket, region, prefix }) {
+  const objects = [];
   let token = null;
   do {
     const args = ["s3api", "list-objects-v2", "--bucket", bucket, "--prefix", prefix, "--no-paginate", "--region", region, "--output", "json"];
     if (token !== null) args.push("--continuation-token", token);
     const page = parseJson(awsCall(args));
-    for (const object of page.Contents ?? []) keys.push(object.Key);
+    for (const object of page.Contents ?? []) objects.push({ key: object.Key, lastModified: object.LastModified === undefined ? null : Date.parse(object.LastModified), etag: object.ETag ?? "" });
     token = page.IsTruncated ? page.NextContinuationToken : null;
   } while (token !== null);
-  return keys;
+  return objects;
 }
+
+/** The keys alone. */
+export const listKeys = (awsCall, where) => listObjects(awsCall, where).map((object) => object.key);
 
 /** The text of one object. */
 const readText = (awsCall, bucket, region, key) => awsCall(["s3", "cp", s3(bucket, key), "-", "--region", region, "--only-show-errors"]);
 
-/** The status as it stands in the bucket: `{ job, keys, progress, done, status }`, or null when the
- * bucket holds no definition of that name. */
-function readStatus(awsCall, { name, bucket, region }) {
-  const keys = listKeys(awsCall, { bucket, region, prefix: jobPrefix(name) });
+/** The status as it stands in the bucket: `{ job, objects, keys, progress, done, heard, status }`, or
+ * null when the bucket holds no definition of that name. `now` is in ms. */
+function readStatus(awsCall, { name, bucket, region, now }) {
+  const objects = listObjects(awsCall, { bucket, region, prefix: jobPrefix(name) });
+  const keys = objects.map((object) => object.key);
   if (!keys.includes(jobKey(name, "job"))) return null;
   const job = JSON.parse(readText(awsCall, bucket, region, jobKey(name, "job")));
   const done = keys.includes(jobKey(name, "done")) ? JSON.parse(readText(awsCall, bucket, region, jobKey(name, "done"))) : null;
   const progress = keys.includes(jobKey(name, "progress")) ? readText(awsCall, bucket, region, jobKey(name, "progress")) : null;
-  return { job, keys, progress, done, status: jobStatus(job, keys, done) };
+  const heard = { lastModified: objects.find((object) => object.key === jobKey(name, "progress"))?.lastModified ?? null, now };
+  return { job, objects, keys, progress, done, heard, status: jobStatus(job, keys, done, heard) };
 }
 
 /** `setup`: the bucket, closed to the public, with every object expiring after `days` days. */
@@ -122,7 +133,7 @@ const TERMINAL = new Set(["Success", "Failed", "TimedOut", "Cancelled", "Cancell
 
 /** `start`: returns the exit code. */
 export async function start({
-  aws: awsCall, jobPath, bucket, instance, region, port = 9222, shutdown = true, expiresHours = 72, cwd = process.cwd(),
+  aws: awsCall, jobPath, bucket, instance, region, port = 9222, shutdown = true, expiresHours = 72, sendMinutes = 30, force = false, cwd = process.cwd(),
   now = () => new Date(), sleep = sleepFor, log, pollMs = 3000, waitLimitMs = 180000, scriptPath = "node <engine>/tools/frame-budget/rig/job.mjs",
 }) {
   let job;
@@ -142,11 +153,17 @@ export async function start({
     return 2;
   }
 
-  const keys = listKeys(awsCall, { bucket, region, prefix: jobPrefix(job.name) });
+  const objects = listObjects(awsCall, { bucket, region, prefix: jobPrefix(job.name) });
+  const keys = objects.map((object) => object.key);
   const left = remainingSteps(job, keys);
   if (left.length === 0) {
     log("nothing left: the job is finished");
     return 0;
+  }
+  const heard = { lastModified: objects.find((object) => object.key === jobKey(job.name, "progress"))?.lastModified ?? null, now: now().getTime() };
+  if (!force && jobIsLive(keys.includes(jobKey(job.name, "done")) ? {} : null, heard)) {
+    log(`job ${job.name} seems to be running already (its progress note is under three minutes old and there is no done.json): another machine would write the same results. --force starts it anyway.`);
+    return 1;
   }
   const have = job.steps.length - left.length;
   log(`job ${job.name}: ${have} of ${job.steps.length} steps already in the bucket; running ${left.map((step) => step.name).join(", ")}`);
@@ -182,7 +199,7 @@ export async function start({
     log: sign("PUT", jobKey(job.name, "log"), seconds),
     done: sign("PUT", jobKey(job.name, "done"), seconds),
   };
-  const kit = buildKit([...pairs, ["plan.json", Buffer.from(JSON.stringify(buildPlan({ name: job.name, port, steps: left, urls }), null, 2))]]);
+  const kit = buildKit([...pairs, ["plan.json", Buffer.from(JSON.stringify(buildPlan({ name: job.name, port, sendMinutes, steps: left, urls }), null, 2))]]);
 
   // A done.json of an earlier run would say the job had ended while this one starts.
   if (keys.includes(jobKey(job.name, "done"))) awsCall(["s3", "rm", s3(bucket, jobKey(job.name, "done")), "--region", region, "--only-show-errors"]);
@@ -215,13 +232,17 @@ export async function start({
       invocation = parseJson(awsCall(["ssm", "get-command-invocation", "--region", region, "--command-id", commandId, "--instance-id", instance, "--output", "json"]));
     } catch (error) {
       // Right after send-command the invocation may not exist yet.
-      if (!/InvocationDoesNotExist/.test(error.message)) throw error;
+      if (!/InvocationDoesNotExist/.test(error.message)) {
+        log(`the command was sent (${commandId}) but its answer could not be read: ${error.message}; the job may have started, so check it with status before starting it again`);
+        return 1;
+      }
     }
     if (invocation !== null && TERMINAL.has(invocation.Status)) {
       const out = scrub(invocation.StandardOutputContent ?? "", secrets).trimEnd();
       const err = scrub(invocation.StandardErrorContent ?? "", secrets).trimEnd();
       if (out !== "") log(out);
       if (err !== "") log(err);
+      if (invocation.Status === "Success" && !/Running/.test(out)) log("the task's state is not Running: it may have ended at once (no Chrome, a bad kit); check it with status");
       if (invocation.Status !== "Success") {
         log(`the rig's command ended ${invocation.Status}: the job did not start`);
         return 1;
@@ -243,8 +264,8 @@ export async function start({
 }
 
 /** `status`: prints the status text and returns the exit code. */
-export function status({ aws: awsCall, name, bucket, region, log }) {
-  const read = readStatus(awsCall, { name, bucket, region });
+export function status({ aws: awsCall, name, bucket, region, log, now = () => new Date() }) {
+  const read = readStatus(awsCall, { name, bucket, region, now: now().getTime() });
   if (read === null) {
     log(`no job named ${name} in bucket ${bucket}`);
     return 1;
@@ -256,9 +277,9 @@ export function status({ aws: awsCall, name, bucket, region, log }) {
 /** True when `path` is inside `root`. */
 const inside = (root, path) => path === root || path.startsWith(root + sep);
 
-/** `collect`: downloads and unpacks what is not yet collected, then prints the status. */
-export function collect({ aws: awsCall, name, bucket, region, out, log }) {
-  const read = readStatus(awsCall, { name, bucket, region });
+/** `collect`: downloads and unpacks what is not yet collected, or changed since, then prints the status. */
+export function collect({ aws: awsCall, name, bucket, region, out, log, now = () => new Date() }) {
+  const read = readStatus(awsCall, { name, bucket, region, now: now().getTime() });
   if (read === null) {
     log(`no job named ${name} in bucket ${bucket}`);
     return 1;
@@ -266,19 +287,39 @@ export function collect({ aws: awsCall, name, bucket, region, out, log }) {
   const root = resolve(out);
   mkdirSync(root, { recursive: true });
   const temp = mkdtempSync(join(tmpdir(), "rigjob-"));
+  const stepsIn = new Set(read.keys.filter((key) => key.startsWith(`${name}/steps/`)).map((key) => key.slice(`${name}/steps/`.length, -".tgz".length)));
   let fresh = 0;
+  const removeCollected = (into, step) => {
+    rmSync(join(into, step), { recursive: true, force: true });
+    for (const suffix of [".log", ".exit.json", ".skipped.txt"]) rmSync(join(into, `${step}${suffix}`), { force: true });
+  };
   try {
-    for (const key of read.keys) {
+    for (const { key, etag } of read.objects) {
       const kind = key.startsWith(`${name}/steps/`) ? "steps" : key.startsWith(`${name}/failed/`) ? "failed" : null;
       if (kind === null || !key.endsWith(".tgz")) continue;
       const step = key.slice(`${name}/${kind}/`.length, -".tgz".length);
+      const into = kind === "steps" ? root : join(root, "failed");
       const markerDir = join(root, kind === "steps" ? ".collected" : ".collected-failed");
       const marker = join(markerDir, step);
-      if (existsSync(marker)) continue;
+      if (kind === "failed" && stepsIn.has(step)) {
+        // A later run made the step: the failure is history. What was collected of it is kept, aside.
+        if (existsSync(marker)) {
+          for (const from of [join(into, step), join(into, `${step}.log`), join(into, `${step}.exit.json`), join(into, `${step}.skipped.txt`), marker]) {
+            if (!existsSync(from)) continue;
+            const to = from.replace(/(\.log|\.exit\.json|\.skipped\.txt)?$/, (suffix = "") => `.superseded${suffix}`);
+            rmSync(to, { recursive: true, force: true });
+            renameSync(from, to);
+          }
+          log(`failed ${step} superseded: it was made later, and the earlier failure is kept as failed/${step}.superseded`);
+        }
+        continue;
+      }
+      const had = existsSync(marker) ? readFileSync(marker, "utf8").trim() : null;
+      if (had === etag) continue;
       const archive = join(temp, "step.tgz");
       awsCall(["s3", "cp", s3(bucket, key), archive, "--region", region, "--only-show-errors"]);
-      const into = kind === "steps" ? root : join(root, "failed");
       const entries = unpackTgz(readFileSync(archive));
+      if (had !== null) removeCollected(into, step);
       for (const [entry, data] of entries) {
         const path = resolve(into, ...entry.split("/"));
         if (!inside(into, path)) throw new Error(`${key} holds a path outside the folder: ${entry}`);
@@ -286,9 +327,11 @@ export function collect({ aws: awsCall, name, bucket, region, out, log }) {
         writeFileSync(path, data);
       }
       mkdirSync(markerDir, { recursive: true });
-      writeFileSync(marker, `${new Date().toISOString()}\n`);
+      writeFileSync(marker, `${etag}\n`);
       fresh++;
-      log(`collected ${kind === "steps" ? "" : "failed "}${step}: ${entries.length} files into ${kind === "steps" ? "" : "failed/"}${step}/`);
+      log(`${had === null ? "collected" : "collected again (it changed)"} ${kind === "steps" ? "" : "failed "}${step}: ${entries.length} files into ${kind === "steps" ? "" : "failed/"}${step}/`);
+      const skipped = entries.find(([entry]) => entry === `${step}.skipped.txt`);
+      if (skipped) log(`  skipped in ${step}, not in its archive:\n${skipped[1].toString().trimEnd().split("\n").map((line) => `    ${line}`).join("\n")}`);
     }
   } finally {
     rmSync(temp, { recursive: true, force: true });
@@ -300,7 +343,7 @@ export function collect({ aws: awsCall, name, bucket, region, out, log }) {
 
 const USAGE = `usage:
   job.mjs setup   --bucket <b> [--region us-east-1] [--days 7]
-  job.mjs start   <job.json> --bucket <b> --instance <i-...> [--region us-east-1] [--port 9222] [--no-shutdown] [--expires-hours 72]
+  job.mjs start   <job.json> --bucket <b> --instance <i-...> [--region us-east-1] [--port 9222] [--no-shutdown] [--expires-hours 72] [--send-minutes 30] [--force]
   job.mjs status  <name> --bucket <b> [--region us-east-1]
   job.mjs collect <name> --bucket <b> --out <dir> [--region us-east-1]`;
 
@@ -319,6 +362,8 @@ export function parseJobArgs(argv) {
         port: { type: "string", default: "9222" },
         "no-shutdown": { type: "boolean", default: false },
         "expires-hours": { type: "string", default: "72" },
+        "send-minutes": { type: "string", default: "30" },
+        force: { type: "boolean", default: false },
         out: { type: "string" },
       },
     });
@@ -340,7 +385,9 @@ export function parseJobArgs(argv) {
   if (!(days >= 1)) return { error: "--days is a whole number of days, at least 1" };
   if (!(port >= 1 && port <= 65535)) return { error: "--port is a port number" };
   if (Number.isNaN(expiresHours)) return { error: "--expires-hours is a whole number" };
-  return { command, positional, options: { bucket: o.bucket, region: o.region, days, instance: o.instance, port, shutdown: !o["no-shutdown"], expiresHours, out: o.out } };
+  const sendMinutes = whole(o["send-minutes"]);
+  if (!(sendMinutes >= 1 && sendMinutes <= 720)) return { error: "--send-minutes is a whole number from 1 to 720" };
+  return { command, positional, options: { bucket: o.bucket, region: o.region, days, instance: o.instance, port, shutdown: !o["no-shutdown"], expiresHours, sendMinutes, force: o.force, out: o.out } };
 }
 
 async function main() {
@@ -353,7 +400,7 @@ async function main() {
   const log = (text) => process.stdout.write(`${text}\n`);
   try {
     if (command === "setup") process.exitCode = setup({ aws, bucket: o.bucket, region: o.region, days: o.days, log });
-    else if (command === "start") process.exitCode = await start({ aws, jobPath: positional[0], bucket: o.bucket, instance: o.instance, region: o.region, port: o.port, shutdown: o.shutdown, expiresHours: o.expiresHours, log, scriptPath: `node ${process.argv[1]}` });
+    else if (command === "start") process.exitCode = await start({ aws, jobPath: positional[0], bucket: o.bucket, instance: o.instance, region: o.region, port: o.port, shutdown: o.shutdown, expiresHours: o.expiresHours, sendMinutes: o.sendMinutes, force: o.force, log, scriptPath: `node ${process.argv[1]}` });
     else if (command === "status") process.exitCode = status({ aws, name: positional[0], bucket: o.bucket, region: o.region, log });
     else process.exitCode = collect({ aws, name: positional[0], bucket: o.bucket, region: o.region, out: o.out, log });
   } catch (error) {
