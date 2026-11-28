@@ -397,6 +397,23 @@ the trace saw its moment: one after the trace's end (a trace is 30 s of an 85 s 
 "outside the trace". A trace Chrome dropped part of (its buffer filled), or whose stream ended
 early, is kept with a note at its head, and the report says a hold may be missing from it.
 
+## The time under named functions
+
+`profile-time.mjs` splits a worker's time by what it computes, from a V8 `.cpuprofile` of a built game
+and the build's source maps:
+
+```bash
+node engine/tools/frame-budget/profile-time.mjs <profile> --maps <dir of *.js.map> --sources <dir> --functions a,b,c [--json]
+```
+
+Each profile node's position in the build goes through its script's map (`index-x.js` is read from
+`index-x.js.map`) to a source file and line; the file is read from `--sources` (found by the tail of
+the path the map names) and the function is the nearest declaration (`function name` or
+`const name = (…) =>`) at or above the line. It prints the profile's total, idle (`(idle)` samples)
+and busy seconds, and for each named function the inclusive seconds (a sample counts once for each
+named function anywhere on its stack), the share of busy time, and the self seconds. `--json` prints
+the same as an object. A function the profile never reaches reads 0.
+
 ## Budgets
 
 ```bash
