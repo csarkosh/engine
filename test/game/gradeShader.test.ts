@@ -66,3 +66,15 @@ describe("the halation's extract for a glow", () => {
     expect(glow).toContain(`const HALATION_CAP:f32=${wgslFloat(HALATION_CAP)};`);
   });
 });
+
+describe("the grade's paint step keeps a warm colour out of the palette's pull", () => {
+  it("gates every paint band, the saturation drain and the contrast curve on paintKeepWarm by the colour's warmth", () => {
+    for (const grade of STAGES) {
+      expect(grade).toContain("let warm=smoothstep(0.08,0.45,c.r-max(c.g,c.b));");
+      expect(grade).toContain("let paintKept=1.0-u.paintKeepWarm*warm;");
+      for (const band of ["Shadow", "Midtone", "Highlight"]) expect(grade).toMatch(new RegExp(`Mask\\*paintKept,u\\.paint${band}Tint`));
+      expect(grade).toContain("u.paintSaturation*paintKept");
+      expect(grade).toContain("*paintLit*paintKept");
+    }
+  });
+});
