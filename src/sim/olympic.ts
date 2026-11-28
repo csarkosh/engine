@@ -307,7 +307,7 @@ export function coveFor(seed: number): Cove {
     for (let k = 0; k < count; k++) {
       const sz = z + (hash3(i + 1, 3 + k, 0, salted) - 0.5) * HEAD_HALF_WIDTH;
       const d = -(reach + HEAD_TIP + COVE_STACK_STEP * k);
-      coastFrame(seed, sz);
+      frameFor(seed, sz);
       stacks.push({
         x: FRAME.coastlineX + d,
         z: sz,
@@ -445,12 +445,9 @@ function coveMaskHook(seed: number, x: number, z: number): number {
   // seaward window says: skip the coast's frame there.
   const cove = coveFor(seed);
   if (Math.abs(z - cove.z0) >= cove.halfWidth + COVE_END_BLEND) return 0;
-  coastFrame(seed, z);
+  frameFor(seed, z);
   const coastlineX = FRAME.coastlineX;
   const frameDDz = FRAME.dDz;
-  const roadBlendEnd = FRAME.roadBlendEnd;
-  const roadBlendEndDz = FRAME.roadBlendEndDz;
-  roadOffsetInto(seed, z, BLEND_START, roadBlendEnd, roadBlendEndDz);
   const dr = ROAD_OFFSET.dr;
   const drDz = ROAD_OFFSET.drDz;
   coveWeightInto(cove, z, x - coastlineX - dr, frameDDz - drDz);
@@ -625,6 +622,8 @@ function duneInto(
  * sharing would mean carrying an unused wider return shape here.
  */
 function signedCoastDistance(seed: number, x: number, z: number): number {
+  // The kept frame's `coastlineX` is this same expression: served from it for the very same (seed, z).
+  if (sameKey(KEPT.seed, seed) && sameKey(KEPT.z, z)) return x - KEPT.coastlineX;
   fbm2dInto(WARP_LINE_X, z / COAST_WARP_WAVELENGTH, seed ^ COAST_WARP_SALT, COAST_WARP_OCTAVES);
   return x - (COAST_X + COAST_WARP_AMPLITUDE * NOISE.v);
 }
@@ -760,10 +759,83 @@ function coastFrame(seed: number, z: number): void {
   FRAME.roadBlendEndDz = b0Dz;
 }
 
+/** Whether two keys are the very same number, the sign of zero included; a not-a-number key is never the same. */
+function sameKey(a: number, b: number): boolean {
+  return a === b && (a !== 0 || 1 / a === 1 / b);
+}
+
+/**
+ * The frame of the last `(seed, z)` worked out: the six numbers of `FRAME` and the two of `ROAD_OFFSET`, kept apart
+ * from them, because the road's grade lattice works out other rows' frames from inside a sample and overwrites the
+ * registers. Only `blendEnd` and `blendEndDz` depend on the registered place; `registerOlympic` forgets the copy.
+ */
+const KEPT = {
+  seed: NaN, z: NaN,
+  coastlineX: 0, dDz: 0, blendEnd: 0, blendEndDz: 0, roadBlendEnd: 0, roadBlendEndDz: 0, dr: 0, drDz: 0,
+};
+/** The grade line's height and slope at the last `(seed, z)` asked. */
+const KEPT_GRADE = { seed: NaN, z: NaN, h: 0, dz: 0 };
+const ROW_COUNTS = { frames: 0, grades: 0 };
+
+/**
+ * How many times the frame's arithmetic and the grade's have run since the module loaded: a row of points at one z
+ * runs each at most once. For the tests; nothing else reads it.
+ */
+export function olympicRowCounts(): { frames: number; grades: number } {
+  return { frames: ROW_COUNTS.frames, grades: ROW_COUNTS.grades };
+}
+
+/**
+ * The coast's frame and the road's offset at (seed, z), left in `FRAME` and `ROAD_OFFSET` as `coastFrame` and
+ * `roadOffsetInto` leave them, from the kept copy when the very same (seed, z) was the last worked out.
+ */
+function frameFor(seed: number, z: number): void {
+  if (sameKey(KEPT.seed, seed) && sameKey(KEPT.z, z)) {
+    FRAME.coastlineX = KEPT.coastlineX;
+    FRAME.dDz = KEPT.dDz;
+    FRAME.blendEnd = KEPT.blendEnd;
+    FRAME.blendEndDz = KEPT.blendEndDz;
+    FRAME.roadBlendEnd = KEPT.roadBlendEnd;
+    FRAME.roadBlendEndDz = KEPT.roadBlendEndDz;
+    ROAD_OFFSET.dr = KEPT.dr;
+    ROAD_OFFSET.drDz = KEPT.drDz;
+    return;
+  }
+  ROW_COUNTS.frames++;
+  coastFrame(seed, z);
+  roadOffsetInto(seed, z, BLEND_START, FRAME.roadBlendEnd, FRAME.roadBlendEndDz);
+  KEPT.seed = seed;
+  KEPT.z = z;
+  KEPT.coastlineX = FRAME.coastlineX;
+  KEPT.dDz = FRAME.dDz;
+  KEPT.blendEnd = FRAME.blendEnd;
+  KEPT.blendEndDz = FRAME.blendEndDz;
+  KEPT.roadBlendEnd = FRAME.roadBlendEnd;
+  KEPT.roadBlendEndDz = FRAME.roadBlendEndDz;
+  KEPT.dr = ROAD_OFFSET.dr;
+  KEPT.drDz = ROAD_OFFSET.drDz;
+}
+
+/** The grade line at (seed, z), left in `GRADE` as `gradeSplineInto` leaves it, from the kept copy for the very same (seed, z). */
+function gradeFor(seed: number, z: number): void {
+  if (sameKey(KEPT_GRADE.seed, seed) && sameKey(KEPT_GRADE.z, z)) {
+    GRADE.h = KEPT_GRADE.h;
+    GRADE.dz = KEPT_GRADE.dz;
+    return;
+  }
+  ROW_COUNTS.grades++;
+  // A lattice miss inside this asks other rows' frames; the grade it leaves is for this row alone.
+  gradeSplineInto(latticeHFor(seed), z);
+  KEPT_GRADE.seed = seed;
+  KEPT_GRADE.z = z;
+  KEPT_GRADE.h = GRADE.h;
+  KEPT_GRADE.dz = GRADE.dz;
+}
+
 /** The pre-road field, exported for census purposes and any future tooling
  * that needs terrain without the highway cut into it. */
 export function olympicBaseSample(seed: number, x: number, z: number): TerrainSample {
-  coastFrame(seed, z);
+  frameFor(seed, z);
   olympicBaseFrom(seed, x, z, x - FRAME.coastlineX, FRAME.dDz, FRAME.blendEnd, FRAME.blendEndDz);
   return { h: BASE.h, dx: BASE.dx, dz: BASE.dz };
 }
@@ -791,12 +863,11 @@ function latticeHFor(seed: number): (i: number) => number {
     let h = cache.get(i);
     if (h === undefined) {
       const z = i * ROAD_LATTICE;
-      coastFrame(seed, z);
+      frameFor(seed, z);
       const coastlineX = FRAME.coastlineX;
       const frameDDz = FRAME.dDz;
       const blendEnd = FRAME.blendEnd;
       const blendEndDz = FRAME.blendEndDz;
-      roadOffsetInto(seed, z, BLEND_START, FRAME.roadBlendEnd, FRAME.roadBlendEndDz);
       const dr = ROAD_OFFSET.dr;
       // The centerline point: x = coastlineX + dr, so x − coastlineX is dr
       // only up to the float rounding of that addition — consistent to
@@ -815,16 +886,15 @@ function latticeHFor(seed: number): (i: number) => number {
 
 /** The road's grade line height and z-slope at a given z. */
 export function roadGradeAt(seed: number, z: number): { h: number; dz: number } {
-  gradeSplineInto(latticeHFor(seed), z);
+  gradeFor(seed, z);
   return { h: GRADE.h, dz: GRADE.dz };
 }
 
 /** The road frame at a world point: signed offset u and its z-derivative. */
 export function roadFrameAt(seed: number, x: number, z: number): { u: number; uDz: number } {
-  coastFrame(seed, z);
+  frameFor(seed, z);
   const d = x - FRAME.coastlineX;
   const frameDDz = FRAME.dDz;
-  roadOffsetInto(seed, z, BLEND_START, FRAME.roadBlendEnd, FRAME.roadBlendEndDz);
   return { u: d - ROAD_OFFSET.dr, uDz: frameDDz - ROAD_OFFSET.drDz };
 }
 
@@ -839,15 +909,12 @@ const COAST = { u: 0, uDz: 0, d: 0, dDz: 0, blendEnd: 0, blendEndDz: 0, h: 0, dx
  * `COAST`: the massif, the coast, the cliffs, the dunes and the cove.
  */
 function coastStagesInto(seed: number, x: number, z: number): void {
-  coastFrame(seed, z);
+  frameFor(seed, z);
   const coastlineX = FRAME.coastlineX;
   const frameDDz = FRAME.dDz;
   const blendEnd = FRAME.blendEnd;
   const blendEndDz = FRAME.blendEndDz;
-  const roadBlendEnd = FRAME.roadBlendEnd;
-  const roadBlendEndDz = FRAME.roadBlendEndDz;
   const d = x - coastlineX;
-  roadOffsetInto(seed, z, BLEND_START, roadBlendEnd, roadBlendEndDz);
   const u = d - ROAD_OFFSET.dr;
   const uDz = frameDDz - ROAD_OFFSET.drDz;
   olympicBaseFrom(seed, x, z, d, frameDDz, blendEnd, blendEndDz);
@@ -917,7 +984,7 @@ export function coastGround(seed: number, x: number, z: number): { u: number; uD
 /** `ground` with the road's corridor cut through it, as the last stage of the coast's ground cuts it. */
 export function roadCorridorOverD(seed: number, z: number, u: number, uDz: number, ground: TerrainSample): TerrainSample {
   if (Math.abs(u) >= ROAD_CORRIDOR_HALF) return ground;
-  gradeSplineInto(latticeHFor(seed), z);
+  gradeFor(seed, z);
   if (!corridorInto(u, uDz, GRADE.h, GRADE.dz, ground.h, ground.dx, ground.dz)) return ground;
   return { h: CORRIDOR.h, dx: CORRIDOR.dx, dz: CORRIDOR.dz };
 }
@@ -980,16 +1047,15 @@ function olympicSample(seed: number, x: number, z: number): TerrainSample {
     sDz = placed.dz;
   }
   if (Math.abs(u) >= ROAD_CORRIDOR_HALF) return placed === null ? { h: sH, dx: sDx, dz: sDz } : placed;
-  gradeSplineInto(latticeHFor(seed), z);
+  gradeFor(seed, z);
   if (!corridorInto(u, uDz, GRADE.h, GRADE.dz, sH, sDx, sDz)) return placed === null ? { h: sH, dx: sDx, dz: sDz } : placed;
   return { h: CORRIDOR.h, dx: CORRIDOR.dx, dz: CORRIDOR.dz };
 }
 
 /** Absolute distance to the road centerline — the |u| the road math uses. */
 function roadDistance(seed: number, x: number, z: number): number {
-  coastFrame(seed, z);
+  frameFor(seed, z);
   const coastlineX = FRAME.coastlineX;
-  roadOffsetInto(seed, z, BLEND_START, FRAME.roadBlendEnd, FRAME.roadBlendEndDz);
   return Math.abs(x - coastlineX - ROAD_OFFSET.dr);
 }
 
@@ -998,9 +1064,8 @@ function roadDistance(seed: number, x: number, z: number): number {
  * hook rather than a tunable, so the level id does not move; the renderer
  * bakes it into a 1-D table for per-fragment road paint. */
 export function roadCenterX(seed: number, z: number): number {
-  coastFrame(seed, z);
+  frameFor(seed, z);
   const coastlineX = FRAME.coastlineX;
-  roadOffsetInto(seed, z, BLEND_START, FRAME.roadBlendEnd, FRAME.roadBlendEndDz);
   return coastlineX + ROAD_OFFSET.dr;
 }
 
@@ -1148,5 +1213,9 @@ export function registerOlympic(place: CoastOverlay | null): void {
     sample: olympicSample,
   });
   overlay = place;
+  KEPT.seed = NaN;
+  KEPT.z = NaN;
+  KEPT_GRADE.seed = NaN;
+  KEPT_GRADE.z = NaN;
   beachShape = place?.beach === undefined ? 0 : resolveShape(place.beach);
 }
