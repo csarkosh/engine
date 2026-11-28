@@ -4,7 +4,10 @@ import { registerOlympic } from "../../src/sim/olympic.js";
 import { activeTerrainVariant } from "../../src/sim/terrain.js";
 import { GROUND_COVER, groundCover, groundCoverInto } from "../../src/sim/clutter.js";
 import { forestDensity, forestDensityCalls } from "../../src/sim/vegetation.js";
-import { HALF_SIDE, createRingSamples } from "../../src/game/clipmap.js";
+import { RING_CELLS, WEIGHTS2_STRIDE, createRingSamples } from "../../src/game/clipmap.js";
+import { BLADE_CELL, bladeCellAt } from "../../src/game/bladeField.js";
+import { DUFF_CELL, duffCellAt } from "../../src/game/duffField.js";
+import { elevationSampleAt } from "../../src/sim/terrain.js";
 import { NO_STITCH, PATCH_CELL, PATCH_NEAR_SPACING, facePatchGeometry } from "../../src/game/facePatches.js";
 import { classifySurface } from "../../src/game/terrainSurface.js";
 import { waterGroundAt } from "../../src/game/waterGround.js";
@@ -72,8 +75,8 @@ describe("a ring and a rock face", () => {
     const before = forestDensityCalls();
     createRingSamples(SEED, 0, START_X, START_Z, 2);
     const calls = forestDensityCalls() - before;
-    const side = (HALF_SIDE + 1) / 2;
-    expect(calls).toBeLessThanOrEqual(side * side);
+    const side = RING_CELLS + 1;
+    expect(calls).toBe(side * side);
   });
 
   it("a rock face's patch asks it at most once a vertex", () => {
@@ -102,5 +105,126 @@ describe("a ring and a rock face", () => {
       const b = classifySurface(SEED, x, z, s.h, Math.hypot(s.dx, s.dz), rho, gc.duff, waterGroundAt(SEED, x, z, s.h));
       expect(a).toEqual(b);
     }
+  });
+});
+
+/** What the old path stores for one point: the two calls, then the classification, narrowed as the arrays narrow it. */
+function reference(x: number, z: number, s: ReturnType<typeof elevationSampleAt>) {
+  const gc = groundCover(SEED, x, z, s);
+  const canopy = forestDensity(SEED, x, z, s);
+  const { albedo, weights } = classifySurface(SEED, x, z, s.h, Math.hypot(s.dx, s.dz), canopy, gc.duff, waterGroundAt(SEED, x, z, s.h));
+  return {
+    colors: [albedo.r, albedo.g, albedo.b, 1],
+    weights: [weights.grass, weights.forestFloor, weights.rock, weights.sand],
+    weights2: [weights.pebble, weights.detail, gc.duff, canopy],
+    cover: Math.min(1, gc.grass),
+    grass: gc.grass,
+  };
+}
+
+/** Every element of the array's slice at `at` is, by `Object.is`, the reference value narrowed to 32 bits. */
+function sameSlice(got: Float32Array, at: number, want: number[]): boolean {
+  return want.every((v, i) => Object.is(got[at + i], Math.fround(v)));
+}
+
+describe("the callers against a point by point reference", () => {
+  it("a ring's colours, weights and cover, with grass and bare ground both in it", () => {
+    const ring = createRingSamples(SEED, 0, START_X, START_Z, 2);
+    const side = RING_CELLS + 1;
+    let grassy = 0;
+    let bare = 0;
+    let bad = 0;
+    for (let iz = 0; iz < side; iz++) {
+      for (let ix = 0; ix < side; ix++) {
+        const x = ring.originX + ix * ring.spacing;
+        const z = ring.originZ + iz * ring.spacing;
+        const s = elevationSampleAt(SEED, x, z);
+        const at = iz * side + ix;
+        const want = reference(x, z, s);
+        if (want.grass > 0) grassy++;
+        else bare++;
+        const ok =
+          sameSlice(ring.colors, at * 4, want.colors) &&
+          sameSlice(ring.weights, at * 4, want.weights) &&
+          sameSlice(ring.weights2, at * WEIGHTS2_STRIDE, want.weights2) &&
+          Object.is(ring.cover[at], Math.fround(want.cover));
+        if (!ok) bad++;
+      }
+    }
+    expect(grassy).toBeGreaterThan(100);
+    expect(bare).toBeGreaterThan(100);
+    expect(bad).toBe(0);
+  });
+
+  it("a rock face's colours, weights and cover, with grass and bare ground both in the cell", () => {
+    // A cell of seed 1 with grass in some vertices and trees but no grass cover in others, so both paths of the density run.
+    const ci = -29;
+    const cj = -9;
+    const p = facePatchGeometry(SEED, ci, cj, PATCH_NEAR_SPACING, NO_STITCH);
+    expect(p).not.toBeNull();
+    if (p === null) return;
+    const n = Math.round(PATCH_CELL / PATCH_NEAR_SPACING);
+    const side = n + 1;
+    let grassy = 0;
+    let bare = 0;
+    let bareWithForest = 0;
+    let bad = 0;
+    for (let iz = 0; iz < side; iz++) {
+      for (let ix = 0; ix < side; ix++) {
+        const x = ci * PATCH_CELL + ix * PATCH_NEAR_SPACING;
+        const z = cj * PATCH_CELL + iz * PATCH_NEAR_SPACING;
+        const at = iz * side + ix;
+        const want = reference(x, z, elevationSampleAt(SEED, x, z));
+        if (want.grass > 0) grassy++;
+        else {
+          bare++;
+          if (want.weights2[3] !== 0) bareWithForest++;
+        }
+        const ok =
+          sameSlice(p.colors, at * 4, want.colors) &&
+          sameSlice(p.weights, at * 4, want.weights) &&
+          sameSlice(p.weights2, at * 4, want.weights2) &&
+          Object.is(p.cover[at], Math.fround(want.cover));
+        if (!ok) bad++;
+      }
+    }
+    expect(grassy).toBeGreaterThan(100);
+    expect(bare).toBeGreaterThan(100);
+    expect(bareWithForest).toBeGreaterThan(100);
+    expect(bad).toBe(0);
+  });
+
+  // A returned blade or duff cell has grass-side cover above its floor, so the ground cover always asked the density
+  // for it: the fallback (`hasRho` false) cannot occur there, and only the register path is exercised.
+  it("a blade cell's canopy is the forest's density at its own point", () => {
+    let returned = 0;
+    const ci0 = Math.floor(START_X / BLADE_CELL);
+    const cj0 = Math.floor(START_Z / BLADE_CELL);
+    for (let ci = ci0; ci < ci0 + 300; ci++) {
+      for (let cj = cj0; cj < cj0 + 300; cj++) {
+        const cell = bladeCellAt(SEED, ci, cj);
+        if (cell === null) continue;
+        returned++;
+        const s = elevationSampleAt(SEED, cell.x, cell.z);
+        expect(Object.is(cell.canopy, forestDensity(SEED, cell.x, cell.z, s))).toBe(true);
+      }
+    }
+    expect(returned).toBeGreaterThan(100);
+  });
+
+  it("a duff cell's canopy is the forest's density at its own point", () => {
+    let returned = 0;
+    const ci0 = Math.floor(START_X / DUFF_CELL);
+    const cj0 = Math.floor(START_Z / DUFF_CELL);
+    for (let ci = ci0; ci < ci0 + 100; ci++) {
+      for (let cj = cj0; cj < cj0 + 100; cj++) {
+        const cell = duffCellAt(SEED, ci, cj);
+        if (cell === null) continue;
+        returned++;
+        const s = elevationSampleAt(SEED, cell.x, cell.z);
+        expect(Object.is(cell.canopy, forestDensity(SEED, cell.x, cell.z, s))).toBe(true);
+      }
+    }
+    expect(returned).toBeGreaterThan(100);
   });
 });
