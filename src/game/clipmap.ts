@@ -12,7 +12,7 @@
  *
  * Pure and Babylon-free; `lite/terrainMeshes.ts` hands the output to the GPU.
  */
-import { groundCover } from "../sim/clutter.js";
+import { GROUND_COVER, groundCoverInto } from "../sim/clutter.js";
 import { FACE_SLOPE_HI } from "../sim/faceRelief.js";
 import { elevationSampleAt } from "../sim/terrain.js";
 import { forestDensity } from "../sim/vegetation.js";
@@ -180,9 +180,12 @@ function sampleInto(t: Target, seed: number, ix: number, iz: number): void {
   // density rides with it — both kept in locals so they can also be written
   // to weights2 below, unclassified. Its grass, clamped to 1, is the cover
   // channel the terrain's sward floor reads.
-  const gc = groundCover(seed, x, z, s);
-  const duff = gc.duff;
-  const canopy = forestDensity(seed, x, z, s);
+  // The density groundCover asked on the way is taken from its register, copied at once; where it asked none
+  // (ground that bears no grass) it is asked here.
+  groundCoverInto(seed, x, z, s);
+  const gcGrass = GROUND_COVER.grass;
+  const duff = GROUND_COVER.duff;
+  const canopy = GROUND_COVER.hasRho ? GROUND_COVER.rho : forestDensity(seed, x, z, s);
   const { albedo, weights } = classifySurface(
     seed, x, z, s.h, Math.hypot(s.dx, s.dz), canopy, duff, waterGroundAt(seed, x, z, s.h),
   );
@@ -202,7 +205,7 @@ function sampleInto(t: Target, seed: number, ix: number, iz: number): void {
   a.weights2[w2 + 1] = weights.detail;
   a.weights2[w2 + 2] = duff;
   a.weights2[w2 + 3] = canopy;
-  a.cover[at] = Math.min(1, gc.grass);
+  a.cover[at] = Math.min(1, gcGrass);
 }
 
 /** One half-lattice point that is NOT a vertex: a midpoint or a cell centre.

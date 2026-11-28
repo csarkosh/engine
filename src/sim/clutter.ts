@@ -725,6 +725,19 @@ export function clutterCell(cls: number): number {
  * rather than let this function fold the mask in earlier than that order
  * allows. */
 function groundCoverAt(seed: number, x: number, z: number, s: TerrainSample, r: number, rt: number, slopeSq: number, fm: FeatureMask): GroundCover {
+  groundCoverCore(seed, x, z, s, r, rt, slopeSq, fm);
+  return { grass: GROUND_COVER.grass, duff: GROUND_COVER.duff };
+}
+
+/** The register `groundCoverInto` fills: `grass` and `duff` as `groundCover` returns them, and `rho`, the forest's
+ * density the arithmetic asked on the way, with `hasRho` true only where it asked one for this very point and sample
+ * (on ground that bears no grass it asks none). A caller copies what it needs to locals at once, before it calls
+ * anything else that writes the register. */
+export const GROUND_COVER = { grass: 0, duff: 0, rho: 0, hasRho: false };
+
+/** The one body of `groundCoverAt`'s arithmetic: leaves its result in `GROUND_COVER`. */
+function groundCoverCore(seed: number, x: number, z: number, s: TerrainSample, r: number, rt: number, slopeSq: number, fm: FeatureMask): void {
+  GROUND_COVER.hasRho = false;
   // The low edge reads the strip's height (`shoreStrip.ts`); the high edge is the snow's, and reads the ground's.
   const alt =
     smoothstep(CLUTTER_GRASS_ALT_LO, CLUTTER_GRASS_ALT_LO + CLUTTER_GRASS_ALT_LO_FADE, shoreHeight(seed, x, z, s.h)) *
@@ -735,7 +748,11 @@ function groundCoverAt(seed: number, x: number, z: number, s: TerrainSample, r: 
     slopeSq,
   );
   const onGrass = alt * grade;
-  if (onGrass === 0) return { grass: 0, duff: 0 };
+  if (onGrass === 0) {
+    GROUND_COVER.grass = 0;
+    GROUND_COVER.duff = 0;
+    return;
+  }
   const rho = forestDensity(seed, x, z, s);
   const shade = smoothstep(CLUTTER_GRASS_CANOPY_LO, CLUTTER_GRASS_CANOPY_HI, rho);
   const canopy = CLUTTER_GRASS_CANOPY_FLOOR + (1 - CLUTTER_GRASS_CANOPY_FLOOR) * (1 - shade);
@@ -765,16 +782,26 @@ function groundCoverAt(seed: number, x: number, z: number, s: TerrainSample, r: 
   const floorDuff = onGrass * Math.max(0, 1 - grass / CLUTTER_GRASS_BOOST) * (CLUTTER_DUFF_OPEN + (1 - CLUTTER_DUFF_OPEN) * shade) * offCore * road2;
   const drift = smoothstep(CLUTTER_DUFF_DRIFT_LO, CLUTTER_DUFF_DRIFT_HI, trailDriftNoise(seed, x, z));
   const bedDuff = onGrass * onBed * drift * CLUTTER_DUFF_BED_MAX * road2;
-  return { grass: grass * fm.clutter, duff: Math.max(floorDuff, bedDuff) * fm.clutter };
+  GROUND_COVER.grass = grass * fm.clutter;
+  GROUND_COVER.duff = Math.max(floorDuff, bedDuff) * fm.clutter;
+  GROUND_COVER.rho = rho;
+  GROUND_COVER.hasRho = true;
 }
 
 export function groundCover(seed: number, x: number, z: number, sample?: TerrainSample): GroundCover {
+  const s = sample ?? activeTerrainVariant().sample(seed, x, z);
+  groundCoverInto(seed, x, z, s);
+  return { grass: GROUND_COVER.grass, duff: GROUND_COVER.duff };
+}
+
+/** `groundCover` into `GROUND_COVER` with no object made, and the forest's density it worked out left beside
+ * (`hasRho`): a caller that wants the density too takes it from there rather than asking again. */
+export function groundCoverInto(seed: number, x: number, z: number, sample: TerrainSample): void {
   const variant = activeTerrainVariant();
-  const s = sample ?? variant.sample(seed, x, z);
   const r = variant.roadDistance?.(seed, x, z) ?? Infinity;
   const rt = variant.trailDistance?.(seed, x, z) ?? Infinity;
-  const fm = variant.featureMask?.(seed, x, z, s.h) ?? NO_FEATURE_MASK;
-  return groundCoverAt(seed, x, z, s, r, rt, s.dx * s.dx + s.dz * s.dz, fm);
+  const fm = variant.featureMask?.(seed, x, z, sample.h) ?? NO_FEATURE_MASK;
+  groundCoverCore(seed, x, z, sample, r, rt, sample.dx * sample.dx + sample.dz * sample.dz, fm);
 }
 
 /**

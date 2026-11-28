@@ -1,4 +1,4 @@
-import { CLUTTER_MEADOW, groundCover, type ClutterInstance } from "../sim/clutter.js";
+import { CLUTTER_MEADOW, GROUND_COVER, groundCoverInto, type ClutterInstance } from "../sim/clutter.js";
 import { activeTerrainVariant } from "../sim/terrain.js";
 import { forestDensity } from "../sim/vegetation.js";
 import { latticeHash } from "./groundHexParams.js";
@@ -170,7 +170,10 @@ export function bladeCellAt(seed: number, ci: number, cj: number): BladeCell | n
   const z = (cj + 0.5 + BLADE_JITTER * (cellDraw(ci, cj, 2) - 0.5)) * BLADE_CELL;
   const variant = activeTerrainVariant();
   const s = variant.sample(seed, x, z);
-  const cover = groundCover(seed, x, z, s).grass;
+  groundCoverInto(seed, x, z, s);
+  const cover = GROUND_COVER.grass;
+  const rho = GROUND_COVER.rho;
+  const hasRho = GROUND_COVER.hasRho;
   if (cover < BLADE_STRENGTH_FLOOR) return null;
   const strength = Math.min(1, cover);
   const characterDraw = cellDraw(ci, cj, 4);
@@ -187,7 +190,7 @@ export function bladeCellAt(seed: number, ci: number, cj: number): BladeCell | n
     hash: cellDraw(ci, cj, 3),
     cover,
     strength,
-    canopy: forestDensity(seed, x, z, s),
+    canopy: hasRho ? rho : forestDensity(seed, x, z, s),
     rt: variant.trailDistance?.(seed, x, z) ?? Infinity,
     character: bladeCharacterFor(characterDraw, strength),
     characterDraw,

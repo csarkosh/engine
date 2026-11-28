@@ -19,7 +19,7 @@
  * Directions: west is −x, east +x, south −z, north +z. A cell (ci, cj)
  * covers [ci·16, (ci+1)·16] × [cj·16, (cj+1)·16].
  */
-import { groundCover } from "../sim/clutter.js";
+import { GROUND_COVER, groundCoverInto } from "../sim/clutter.js";
 import { FACE_HALF_DEPTH, faceReliefD, groundReliefD } from "../sim/faceRelief.js";
 import {
   GROUND_BEND_SHARE, GROUND_CURVE_STEP, GROUND_DEPTH, GROUND_MASK_STEP, GROUND_ROCK_MIN, bendFrom, depthUnderBend,
@@ -446,9 +446,10 @@ export function* facePatchGeometrySlices(
       // Painted as the clipmap paints the ground at this point: the same
       // calls with the same inputs (`clipmap.ts`, `sampleInto`). The rock
       // weight is the walkable rock's mask, so the paint comes first.
-      const gc = groundCover(seed, x, z, s);
-      const duff = gc.duff;
-      const canopy = forestDensity(seed, x, z, s);
+      groundCoverInto(seed, x, z, s);
+      const gcGrass = GROUND_COVER.grass;
+      const duff = GROUND_COVER.duff;
+      const canopy = GROUND_COVER.hasRho ? GROUND_COVER.rho : forestDensity(seed, x, z, s);
       const { albedo, weights: w } = classifySurface(
         seed, x, z, s.h, Math.hypot(s.dx, s.dz), canopy, duff, waterGroundAt(seed, x, z, s.h),
       );
@@ -481,7 +482,7 @@ export function* facePatchGeometrySlices(
       weights2[w2 + 1] = w.detail;
       weights2[w2 + 2] = duff;
       weights2[w2 + 3] = canopy;
-      cover[at] = Math.min(1, gc.grass);
+      cover[at] = Math.min(1, gcGrass);
       // A vertex is the paint's several lookups and the surface's relief: about four samples.
       if (sliceDue(VERTEX_UNITS)) yield;
     }

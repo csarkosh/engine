@@ -208,6 +208,12 @@ export function forestDensityUnmasked(seed: number, x: number, z: number, sample
   return Math.max(rho, lifted.forestFloor * strip * road);
 }
 
+let densityCalls = 0;
+/** How many times `forestDensity` has been called. For tests, which count the asks a build makes. */
+export function forestDensityCalls(): number {
+  return densityCalls;
+}
+
 /**
  * ρ at a world coordinate, with the carved-landmark tree mask applied:
  * a carved clearing zeroes it, a carved stand boosts it — with a
@@ -218,6 +224,7 @@ export function forestDensityUnmasked(seed: number, x: number, z: number, sample
  * canopy (mask.tree ≤ 1), never conjures one.
  */
 export function forestDensity(seed: number, x: number, z: number, sample?: TerrainSample): number {
+  densityCalls++;
   const variant = activeTerrainVariant();
   // Held once and threaded through — the featureMask hook takes the height
   // so it need not re-sample the field itself.

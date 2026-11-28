@@ -1,4 +1,4 @@
-import { CLUTTER_LITTER, groundCover, type ClutterInstance } from "../sim/clutter.js";
+import { CLUTTER_LITTER, GROUND_COVER, groundCoverInto, type ClutterInstance } from "../sim/clutter.js";
 import { activeTerrainVariant } from "../sim/terrain.js";
 import { forestDensity } from "../sim/vegetation.js";
 import { latticeHash } from "./groundHexParams.js";
@@ -110,7 +110,10 @@ export function duffCellAt(seed: number, ci: number, cj: number): DuffCell | nul
   const z = (cj + 0.5 + DUFF_JITTER * (cellDraw(ci, cj, 2) - 0.5)) * DUFF_CELL;
   const variant = activeTerrainVariant();
   const s = variant.sample(seed, x, z);
-  const strength = groundCover(seed, x, z, s).duff;
+  groundCoverInto(seed, x, z, s);
+  const strength = GROUND_COVER.duff;
+  const rho = GROUND_COVER.rho;
+  const hasRho = GROUND_COVER.hasRho;
   if (strength < DUFF_STRENGTH_FLOOR) return null;
   const characterDraw = cellDraw(ci, cj, 4);
   return {
@@ -124,7 +127,7 @@ export function duffCellAt(seed: number, ci: number, cj: number): DuffCell | nul
     variant: DUFF_CHARACTER_COUNT,
     hash: cellDraw(ci, cj, 3),
     strength,
-    canopy: forestDensity(seed, x, z, s),
+    canopy: hasRho ? rho : forestDensity(seed, x, z, s),
     character: duffCharacterFor(characterDraw),
     characterDraw,
   };
