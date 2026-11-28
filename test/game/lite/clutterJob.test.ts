@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CLUTTER_STRIP_INTS, clutterCellKey, type ClutterAnswer } from "../../../src/game/clutterWire.js";
-import { CLUTTER_LEAD_MAX_M, CLUTTER_LEAD_S, CLUTTER_WAIT_MS, askAhead, askThenRebuild, clutterLead, fillThenAskAhead, type ClutterAsking } from "../../../src/game/lite/clutterJob.js";
+import { CLUTTER_LEAD_MAX_M, CLUTTER_LEAD_S, CLUTTER_OWN_ASK_MIN, CLUTTER_WAIT_MS, askAhead, askThenRebuild, clutterLead, fillThenAskAhead, type ClutterAsking } from "../../../src/game/lite/clutterJob.js";
 import { createRebuilds, cellOrigin } from "../../../src/game/lite/rebuildJobs.js";
 import { SLICE_WAITS, createSyncJobs, nextCrossing, type Slices } from "../../../src/game/syncJobs.js";
 
@@ -63,9 +63,11 @@ function world() {
   };
   const unknown = (x: number, _z: number, isAsked: (key: number) => boolean): Int32Array =>
     stripsOf(needed(x).filter((cx) => !known.has(keyOf(cx)) && !isAsked(keyOf(cx))));
-  const asking = (ahead: { x: number; z: number } | null = null): ClutterAsking => ({
+  // `ownAskMin` is 0 unless a test gives one: every ask is then posted, whatever its size, as before the minimum.
+  const asking = (ahead: { x: number; z: number } | null = null, ownAskMin = 0): ClutterAsking => ({
     work,
     unknown,
+    ownAskMin,
     *take(s): Slices<boolean> {
       for (let n = 0; n < takeOpts.yields; n++) {
         clock.now += takeOpts.cost;
@@ -591,6 +593,121 @@ describe("a job whose own ask posted does not look for the newest set among its 
   });
 });
 
+describe("a job's own ask under the minimum is not posted and not waited for", () => {
+  it("is 64 cells", () => {
+    expect(CLUTTER_OWN_ASK_MIN).toBe(64);
+  });
+
+  it("posts nothing for three cells, does not wait, and the rebuild looks them up", () => {
+    const w = world();
+    const { jobs, frame } = scheduler(w.clock);
+    jobs.begin({}, askThenRebuild(w.asking(null, CLUTTER_OWN_ASK_MIN), 1, 0), false, "clutter");
+    frame();
+    expect(w.posted).toEqual([]);
+    expect(jobs.last.waits).toBe(0);
+    expect(w.shown).toEqual([1]);
+    expect(w.lookedHere).toEqual([10, 11, 12]);
+    expect(w.waited).toEqual([]);
+    expect(w.behind.value).toBe(false);
+  });
+
+  it("still asks ahead, and the look-ahead's set is not waited for", () => {
+    const w = world();
+    const { jobs, frame } = scheduler(w.clock);
+    jobs.begin({}, askThenRebuild(w.asking({ x: 2, z: 0 }, CLUTTER_OWN_ASK_MIN), 1, 0), false, "clutter");
+    frame();
+    expect(w.posted).toEqual([{ set: 1, cells: [20, 21, 22] }]);
+    expect(jobs.last.waits).toBe(0);
+    expect(w.shown).toEqual([1]);
+    expect(w.lookedHere).toEqual([10, 11, 12]);
+  });
+
+  it("waits for an older set that holds one of the cells it lacks, and only until that set is answered", () => {
+    const w = world();
+    w.work.ask(stripsOf([11]));
+    const { jobs, frame } = scheduler(w.clock);
+    jobs.begin({}, askThenRebuild(w.asking(null, CLUTTER_OWN_ASK_MIN), 1, 0), false, "clutter");
+    frame();
+    frame();
+    expect(jobs.last.waits).toBe(1);
+    expect(w.shown).toEqual([]);
+    // Its own two cells (10 and 12) were not posted: the older set is the only one out.
+    expect(w.posted).toEqual([{ set: 1, cells: [11] }]);
+    w.answer(1);
+    frame();
+    expect(w.shown).toEqual([1]);
+    expect(w.lookedHere).toEqual([10, 12]);
+    expect(w.posted).toHaveLength(1);
+  });
+
+  it("does not wait for a newer set out that holds none of the cells it lacks", () => {
+    const w = world();
+    w.work.ask(stripsOf([90]));
+    const { jobs, frame } = scheduler(w.clock);
+    jobs.begin({}, askThenRebuild(w.asking({ x: 2, z: 0 }, CLUTTER_OWN_ASK_MIN), 1, 0), false, "clutter");
+    frame();
+    expect(w.posted.map((p) => p.set)).toEqual([1, 2]);
+    expect(jobs.last.waits).toBe(0);
+    expect(w.shown).toEqual([1]);
+    expect(w.lookedHere).toEqual([10, 11, 12]);
+  });
+
+  /** A job that lacks the cells of `rects` (`x0, x1, z0, z1` each, class 0) as its own ask, and looks them up itself where it is not posted. */
+  function rectsJob(rects: number[][], min: number) {
+    const w = world();
+    let known = false;
+    const strips = Int32Array.from(rects.flatMap(([x0, x1, z0, z1]) => [0, x0, x1, z0, z1] as number[]));
+    const base = w.asking(null, min);
+    const asking: ClutterAsking = {
+      ...base,
+      // Lacking until it is looked up; once asked it is not lacking-and-unasked any more.
+      unknown: (_x, _z, isAsked) => (known || isAsked(keyOf(rects[0]?.[0] as number)) ? new Int32Array(0) : strips),
+      *take(): Slices<boolean> {
+        known = true;
+        return true;
+      },
+      *rebuild(): Slices {
+        known = true;
+        yield;
+        w.shown.push(1);
+      },
+    };
+    const { jobs, frame } = scheduler(w.clock);
+    jobs.begin({}, askThenRebuild(asking, 1, 0), false, "clutter");
+    frame();
+    return { w, jobs };
+  }
+
+  it("counts the cells the strips name, not the strips: 63 in one strip is not posted, 64 is", () => {
+    const sixtyThree = rectsJob([[0, 6, 0, 8]], CLUTTER_OWN_ASK_MIN);
+    expect(sixtyThree.w.posted).toEqual([]);
+    expect(sixtyThree.jobs.last.waits).toBe(0);
+    expect(sixtyThree.w.shown).toEqual([1]);
+    const sixtyFour = rectsJob([[0, 7, 0, 7]], CLUTTER_OWN_ASK_MIN);
+    expect(sixtyFour.w.posted).toEqual([{ set: 1, cells: [0] }]);
+    sixtyFour.w.behind.value = false;
+  });
+
+  it("counts the cells of every strip: two strips of 30 are not posted, two of 32 are", () => {
+    const sixty = rectsJob([[0, 29, 0, 0], [100, 129, 0, 0]], CLUTTER_OWN_ASK_MIN);
+    expect(sixty.w.posted).toEqual([]);
+    expect(sixty.jobs.last.waits).toBe(0);
+    const sixtyFour = rectsJob([[0, 31, 0, 0], [100, 131, 0, 0]], CLUTTER_OWN_ASK_MIN);
+    expect(sixtyFour.w.posted).toHaveLength(1);
+  });
+
+  it("waits for its own set at 64 cells, as it did before the minimum", () => {
+    const { w, jobs } = rectsJob([[0, 7, 0, 7]], CLUTTER_OWN_ASK_MIN);
+    expect(w.shown).toEqual([]);
+    expect(jobs.last.waits).toBe(1);
+  });
+
+  it("a minimum of 0 posts an ask of any size", () => {
+    const { w } = rectsJob([[0, 0, 0, 0]], 0);
+    expect(w.posted).toEqual([{ set: 1, cells: [0] }]);
+  });
+});
+
 describe("the look-ahead at a steady 30 m/s", () => {
   // The worker's answer comes 9 frames (150 ms) after the ask: longer than a crossing (3 m at 0.5 m a frame is 6 frames,
   // 100 ms), shorter than the 12 m lead (four crossings, 400 ms). Asking only one crossing ahead would wait for each
@@ -682,7 +799,7 @@ describe("the look-ahead at a steady 30 m/s", () => {
       origin: cellOrigin(3),
       rebuild,
       *scheduled(x, z, hx, hz, speed): Slices {
-        yield* askThenRebuild({ ...base(), rebuild, ahead: lead(x, z, hx, hz, speed), behind, now: () => clock.now, disposed: () => false }, x, z);
+        yield* askThenRebuild({ ...base(), ownAskMin: 0, rebuild, ahead: lead(x, z, hx, hz, speed), behind, now: () => clock.now, disposed: () => false }, x, z);
       },
       ahead: (x, z, hx, hz, speed) => fillThenAskAhead(base(), x, z, lead(x, z, hx, hz, speed)),
       jobs,

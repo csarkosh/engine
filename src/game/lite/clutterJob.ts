@@ -8,15 +8,16 @@
  * next frame. It ends when the newest set out that holds a cell this job lacks is answered (`ClutterWork.newestFor`:
  * a look-ahead set that holds none of them is not waited for, and a job whose cells are in no set out does not wait), when the client has failed (a
  * failed client's `through` is its `last`), or `CLUTTER_WAIT_MS` after the job began, by the clock handed in.
- * A job whose own non-empty ask was refused (two sets already out) does not wait: it takes what has arrived and
- * rebuilds at once. The clutter is behind once a wait ends at the bound, and stops being behind when a job begins
+ * A job whose own ask names fewer than `CLUTTER_OWN_ASK_MIN` cells posts nothing for it and does not wait for it: the
+ * rebuild looks those cells up, as it does any cell it lacks. A job whose own ask of that many cells or more was refused
+ * (two sets already out) does not wait: it takes what has arrived and rebuilds at once. The clutter is behind once a wait ends at the bound, and stops being behind when a job begins
  * with nothing lacking at its place, or with everything asked already answered (`through` has reached `last`), or
  * when a wait ends with its set answered. While it is behind a job asks as usual and does not wait, so a worker that
  * has fallen behind costs one bound, not one per job.
  * This runs only for a crossing judged "later" (`rebuildJobs.ts`), never on a path `finish` runs.
  */
 import type { ClutterWork } from "../clutterWork.js";
-import type { ClutterAnswer } from "../clutterWire.js";
+import { stripCells, type ClutterAnswer } from "../clutterWire.js";
 import { SLICE_WAITS, type Slices } from "../syncJobs.js";
 
 /** How far ahead of the view the look-ahead asks (s of travel at the view's speed). */
@@ -45,11 +46,20 @@ export function clutterLead(
   return { x: x + hx * d, z: z + hz * d };
 }
 
+/**
+ * The fewest cells a job's own ask names for the job to post it. A few cells cost the page less than a frame of
+ * waiting; and on a heading that is not along an axis a few corner cells of a job's own square window are in no window
+ * asked ahead, so every job lacks some, and asking for them would make every job wait.
+ */
+export const CLUTTER_OWN_ASK_MIN = 64;
+
 /** The longest a job waits for the worker's answers (ms). */
 export const CLUTTER_WAIT_MS = 250;
 
 export type ClutterAsking = {
   work: Pick<ClutterWork, "ask" | "asked" | "newestFor" | "last" | "through" | "take" | "filled" | "failed">;
+  /** An own ask naming fewer cells than this is not posted: the rebuild looks them up (`CLUTTER_OWN_ASK_MIN`). */
+  ownAskMin: number;
   /** Strips of the cells the lists lack at (x, z) that `asked` does not name (`ClutterLists.unknown`). */
   unknown(x: number, z: number, asked: (key: number) => boolean): Int32Array;
   /** Fills the page's memory from an answer (`ClutterLists.take`); false for one that did not fit, dropped whole. */
@@ -121,8 +131,10 @@ export function* fillThenAskAhead(
  * Asks the worker for the cells this job lacks, waits for them (a bounded time, at no cost) where it should, fills
  * them, then rebuilds. The order at its start: with the client failed, rebuild and return; else take and fill every
  * arrived answer; clear `behind` where everything asked is answered; note whether any cell is lacking (none: the worker has caught up, `behind` is cleared); ask for the
- * cells not already asked, and for the look-ahead; yield. It then waits only if cells were lacking, a set out holds one
- * of them, its own ask was not refused, and the clutter was not behind when it began.
+ * cells not already asked (its own ask, posted only where it names `ownAskMin` cells or more), and for the look-ahead;
+ * yield. It then waits only if cells were lacking, a set out holds one of them (its own set where it posted one, else the
+ * newest set out that holds a cell it lacks, an older look-ahead's among them), its own ask was not refused, and the
+ * clutter was not behind when it began. An own ask that was not posted for being small was not refused.
  */
 export function* askThenRebuild(p: ClutterAsking, x: number, z: number): Slices {
   const { work } = p;
@@ -140,12 +152,13 @@ export function* askThenRebuild(p: ClutterAsking, x: number, z: number): Slices 
   if (!lacking) p.behind.value = false;
   const wasBehind = p.behind.value;
   const own = p.unknown(x, z, work.asked);
-  const mine = own.length > 0 ? work.ask(own) : 0;
-  const refused = own.length > 0 && mine === 0;
+  const posts = own.length > 0 && stripCells(own) >= p.ownAskMin;
+  const mine = posts ? work.ask(own) : 0;
+  const refused = posts && mine === 0;
   if (p.ahead !== null) askAhead(p, p.ahead.x, p.ahead.z);
   // The newest set out that holds a cell this job lacks, but not a look-ahead's that holds none. Where the job's own ask
   // posted, that is the own set (the look-ahead asked after it excludes asked cells, every other lacking cell is in an
-  // older set); only where the own ask was empty are the lacking cells looked for among the sets out.
+  // older set); only where the own ask was empty or too small to post are the lacking cells looked for among the sets out.
   const waitFor = mine > 0 ? mine : work.newestFor(lackingStrips);
   yield;
   let waitedAFrame = false;

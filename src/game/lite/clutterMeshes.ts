@@ -77,7 +77,7 @@ import {
 import { DRAW_ORDER, createDrawOrders } from "./drawOrder.js";
 import type { FrameUploads } from "./frameUploads.js";
 import { listBytes, listMesh, showList, type ListMesh } from "./listMeshes.js";
-import { askThenRebuild, clutterLead, fillThenAskAhead } from "./clutterJob.js";
+import { CLUTTER_OWN_ASK_MIN, askThenRebuild, clutterLead, fillThenAskAhead } from "./clutterJob.js";
 import { cellOrigin, createRebuilds } from "./rebuildJobs.js";
 
 /** What showing the clutter's lists is expected to take (ms): every bucket handed its list, one step. The scheduler
@@ -400,7 +400,7 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
     const ahead = leadPlace(x, z, hx, hz, speed);
     yield* askThenRebuild(
       {
-        work, unknown: (px, pz, asked) => made.unknown(px, pz, asked), take: (strips, answer, px, pz) => takeAnswer(made, strips, answer, px, pz), rebuild, ahead, behind,
+        work, ownAskMin: CLUTTER_OWN_ASK_MIN, unknown: (px, pz, asked) => made.unknown(px, pz, asked), take: (strips, answer, px, pz) => takeAnswer(made, strips, answer, px, pz), rebuild, ahead, behind,
         bounds() {
           bounds++;
         },
