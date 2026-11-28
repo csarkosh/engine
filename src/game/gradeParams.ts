@@ -60,6 +60,10 @@ export const IDENTITY: Mat3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
  * `keepWarm` (0..1, absent 0) is how far a saturated warm colour (red over
  * green and blue) is kept out of all of that: at 1 a pure red passes the
  * paint step as it entered it, at 0 it is pulled like any other colour.
+ * `warmSaturation` (0 and up, absent 0) is how much more saturated a warm
+ * colour is made after the paint step, by the same warmth: a red that the
+ * frame has paled toward pink (a lit window behind glass that reflects a
+ * cool sky) is taken back toward red, and a colour with no warmth is left.
  */
 export type PaintPalette = {
   shadows: Tint;
@@ -70,6 +74,7 @@ export type PaintPalette = {
   pivot: number;
   lift: Rgb;
   keepWarm?: number;
+  warmSaturation?: number;
 };
 
 /** A landscape in oils: umber shadows, olive-sage midtones, cream lights. The default. */
@@ -139,6 +144,7 @@ export function mixPalette(a: PaintPalette, b: PaintPalette, t: number): PaintPa
     contrast: a.contrast + (b.contrast - a.contrast) * k,
     pivot: a.pivot + (b.pivot - a.pivot) * k,
     keepWarm: (a.keepWarm ?? 0) + ((b.keepWarm ?? 0) - (a.keepWarm ?? 0)) * k,
+    warmSaturation: (a.warmSaturation ?? 0) + ((b.warmSaturation ?? 0) - (a.warmSaturation ?? 0)) * k,
     lift: { r: a.lift.r + (b.lift.r - a.lift.r) * k, g: a.lift.g + (b.lift.g - a.lift.g) * k, b: a.lift.b + (b.lift.b - a.lift.b) * k },
   };
 }

@@ -70,6 +70,7 @@ fn toSrgb(c:vec3<f32>)->vec3<f32>{
   let paintLit=smoothstep(0.02,0.25,paintLuma)*(1.0-smoothstep(0.55,0.9,paintLuma));
   c=clamp(c+(c-u.paintCurve.y)*(u.paintCurve.x-1.0)*paintLit*paintKept,vec3<f32>(0.0),vec3<f32>(1.0));
   c=u.paintLift+c*(1.0-u.paintLift);
+  c=max(mix(vec3<f32>(gradeLuma(c)),c,1.0+u.paintWarmSaturation*warm),vec3<f32>(0.0));
   c=gradeBand(c,shadowMask,u.shadowTint,u.shadowAmount);
   c=gradeBand(c,midMask,u.midtoneTint,u.midtoneAmount);
   c=gradeBand(c,highlightMask,u.highlightTint,u.highlightAmount);
