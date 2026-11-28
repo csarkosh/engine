@@ -98,9 +98,10 @@ export type TerrainVariant = {
    * inland grows down to the road there: its weight at a place (0 outside it, 1 at its heart),
    * the metres the weight lifts the height the rules read, and the least forest density the
    * weight stands for. The ground's own heights are never changed by it. Absent where a
-   * terrain has no such strip.
+   * terrain has no such strip. `h`, where given, is the ground's own height at `(x, z)`, so the
+   * weight need not sample the terrain for it; a weight that ignores it answers the same.
    */
-  shoreStrip?: { lift: number; forestFloor: number; at(seed: number, x: number, z: number): number };
+  shoreStrip?: { lift: number; forestFloor: number; at(seed: number, x: number, z: number, h?: number): number };
   /**
    * A clearing nothing that stands tall grows in: the place along z it is centred on, and its
    * centre's x for a seed, asked only of a place within the clearing's reach of that z. The
@@ -199,10 +200,13 @@ export function shoreStrip(seed: number, x: number, z: number): number {
   return VARIANTS.get(activeName)?.shoreStrip?.at(seed, x, z) ?? 0;
 }
 
-/** The height the shore's rules read at a place whose ground stands at `h`: the ground's own outside the strip. */
+/**
+ * The height the shore's rules read at a place whose ground stands at `h`: the ground's own outside the strip.
+ * `h` is the ground's own height at `(x, z)`, and is handed to the strip's weight as that.
+ */
 export function shoreHeight(seed: number, x: number, z: number, h: number): number {
   const strip = VARIANTS.get(activeName)?.shoreStrip;
   if (strip === undefined) return h;
-  const s = strip.at(seed, x, z);
+  const s = strip.at(seed, x, z, h);
   return s === 0 ? h : h + strip.lift * s;
 }

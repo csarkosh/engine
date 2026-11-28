@@ -190,7 +190,7 @@ export function forestDensityUnmasked(seed: number, x: number, z: number, sample
   const r = variant.roadDistance?.(seed, x, z) ?? Infinity;
   // The shore's rule reads the strip's height (the terrain's `shoreStrip`): the ground's own, but inland of the pad.
   const lifted = variant.shoreStrip;
-  const strip = lifted === undefined ? 0 : lifted.at(seed, x, z);
+  const strip = lifted === undefined ? 0 : lifted.at(seed, x, z, s.h);
   const sh = lifted === undefined || strip === 0 ? s.h : s.h + lifted.lift * strip;
   if (sh < SHORE_ALT || d < SHORE_D || r < ROAD_CLEAR) return 0;
   const slope = Math.sqrt(s.dx * s.dx + s.dz * s.dz);
@@ -302,7 +302,7 @@ export function alderHabitat(seed: number, x: number, z: number, sample?: Terrai
   const d = variant.coastDistance?.(seed, x, z) ?? Infinity;
   // None in the strip at the trailhead: the wood that stands at the pad is
   // the forest's own, placed for the arrival, and stays as it was.
-  if ((variant.shoreStrip?.at(seed, x, z) ?? 0) > 0) return 0;
+  if ((variant.shoreStrip?.at(seed, x, z, s.h) ?? 0) > 0) return 0;
   if (s.h < SHORE_ALT || d < SHORE_D || r < ROAD_CLEAR) return 0;
   const slope = Math.sqrt(s.dx * s.dx + s.dz * s.dz);
   const grade = 1 - smoothstep(SLOPE_LO, SLOPE_HI, slope);
