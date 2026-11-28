@@ -41,7 +41,7 @@ export function clutterLead(
 ): { x: number; z: number } | null {
   if (hx === 0 && hz === 0) return crossing;
   const d = Math.min(Math.max(speed * CLUTTER_LEAD_S, 0), CLUTTER_LEAD_MAX_M);
-  if (speed <= 0 || (crossing !== null && Math.hypot(crossing.x - x, crossing.z - z) > d)) return crossing;
+  if (!(speed > 0) || (crossing !== null && Math.hypot(crossing.x - x, crossing.z - z) > d)) return crossing;
   return { x: x + hx * d, z: z + hz * d };
 }
 
@@ -140,10 +140,13 @@ export function* askThenRebuild(p: ClutterAsking, x: number, z: number): Slices 
   if (!lacking) p.behind.value = false;
   const wasBehind = p.behind.value;
   const own = p.unknown(x, z, work.asked);
-  const refused = own.length > 0 && work.ask(own) === 0;
+  const mine = own.length > 0 ? work.ask(own) : 0;
+  const refused = own.length > 0 && mine === 0;
   if (p.ahead !== null) askAhead(p, p.ahead.x, p.ahead.z);
-  // The newest set out that holds a cell this job lacks: its own, or an older one, but not a look-ahead's that holds none.
-  const waitFor = work.newestFor(lackingStrips);
+  // The newest set out that holds a cell this job lacks, but not a look-ahead's that holds none. Where the job's own ask
+  // posted, that is the own set (the look-ahead asked after it excludes asked cells, every other lacking cell is in an
+  // older set); only where the own ask was empty are the lacking cells looked for among the sets out.
+  const waitFor = mine > 0 ? mine : work.newestFor(lackingStrips);
   yield;
   let waitedAFrame = false;
   if (lacking && !refused && !wasBehind && waitFor > 0) {

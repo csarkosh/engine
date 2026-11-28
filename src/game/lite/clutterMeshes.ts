@@ -413,7 +413,7 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
       x, z,
     );
   }
-  /** The idle work: with a live client, fills the answers that have arrived and asks for the next crossing's cells; else the lists' prefetch. */
+  /** The idle work: with a live client, fills the answers that have arrived and asks for the cells of the look-ahead place (`leadPlace`); else the lists' prefetch. */
   function askedAhead(work: ClutterWork, x: number, z: number, hx: number, hz: number, speed: number): Slices | null {
     const made = lists;
     if (made === null) return null;

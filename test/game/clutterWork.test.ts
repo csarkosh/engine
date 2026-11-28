@@ -338,6 +338,68 @@ describe("newestFor", () => {
     expect(work.newestFor(strip(0, 0, 2, 0, 0))).toBe(0);
   });
 
+  it("with one key named by two live sets: fill the newer first, the older first, and from the middle of three", () => {
+    const key = clutterCellKey(0, 5, 0);
+    const cell = strip(0, 5, 5, 0, 0);
+    // The newer filled first: the older still names it.
+    const newerFirst = make();
+    newerFirst.work.ask(cell);
+    const second = newerFirst.work.ask(cell);
+    expect(newerFirst.work.newestFor(cell)).toBe(second);
+    newerFirst.work.filled(second);
+    expect(newerFirst.work.newestFor(cell)).toBe(1);
+    expect(newerFirst.work.asked(key)).toBe(true);
+    newerFirst.work.filled(1);
+    expect(newerFirst.work.newestFor(cell)).toBe(0);
+    expect(newerFirst.work.asked(key)).toBe(false);
+    // The older filled first (a fresh client): the newer still names it.
+    const olderFirst = make();
+    olderFirst.work.ask(cell);
+    const newer = olderFirst.work.ask(cell);
+    olderFirst.work.filled(1);
+    expect(olderFirst.work.newestFor(cell)).toBe(newer);
+    expect(olderFirst.work.asked(key)).toBe(true);
+    olderFirst.work.filled(newer);
+    expect(olderFirst.work.newestFor(cell)).toBe(0);
+    expect(olderFirst.work.asked(key)).toBe(false);
+    // Three sets (answers let a third be asked), the middle one filled first, then the newest, then the oldest.
+    const three = make();
+    three.work.ask(cell);
+    three.work.ask(cell);
+    three.answer(1);
+    const c = three.work.ask(cell);
+    expect(c).toBe(3);
+    expect(three.work.newestFor(cell)).toBe(3);
+    three.work.filled(2);
+    expect(three.work.newestFor(cell)).toBe(3);
+    three.work.filled(3);
+    expect(three.work.newestFor(cell)).toBe(1);
+    expect(three.work.asked(key)).toBe(true);
+    three.work.filled(1);
+    expect(three.work.newestFor(cell)).toBe(0);
+    expect(three.work.asked(key)).toBe(false);
+    // The middle then the oldest leaves the newest.
+    const again = make();
+    again.work.ask(cell);
+    again.work.ask(cell);
+    again.answer(1);
+    again.work.ask(cell);
+    again.work.filled(2);
+    again.work.filled(1);
+    expect(again.work.newestFor(cell)).toBe(3);
+    again.work.filled(3);
+    expect(again.work.asked(key)).toBe(false);
+  });
+
+  it("a key named twice in one set is cleared when the set is filled", () => {
+    const { work } = make();
+    work.ask(Int32Array.from([0, 5, 5, 0, 0, 0, 5, 5, 0, 0]));
+    expect(work.asked(clutterCellKey(0, 5, 0))).toBe(true);
+    work.filled(1);
+    expect(work.asked(clutterCellKey(0, 5, 0))).toBe(false);
+    expect(work.newestFor(strip(0, 5, 5, 0, 0))).toBe(0);
+  });
+
   it("is 0 after a reset, a failure and dispose", () => {
     const one = make();
     one.work.ask(strip(0, 0, 0, 0, 0));

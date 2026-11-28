@@ -2310,4 +2310,24 @@ describe("crossingSpeed", () => {
     at(c, x + 500);
     expect(crossingSpeed(c)).toBe(0);
   });
+
+  it("reads slow after a pause, not 0 and not fast, and recovers within a quarter second", () => {
+    const c = createCrossing();
+    let x = 0;
+    at(c, x);
+    for (let n = 0; n < 15; n++) {
+      x += 0.5;
+      at(c, x);
+    }
+    expect(crossingSpeed(c)).toBeCloseTo(30, 0);
+    // A pause of 2 s with one step of 0.5 m: the window is emptied and holds that step over the whole pause.
+    x += 0.5;
+    at(c, x, 2000);
+    expect(crossingSpeed(c)).toBeCloseTo(0.5 / 2, 9);
+    for (let n = 0; n < 15; n++) {
+      x += 0.5;
+      at(c, x);
+    }
+    expect(Math.abs(crossingSpeed(c) - 30)).toBeLessThan(0.5);
+  });
 });

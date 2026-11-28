@@ -500,6 +500,7 @@ describe("clutterLead", () => {
     expect(CLUTTER_LEAD_MAX_M).toBe(16);
     expect(clutterLead(1, 0, 1, 0, 0, crossing)).toBe(crossing);
     expect(clutterLead(1, 0, 1, 0, 2, crossing)).toBe(crossing);
+    expect(clutterLead(1, 0, 1, 0, Number.NaN, crossing)).toBe(crossing);
     expect(clutterLead(0, 0, 1, 0, 15, crossing)).toEqual({ x: 6, z: 0 });
     expect(clutterLead(0, 0, 1, 0, 30, crossing)).toEqual({ x: 12, z: 0 });
     expect(clutterLead(0, 0, 1, 0, 60, crossing)).toEqual({ x: 16, z: 0 });
@@ -565,7 +566,36 @@ describe("a job waits only for a set that holds a cell it lacks", () => {
   });
 });
 
+describe("a job whose own ask posted does not look for the newest set among its lacking cells", () => {
+  it("waits for its own set without asking newestFor", () => {
+    const w = world();
+    let asks = 0;
+    const counting = Object.create(w.work, {
+      newestFor: {
+        value: () => {
+          asks++;
+          return 0;
+        },
+      },
+    }) as ClutterAsking["work"];
+    const { jobs, frame } = scheduler(w.clock);
+    jobs.begin({}, askThenRebuild({ ...w.asking({ x: 5, z: 0 }), work: counting }, 3, 0), false, "clutter");
+    frame();
+    expect(w.posted[0]).toEqual({ set: 1, cells: [30, 31, 32] });
+    frame();
+    expect(jobs.last.waits).toBe(1);
+    w.answer(1);
+    frame();
+    expect(w.shown).toEqual([3]);
+    expect(asks).toBe(0);
+  });
+});
+
 describe("the look-ahead at a steady 30 m/s", () => {
+  // The worker's answer comes 9 frames (150 ms) after the ask: longer than a crossing (3 m at 0.5 m a frame is 6 frames,
+  // 100 ms), shorter than the 12 m lead (four crossings, 400 ms). Asking only one crossing ahead would wait for each
+  // crossing's cells; asking 12 m ahead does not.
+  const ANSWER_FRAMES = 9;
   it("after the first job no job waits, and no cell is asked twice", () => {
     const clock = { now: 0 };
     const jobs = createSyncJobs(() => clock.now);
@@ -588,7 +618,7 @@ describe("the look-ahead at a steady 30 m/s", () => {
         if (strips.length < CLUTTER_STRIP_INTS || out.length >= 2) return 0;
         const cells: number[] = [];
         for (let i = 0; i < strips.length; i += CLUTTER_STRIP_INTS) cells.push(strips[i + 1] as number);
-        const o = { set: ++last, strips: strips.slice(), due: frameNo + 3, cells };
+        const o = { set: ++last, strips: strips.slice(), due: frameNo + ANSWER_FRAMES, cells };
         live.push(o);
         out.push(o);
         for (const c of cells) {
@@ -660,6 +690,7 @@ describe("the look-ahead at a steady 30 m/s", () => {
     let x = 0;
     let waitsAfterFirst = 0;
     let jobsRun = 0;
+    let lookedAtWarm = 0;
     for (let n = 0; n < 240; n++) {
       frameNo++;
       for (const o of [...out]) {
@@ -673,6 +704,7 @@ describe("the look-ahead at a steady 30 m/s", () => {
       rebuilds.update(x, 0);
       clock.now += 1000 / 60;
       jobs.run();
+      if (n === 0) lookedAtWarm = looked.length;
       if (n > 40) {
         waitsAfterFirst += jobs.last.waits;
         jobsRun++;
@@ -680,6 +712,10 @@ describe("the look-ahead at a steady 30 m/s", () => {
     }
     expect(jobsRun).toBeGreaterThan(100);
     expect(waitsAfterFirst).toBe(0);
+    // Only the first job (frame 0) looked up cells itself: nothing was asked yet, and its own ask was answered after the
+    // job's wait. Every later job, the first waiting ones included (frames 5 to 28, while the look-ahead catches up with
+    // the 9 frame latency), found its cells in memory or got them from the worker; none looked one up.
+    expect(looked.length).toBe(lookedAtWarm);
     expect(everAsked.length).toBe(new Set(everAsked).size);
     // The look-ahead got ahead of the view: the cells asked reach well past the view's own.
     expect(Math.max(...everAsked)).toBeGreaterThan(x + 8);

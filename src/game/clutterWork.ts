@@ -90,8 +90,10 @@ export function createClutterWork(link: WorldLink, input: { seed: number; varian
   const out = new Set<number>();
   /** Sets posted since the last reset and not yet filled, with the strips they were asked with. */
   const live = new Map<number, Int32Array>();
-  /** The live sets that name each cell's key, oldest first. */
-  const naming = new Map<number, number[]>();
+  /** The newest live set that names each cell's key: a bare number, so a cell asked once allocates nothing. */
+  const naming = new Map<number, number>();
+  /** Every live set that names a key, oldest first, for the keys named by more than one (a caller that bypasses `asked`). */
+  const also = new Map<number, number[]>();
   /** Answers arrived and not taken, oldest first. */
   let waiting: ClutterTaken[] = [];
 
@@ -108,14 +110,23 @@ export function createClutterWork(link: WorldLink, input: { seed: number; varian
     if (strips === undefined) return;
     live.delete(set);
     forEachKey(strips, (key) => {
-      const sets = naming.get(key) as number[];
-      sets.splice(sets.indexOf(set), 1);
-      if (sets.length === 0) naming.delete(key);
+      const sets = also.get(key);
+      if (sets === undefined) {
+        naming.delete(key);
+        return;
+      }
+      const at = sets.indexOf(set);
+      if (at >= 0) sets.splice(at, 1);
+      if (sets.length === 1) {
+        naming.set(key, sets[0] as number);
+        also.delete(key);
+      } else naming.set(key, sets[sets.length - 1] as number);
     });
   };
   const letGo = (): void => {
     live.clear();
     naming.clear();
+    also.clear();
     waiting = [];
   };
   const fail = (): void => {
@@ -166,9 +177,13 @@ export function createClutterWork(link: WorldLink, input: { seed: number; varian
       live.set(set, own);
       askedCount += 1;
       forEachKey(own, (key) => {
-        const sets = naming.get(key);
-        if (sets === undefined) naming.set(key, [set]);
-        else sets.push(set);
+        const older = naming.get(key);
+        if (older !== undefined) {
+          const sets = also.get(key);
+          if (sets === undefined) also.set(key, [older, set]);
+          else sets.push(set);
+        }
+        naming.set(key, set);
         cells += 1;
       });
       return set;
@@ -177,8 +192,8 @@ export function createClutterWork(link: WorldLink, input: { seed: number; varian
     newestFor(strips) {
       let newest = 0;
       forEachKey(strips, (key) => {
-        const sets = naming.get(key);
-        if (sets !== undefined && (sets[sets.length - 1] as number) > newest) newest = sets[sets.length - 1] as number;
+        const set = naming.get(key);
+        if (set !== undefined && set > newest) newest = set;
       });
       return newest;
     },

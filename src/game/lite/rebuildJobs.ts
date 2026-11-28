@@ -15,8 +15,8 @@
  * a second of the clock, whatever the shell's cell) build at once, or are stepped by the
  * loader of first builds while the intro's film covers the hike
  * (`firstBuilds.ts`). While the view holds its cell and nothing is pending,
- * the shell's idle work is aimed once at the next crossing on the view's
- * heading, and aimed again when the view turns or a rebuild has been shown.
+ * the shell's idle work is aimed once at the place the shell looks ahead to on the view's
+ * heading (for most shells the next crossing), and aimed again when the view turns or a rebuild has been shown.
  *
  * A shell given no scheduler builds every crossing at once, in the call.
  *
@@ -37,10 +37,10 @@ export type RebuildOptions = {
   /**
    * The rebuild a crossing judged "later" begins in place of `rebuild`, given the view's heading: it may wait a frame
    * (`SLICE_WAITS`). A build at once and a first build always run `rebuild`, which never waits. The heading is a unit
-   * vector (0, 0 where the view has not moved) and `speed` the view's, in m/s, as `crossingSpeed` reads it when the crossing is judged.
+   * vector (0, 0 only before the view's first move: it keeps its last move through a stop) and `speed` the view's, in m/s, as `crossingSpeed` reads it when the crossing is judged.
    */
   scheduled?(x: number, z: number, headingX: number, headingZ: number, speed: number): Slices;
-  /** Idle work ahead of the next crossing from (x, z) on the heading (a unit vector) at the speed last read; absent or null, none. */
+  /** Idle work for the place the shell looks ahead to (for most shells the next crossing) from (x, z) on the heading (a unit vector) at the speed last read; absent or null, none. */
   ahead?(x: number, z: number, headingX: number, headingZ: number, speed: number): Slices | null;
   /** The renderer's scheduler; absent, every crossing builds at once. */
   jobs?: SyncJobs;
@@ -64,7 +64,7 @@ export function createRebuilds(options: RebuildOptions): Rebuilds {
   const owner = {};
   const heading: Heading = { x: 0, z: 0 };
   const origin = new Float64Array(2);
-  /** Whether the idle work is aimed at the next crossing from where the last rebuild left the shell, on the present heading. */
+  /** Whether the idle work is aimed at the place the shell looks ahead to from where the last rebuild left the shell, on the present heading. */
   let aimed = false;
   /** The view's speed as `crossingSpeed` last read it (m/s). */
   let speed = 0;
@@ -88,7 +88,7 @@ export function createRebuilds(options: RebuildOptions): Rebuilds {
     aimed = false;
   }
 
-  /** Sets the idle work for the next crossing, while no rebuild is pending. */
+  /** Sets the idle work for the place the shell looks ahead to, while no rebuild is pending. */
   function aim(x: number, z: number): void {
     if (aimed || jobs === undefined || options.ahead === undefined || jobs.pending(owner)) return;
     aimed = true;

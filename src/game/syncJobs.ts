@@ -984,7 +984,7 @@ export const SYNC_FAST_STEP_M = 1;
 export const SYNC_TELEPORT_M = 15;
 
 /**
- * Where a view at (x, z), moving (hx, hz) a frame, next crosses a line of a
+ * Where a view at (x, z), moving on the heading (hx, hz) (of any length), next crosses a line of a
  * grid of `cell` metres — whichever line, x or z, it reaches first — a
  * millimetre past the line: the view its next crossing will be built for,
  * give or take a frame's travel. Writes it to `out` as x, z and returns
@@ -1053,7 +1053,11 @@ function emptyWindow(c: Crossing): void {
   c.olderS = 0;
 }
 
-/** The view's speed (m/s) over the record's window: its metres over its seconds, 0 while the window holds less than `SYNC_SPEED_MIN_S`. */
+/**
+ * The view's speed (m/s) over the record's window: its metres over its seconds, 0 while the window holds less than
+ * `SYNC_SPEED_MIN_S` (a new record, after a jump). After a pause longer than the window the window holds the one step
+ * with the whole pause, so the reading is that step over the pause: slow, not 0 and not fast.
+ */
 export function crossingSpeed(c: Crossing): number {
   const held = c.olderS + c.newerS;
   return held >= SYNC_SPEED_MIN_S ? (c.olderM + c.newerM) / held : 0;
