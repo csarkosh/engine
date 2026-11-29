@@ -2250,7 +2250,10 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       return canopyRead?.value ?? 0;
     },
     setWindOverride(next) {
-      windOverride = next === null ? null : Math.min(1, Math.max(0, next));
+      const held = next === null ? null : Math.min(1, Math.max(0, next));
+      // A wind newly held is a sea that has long followed it: the sea takes its speed at once rather than a minute on.
+      if (held !== windOverride) standing?.sea?.settleWind();
+      windOverride = held;
     },
     async buildFirstClipmap(sliceMs, onRing) {
       await made;

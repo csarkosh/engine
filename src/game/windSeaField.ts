@@ -79,6 +79,8 @@ export type WindSeaField<T> = {
   readonly stats: [number, number, number, number];
   /** Whether the loop has been asked for and has neither landed nor failed: the sea is still the swell alone where it is to be drawn. */
   readonly loopPending: boolean;
+  /** Lets the sea take the wind's own speed on its next frame (`SeaWindLag.settle`). */
+  settleWind(): void;
   /** The loop's time (s), run at the sea's rate and folded into [0, LOOP_SECONDS). */
   readonly loopTime: number;
   /** Per frame, before the scene renders: the wind sea's state for the wind as it blows now, the sea's
@@ -203,6 +205,9 @@ export function createWindSeaField<T>(seed: number, tier: QualityTier, makers: W
     },
     get loopPending() {
       return loopPending;
+    },
+    settleWind() {
+      lag.settle();
     },
     get loopTime() {
       return loopTime;

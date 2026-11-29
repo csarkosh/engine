@@ -166,6 +166,8 @@ export type LiteSea = {
   readonly curl: boolean;
   /** Whether the wind sea's loop has been asked for and has neither landed nor failed (`WindSeaField.loopPending`). */
   readonly loopPending: boolean;
+  /** Lets the wind sea take the wind's own speed on its next frame (`WindSeaField.settleWind`). */
+  settleWind(): void;
   /** The way the swell travels (x, z), a unit vector. */
   readonly travel: readonly [number, number];
   /** The frame the last `update` was for has been drawn. */
@@ -382,6 +384,9 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
     },
     get loopPending() {
       return field.loopPending;
+    },
+    settleWind() {
+      field.settleWind();
     },
     get travel() {
       return ocean.field.travel;

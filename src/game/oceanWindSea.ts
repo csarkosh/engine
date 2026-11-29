@@ -121,6 +121,8 @@ export type SeaWindLag = {
   readonly dt: number;
   /** A frame under the wind as it blows now (`state`): the sea's own state, the same heading at the speed the sea follows. */
   step(state: WindSeaState, seconds: number): WindSeaState;
+  /** Lets the sea take the wind's own speed on its next frame, as on its first: a wind that is held at a speed (a film's) is a sea that has long followed it. */
+  settle(): void;
 };
 
 /** A sea that has followed no wind yet. */
@@ -142,6 +144,9 @@ export function createSeaWindLag(): SeaWindLag {
       lastSeconds = lastSeconds === null ? seconds : Math.max(lastSeconds, seconds);
       seaU10 = seaU10 === null ? state.u10 : lagSeaWind(seaU10, state.u10, dt);
       return windSeaAtSpeed(state, seaU10);
+    },
+    settle() {
+      seaU10 = null;
     },
   };
 }
