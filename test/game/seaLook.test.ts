@@ -27,13 +27,13 @@ const LOOKS: Record<string, SeaLook> = {
 
 /**
  * The sea's plugin on each tier as it was written before the look's sea: its name, defines, uniforms and both stages' code, pinned
- * by digest (taken from the code before `GameLook.water` was added).
+ * by digest (taken from the code before `GameLook.water` was added, and again when the waves were held to the bed under them).
  */
 const PLUGIN_DIGESTS: Record<string, string> = {
-  low: "29c58686d94c2ea9de6ce71612660c995ce9d6ee42d2482bd2e1e5fe78862315",
-  medium: "8226bdb2e3bf60660afc6a5b8db787153791b6d3b0c8d5b4ed8fef10ab495304",
-  high: "dccc9dc940b168ef14d5019d6ebadec54fd24464bef09c755188e418e0633b20",
-  through: "dbaaf9ef49fe98f9d3251f3a22fdf098020d61c8943c1d0d3b954e4036cb5203",
+  low: "5d529639cffdc11e5309495f51e02785c6ba3e5b34c800d662c460fd1039b50e",
+  medium: "5c8b3a968da08f9900552a51525c9b8ac878c95cfa5b8cf254df00e8803c24d0",
+  high: "97a3599387bed04b252f4e8d0705eda7b6d28c7127c5dba6b55e4ff3d56f3833",
+  through: "017333981df12b8c6624a976b0e13035b92d12ce6ae9df8c36a55d5d647a276e",
 };
 
 function texturesFor(look: SeaLook): SeaTextures {
@@ -154,7 +154,7 @@ describe("a look's sea of its own", () => {
         expect(lights, name).not.toContain("let wWindSteep=wWindAmp*");
         // The surface's height and depth keep the engine's share: only the normal is lifted.
         expect(lights, name).toContain("let wWindAmp=wWindShare*(1.0-wOceanFoam.y)*wOceanChop;");
-        expect(lights, name).toContain("let wSurfaceHeight=wOceanHeight+wWind.y*wWindAmp;");
+        expect(lights, name).toContain("let wSurfaceHeight=wOceanHeight+wWind.y*wWindAmp*(1.0-input.vOceanSwellB.w);");
       } else {
         expect(lights, name).not.toContain("seaLookRipple");
       }

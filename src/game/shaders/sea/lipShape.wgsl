@@ -31,7 +31,7 @@ fn oceanLipPlace(strip:vec3<f32>)->OceanLipPlaced{
   let travel=material.oceanSwell.xy;
   var o:OceanLipPlaced;
   o.xz=vec2<f32>(oceanCoastAt(strip.x).coast.x+slot.x,strip.x)+travel*(shape.x*size);
-  let displaced=oceanDisplace(o.xz);
+  let displaced=oceanDisplace(o.xz,OCEAN_BED_OPEN);
   let sum=displaced.swell;
   let sumEnv=displaced.env;
   let disp=displaced.disp;

@@ -21,7 +21,11 @@
  * γ_b·h the wave has broken, and its components are scaled down to the bore's
  * OCEAN_BORE_RATIO·h over the transition to OCEAN_BREAK_FULL, h held at
  * OCEAN_DRY_DEPTH or more so the swell over dry sand is the shallowest
- * water's bore, a couple of centimetres. The white water
+ * water's bore, a couple of centimetres. The profiles are the engine's own coast, which a world's
+ * ground may not follow (a town's quay and made ground stand where they say there is water), so the
+ * sea's vertex stage holds the drawn height to γ_b times the real depth under the vertex as well
+ * (`bedHeldScale`, with the wind sea taking what the swell leaves, `windBedKeep`): at the waterline the
+ * surface lies at the still level. The white water
  * is a function of the crest's local phase: the roll on a broken crest's front,
  * the foam aged since the crest passed, the inner surf's floor.
  */
@@ -73,8 +77,10 @@ export type SwellSample = {
   /** The local wavelength (m): 2π over the length of the amplitude-weighted wavevector Σ A·K / Σ A, the deep
    * wavelength g·Tp²/2π where every amplitude is 0. */
   wavelength: number;
-  /** The cap's scale on every component: 1 unbroken, falling to the bore's by `ratio` = OCEAN_BREAK_FULL. */
+  /** The cap's scale on every component: 1 unbroken, falling to the bore's by `ratio` = OCEAN_BREAK_FULL, and held to the bed (`bedHeldScale`). */
   scale: number;
+  /** The height (m) the bed leaves the wind sea above the drawn swell (`windBedKeep`): infinite where no bed is given. */
+  room: number;
 };
 
 export type Crest = {
@@ -101,7 +107,7 @@ function makeScratch(n: number): SwellScratch {
     phase: new Float64Array(n), weggelA: 0, weggelB: 0,
     sample: {
       height: 0, dx: 0, dz: 0, slopeX: 0, slopeZ: 0, normalY: 1, depth: 0, envelope: 0, unbroken: 0, ratio: 0,
-      broken: false, breaking: 0, crestPhase: 0, foamAge: 0, foam: 0, reach: 0, steepness: 0, wavelength: 0, scale: 1,
+      broken: false, breaking: 0, crestPhase: 0, foamAge: 0, foam: 0, reach: 0, steepness: 0, wavelength: 0, scale: 1, room: Infinity,
     },
   };
 }
@@ -265,7 +271,7 @@ export function swellBreakInto(
   // swell is capped as in the shallowest water, so it falls to the bore's
   // couple of centimetres and meets the waterline without a step.
   const hc = Math.max(depth, OCEAN_DRY_DEPTH);
-  const gamma = Math.min(WEGGEL_GAMMA_MAX, Math.max(WEGGEL_GAMMA_MIN, b - (a * unbroken) / (OCEAN_G * tp * tp)));
+  const gamma = weggelGamma(unbroken, a, b, tp);
   const ratio = unbroken / (gamma * hc);
   let scale = 1;
   if (ratio > 1) {
@@ -275,6 +281,35 @@ export function swellBreakInto(
   out.ratio = ratio;
   out.scale = scale;
 }
+
+/** Weggel's breaker index γ_b for a wave `unbroken` metres high of period `tp` over a bed whose blended coefficients are a and b, clamped to [WEGGEL_GAMMA_MIN, WEGGEL_GAMMA_MAX]. */
+export function weggelGamma(unbroken: number, a: number, b: number, tp: number): number {
+  return Math.min(WEGGEL_GAMMA_MAX, Math.max(WEGGEL_GAMMA_MIN, b - (a * unbroken) / (OCEAN_G * tp * tp)));
+}
+
+/**
+ * The cap's scale held to the real bed (`oceanSwellSum`'s last cap): the coast's profiles are the engine's own straight coast, and a
+ * world's ground may stand higher than they say (a town's quay and its made ground, a rock), so the drawn height, `unbroken` times the
+ * scale, is held to γ_b times `bed`, the depth of water under the point (0 on land). Where the bed is as deep as the profile or deeper
+ * the profile's cap already holds the wave under γ_b·h and the scale is unchanged; at the waterline and on land it is 0, so the surface
+ * lies at the still level, under any ground.
+ */
+export function bedHeldScale(scale: number, unbroken: number, gamma: number, bed: number): number {
+  return Math.min(scale, (gamma * Math.max(bed, 0)) / Math.max(unbroken, 1e-6));
+}
+
+/**
+ * The share of the wind sea a point keeps under the bed's hold (`oceanWindBedKeep`): `room` is the height the bed leaves above the drawn
+ * swell (γ_b times the depth, less the swell's height), `windHeight` the wind sea's significant height there, OCEAN_WIND_HS_SIGMAS of its
+ * standard deviation times its share. The swell is held first and the wind sea takes what is left, so where the swell meets the profile's
+ * own cap (a beach's surf) it is drawn as before.
+ */
+export function windBedKeep(room: number, windHeight: number): number {
+  return Math.min(1, room / Math.max(windHeight, 1e-6));
+}
+
+/** The wind sea's significant height in its standard deviations (Hs = 4σ). */
+export const OCEAN_WIND_HS_SIGMAS = 4;
 
 /** The reads one evaluation needs, made once. */
 const COAST = new Float64Array(5);
@@ -288,7 +323,7 @@ const BREAK = { ratio: 0, scale: 1 };
 /** What `crestAt` reads of the last evaluation beyond its sample. */
 const EXTRA = { offshore: 0, dirX: 1, dirZ: 0, wc: 0, column: 0 };
 
-function evaluateInto(field: OceanField, phases: Float32Array, x: number, z: number, scratch: SwellScratch): SwellSample {
+function evaluateInto(field: OceanField, phases: Float32Array, x: number, z: number, scratch: SwellScratch, bed: number): SwellSample {
   const t = field.tables;
   coastReadInto(t, z, COAST);
   const cx = COAST[0] as number;
@@ -345,7 +380,8 @@ function evaluateInto(field: OceanField, phases: Float32Array, x: number, z: num
   const crestPhase = Math.atan2(sy, sx);
   swellBreakInto(unbroken, h, a, b, field.tp, BREAK);
   const ratio = BREAK.ratio;
-  const scale = BREAK.scale;
+  const gamma = weggelGamma(unbroken, a, b, field.tp);
+  const scale = bedHeldScale(BREAK.scale, unbroken, gamma, bed);
   const breaking = smoothstep(OCEAN_BREAK_FOAM_LO, OCEAN_BREAK_FOAM_HI, ratio);
 
   // The capped amplitude is amp·scale wherever it is read: the scratch keeps the amplitude before the cap.
@@ -416,6 +452,7 @@ function evaluateInto(field: OceanField, phases: Float32Array, x: number, z: num
   out.steepness = steepness * s;
   out.wavelength = km > 0 ? TWO_PI / km : (OCEAN_G * field.tp * field.tp) / TWO_PI;
   out.scale = scale;
+  out.room = Math.max(gamma * Math.max(bed, 0) - unbroken * scale, 0);
 
   EXTRA.offshore = 2 * Math.hypot(ox, oy);
   EXTRA.dirX = wl > 0 ? wx / wl : 1;
@@ -433,14 +470,14 @@ const SCRATCH = makeScratch(SWELL_COMPONENTS);
  * (and the point's terms into the scratch's arrays), which is returned. The same numbers as `swellAt`.
  */
 export function swellAtInto(
-  field: OceanField, phases: Float32Array, x: number, z: number, scratch: SwellScratch,
+  field: OceanField, phases: Float32Array, x: number, z: number, scratch: SwellScratch, bed: number = Infinity,
 ): SwellSample {
-  return evaluateInto(field, phases, x, z, scratch);
+  return evaluateInto(field, phases, x, z, scratch, bed);
 }
 
 /** The sample at a point and its cap's scale, through the module's scratch: read at once, the next call overwrites it. */
 function evaluate(field: OceanField, phases: Float32Array, x: number, z: number): { sample: SwellSample; scale: number } {
-  const sample = evaluateInto(field, phases, x, z, SCRATCH);
+  const sample = evaluateInto(field, phases, x, z, SCRATCH, Infinity);
   return { sample, scale: sample.scale };
 }
 
@@ -448,10 +485,11 @@ function evaluate(field: OceanField, phases: Float32Array, x: number, z: number)
  * The swell at the undisplaced point (x, z) under the frame's phases. Its slopes
  * are the gradient of the phase the evaluation sums: −∂height/∂x = Σ A·kn·sin φ
  * and −∂height/∂z = Σ A·Kv.z·sin φ, Kv.z carrying the coastline's turn and the
- * phase weight's change along z.
+ * phase weight's change along z. `bed`, the depth of water under the point, holds it as the sea's vertex
+ * stage does (`bedHeldScale`); with none it is the profile's swell alone.
  */
-export function swellAt(field: OceanField, phases: Float32Array, x: number, z: number): SwellSample {
-  return { ...evaluateInto(field, phases, x, z, SCRATCH) };
+export function swellAt(field: OceanField, phases: Float32Array, x: number, z: number, bed: number = Infinity): SwellSample {
+  return { ...evaluateInto(field, phases, x, z, SCRATCH, bed) };
 }
 
 /** The unit normal of a sample's Gerstner terms. */
@@ -469,7 +507,7 @@ export function swellNormal(s: SwellSample): [number, number, number] {
  * slope/√(H0/L0).
  */
 export function crestAt(field: OceanField, phases: Float32Array, x: number, z: number): Crest {
-  const sample = evaluateInto(field, phases, x, z, SCRATCH);
+  const sample = evaluateInto(field, phases, x, z, SCRATCH, Infinity);
   const { offshore, dirX, dirZ, wc, column } = EXTRA;
   const t = field.tables;
   const depthAt = (col: number): number => {

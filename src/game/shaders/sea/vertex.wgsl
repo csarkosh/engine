@@ -19,15 +19,17 @@
   var positionUpdated=vec3<f32>(seaAt.x,material.waterLevel,seaAt.y);
   positionUpdated=vec3<f32>(positionUpdated.x-oceanMorph*oceanCoarse.x,positionUpdated.y,positionUpdated.z-oceanMorph*oceanCoarse.y);
   let vOceanXZ=positionUpdated.xz;
-  let oceanVertex=oceanDisplace(positionUpdated.xz);
+  let seaBedHere=textureLoad(seaBed,vec2<i32>(position.xz),i32(seaRing),0).r;
+  let seaBedCoarse=textureLoad(seaBed,vec2<i32>(position.xz-oceanCoarse/seaSpacing),i32(seaRing),0).r;
+  let oceanVertex=oceanDisplace(positionUpdated.xz,seaBedHere+(seaBedCoarse-seaBedHere)*oceanMorph);
   positionUpdated+=oceanVertex.disp;
   out.vOceanXZ=vOceanXZ;
   out.vOceanSwellA=oceanVertex.swell;
-  out.vOceanSwellB=vec4<f32>(oceanVertex.env,length(oceanVertex.env),0.0);
+  out.vOceanSwellB=vec4<f32>(oceanVertex.env,length(oceanVertex.env),1.0-oceanVertex.wind);
   positionUpdated.y+=swashLift(vOceanXZ,swashDepth(vOceanXZ),oceanVertex.disp.y);
   out.worldPos=positionUpdated;
   out.clipPos=scene.viewProjection*vec4<f32>(positionUpdated,1.0);
   out.uv=seaAt/${uvScale}.0;
-  out.vBedDepth=textureLoad(seaBed,vec2<i32>(position.xz),i32(seaRing),0).r;
+  out.vBedDepth=seaBedHere;
   out.vWaterViewDepth=out.clipPos.w;${hole}
 }
