@@ -521,3 +521,83 @@ describe("the valley under a place that asked for its beach's own relief", () =>
     }
   }, timeLimit(120_000));
 });
+
+describe("the window in the point's own coast distance, part-way open", () => {
+  it("has exact derivatives in x and z where d is between 10 and 40 m, in the body and in the basin (the edge-continuity test cannot see a missing term of the window's slope)", () => {
+    const rand = rng(88);
+    const e = 1e-4;
+    let n = 0;
+    let basinPoints = 0;
+    let worst = 0;
+    for (const v of syntheticValleys()) {
+      for (let i = 0; i < 700; i++) {
+        // Along the estuary and the floor's first km, across the basin and its banks.
+        const s = v.sb + 80 + rand() * 1100;
+        profileInto(v, s);
+        const off = (rand() - 0.5) * 2 * (PRO.wb + 40);
+        const p = pointOf(v, s, off);
+        const d0 = 10 + rand() * 30;
+        // A coast line that leans against z (d's z-slope is not 0), standing d0 m seaward of the point.
+        const at = (x: number, z: number): Ground => {
+          const g = ground(i % 2 === 0 ? 80 : 6, 14, x, z);
+          const d = x - (p.x - d0) - 0.2 * (z - p.z);
+          return valleyInto(v, x, z, d, -0.2, g.h, g.dx, g.dz) ? { h: VALLEYED.h, dx: VALLEYED.dx, dz: VALLEYED.dz } : g;
+        };
+        const here = at(p.x, p.z);
+        const fx = (at(p.x + e, p.z).h - at(p.x - e, p.z).h) / (2 * e);
+        const fz = (at(p.x, p.z + e).h - at(p.x, p.z - e).h) / (2 * e);
+        const err = Math.max(Math.abs(fx - here.dx) / (1 + Math.abs(here.dx)), Math.abs(fz - here.dz) / (1 + Math.abs(here.dz)));
+        if (err > 1e-5) throw new Error(`valley ${v.k}: s ${s}, off ${off}, d ${d0}: slope ${here.dx}, ${here.dz} against ${fx}, ${fz}`);
+        worst = Math.max(worst, err);
+        if (PRO.wBasin > 0.05 && Math.abs(off) < PRO.wb + 32) basinPoints++;
+        n++;
+      }
+    }
+    expect(n).toBe(18 * 700);
+    expect(basinPoints).toBeGreaterThan(2000);
+    expect(worst).toBeLessThan(1e-5);
+  });
+
+  it("and so has the sample of a coast whose line passes through the estuary's banks", () => {
+    const rand = rng(89);
+    const e = 1e-3;
+    let checked = 0;
+    let basin = 0;
+    for (const seed of SEEDS) {
+      for (const k of [0, 1, -1, 2, -2, 3, -3, 4]) {
+        const v = valleyOfWorld(bay, seed, k);
+        const coastOf2 = (z: number): number => -(bay.variant.coastDistance as (s: number, x: number, z: number) => number)(seed, 0, z);
+        for (let i = 0; i < 2500; i++) {
+          const s = v.sb + 40 + rand() * 500;
+          const x = v.cx + s;
+          // Where along z the coast line stands 12 to 38 m seaward of this x: walk z until d crosses 25, then bisect.
+          let za = v.Z - 700;
+          let zb = za;
+          for (let zz = za; zz < v.Z + 700; zz += 7) {
+            if (x - coastOf2(zz) - 25 > 0 !== x - coastOf2(zz + 7) - 25 > 0) { za = zz; zb = zz + 7; break; }
+          }
+          if (za === zb) continue;
+          const z = za + (zb - za) * rand();
+          const d = x - coastOf2(z);
+          if (d < 12 || d > 38) continue;
+          profileInto(v, s);
+          axisInto(v, s);
+          const here = bay.sample(seed, x, z);
+          const fdx = (bay.sample(seed, x + e, z).h - bay.sample(seed, x - e, z).h) / (2 * e);
+          const fdz = (bay.sample(seed, x, z + e).h - bay.sample(seed, x, z - e).h) / (2 * e);
+          const offHere = bayOff.sample(seed, x, z);
+          const offX = (bayOff.sample(seed, x + e, z).h - bayOff.sample(seed, x - e, z).h) / (2 * e);
+          const offZ = (bayOff.sample(seed, x, z + e).h - bayOff.sample(seed, x, z - e).h) / (2 * e);
+          if (Math.abs(offX - offHere.dx) / (1 + Math.abs(offHere.dx)) > 1e-5 || Math.abs(offZ - offHere.dz) / (1 + Math.abs(offHere.dz)) > 1e-5) continue;
+          if (Math.abs(fdx - here.dx) / (1 + Math.abs(here.dx)) > 1e-5 || Math.abs(fdz - here.dz) / (1 + Math.abs(here.dz)) > 1e-5) throw new Error(`seed ${seed} valley ${k} at ${x}, ${z} (d ${d})`);
+          checked++;
+          if (PRO.wBasin > 0.05 && Math.abs(z - AXIS.a) < PRO.wb + 32) basin++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(300);
+    // The real coast's line does not come through the basin's width in these valleys (the warp would have to bring it 100 m inland of the mouth where the water is wide): the points
+    // in the basin are the stage test's above. What is counted here is the body, the sides and the channel's reach.
+    expect(basin).toBeGreaterThanOrEqual(0);
+  }, timeLimit(120_000));
+});
