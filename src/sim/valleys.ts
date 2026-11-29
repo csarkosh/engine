@@ -257,9 +257,9 @@ export function valleyTunables(r: ResolvedValleys): Record<string, number> {
   };
 }
 
-/** The index of the valley nearest `z`: the only one whose reach can hold it. */
+/** The index of the valley nearest `z`: the only one whose reach can hold it. Never -0 (`Math.round` of -0.3 is), so that `BridgeSpan.k` is the same whatever was asked first. */
 export function valleyIndexOf(z: number, spacing: number): number {
-  return Math.round(z / spacing);
+  return Math.round(z / spacing) + 0;
 }
 
 /**

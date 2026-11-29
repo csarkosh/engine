@@ -56,6 +56,17 @@ describe("placement", () => {
     }
   });
 
+  it("never calls valley 0 -0, whatever was asked first", async () => {
+    for (const z of [-4499, -300, -100, -1e-9, -0, 0, 1e-9, 100]) expect(Object.is(valleyIndexOf(z, VALLEY_SPACING), 0)).toBe(true);
+    expect(Object.is(valleyIndexOf(-5000, VALLEY_SPACING), -1)).toBe(true);
+    const w = await loadValleyWorld(plain({ valleys: {} }));
+    // A point south of the cove first (z in [-4500, 0) rounds to -0), then the span.
+    w.sample(20261121, -300, -100);
+    const span = w.olympic.bridgeSpanFor(20261121, 0) as { k: number };
+    expect(Object.is(span.k, 0)).toBe(true);
+    expect(Object.is((w.olympic.bridgeSpansIn(20261121, -200, 200)[0] as { k: number }).k, 0)).toBe(true);
+  });
+
   it("refuses a spacing too tight for its jitter and reach, and clamps what is out of range", () => {
     expect(() => resolveValleys({ spacing: 8000 })).toThrow(/two valleys/);
     expect(() => resolveValleys({ jitter: 4000 })).toThrow();
