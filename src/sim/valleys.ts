@@ -26,6 +26,8 @@ export const WS_MAX = WS_BASE + WS_PER_WF * WF_MAX;
 /** Floor height of the flats (m over the sea) and the coast highway's deck over the narrows (m). */
 export const VALLEY_FLATS = 3;
 export const VALLEY_DECK = 9;
+/** The least the deck stands over the flats (m): a bridge needs room under it. */
+export const DECK_CLEAR = 3;
 /** How far seaward of the coast line the dredged channel reaches before it fades out (m): full from `CHANNEL_FULL`. */
 export const CHANNEL_SEA = 450;
 export const CHANNEL_FULL = 300;
@@ -171,6 +173,7 @@ export function resolveValleys(options: ValleyOptions): ResolvedValleys {
   const wobble = clamp(options.wobble, WOBBLE_AMP, 0, 800);
   const flats = clamp(options.flats, VALLEY_FLATS, 1.5, 6);
   const deck = clamp(options.deck, VALLEY_DECK, 5, 20);
+  if (deck < flats + DECK_CLEAR) throw new Error(`valleys: a deck of ${deck} m is under the flats (${flats} m) by less than ${DECK_CLEAR} m: there is no bridge to cross on`);
   const reach = wobble + WF_MAX + WS_MAX;
   if (2 * jitter + 2 * reach >= spacing) {
     throw new Error(`valleys: spacing ${spacing} is too tight for a jitter of ${jitter} and a reach of ${reach}: a point could lie in two valleys`);
@@ -185,6 +188,7 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_WF_MAX: WF_MAX,
   VALLEYS_WS_BASE: WS_BASE,
   VALLEYS_WS_PER_WF: WS_PER_WF,
+  VALLEYS_DECK_CLEAR: DECK_CLEAR,
   VALLEYS_CHANNEL_SEA: CHANNEL_SEA,
   VALLEYS_CHANNEL_FULL: CHANNEL_FULL,
   VALLEYS_WOBBLE_WAVELENGTH: WOBBLE_WAVELENGTH,

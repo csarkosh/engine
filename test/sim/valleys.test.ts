@@ -72,12 +72,19 @@ describe("placement", () => {
     expect(() => resolveValleys({ spacing: 8000 })).toThrow(/two valleys/);
     expect(() => resolveValleys({ jitter: 4000 })).toThrow();
     expect(() => resolveValleys({ spacing: 20000, jitter: 3000 })).not.toThrow();
-    const wild = resolveValleys({ spacing: 1e9, jitter: -5, wobble: NaN, flats: 100, deck: -3 });
+    const wild = resolveValleys({ spacing: 1e9, jitter: -5, wobble: NaN, flats: 100, deck: 100 });
     expect(wild.spacing).toBe(60000);
     expect(wild.jitter).toBe(0);
     expect(wild.wobble).toBe(350);
     expect(wild.flats).toBe(6);
-    expect(wild.deck).toBe(5);
+    expect(wild.deck).toBe(20);
+    // A deck under the flats' height (the lowest clamps: 5 m over a flats' 6) leaves no room to cross: refused, as one less than 3 m over them.
+    expect(() => resolveValleys({ deck: -3 })).toThrow(/no bridge/);
+    expect(() => resolveValleys({ flats: 6, deck: 5 })).toThrow(/no bridge/);
+    expect(() => resolveValleys({ flats: 4, deck: 6.99 })).toThrow(/no bridge/);
+    expect(() => resolveValleys({ flats: 4, deck: 7 })).not.toThrow();
+    expect(() => resolveValleys({ flats: 1.5, deck: 5 })).not.toThrow();
+    expect(resolveValleys({ deck: 6 }).deck).toBe(6);
     // The reach the placement relies on is what the inequality is made of.
     expect(r.reach).toBe(350 + 600 + 840);
     expect((2 * r.jitter + 2 * r.reach) / r.spacing).toBeLessThan(1);
