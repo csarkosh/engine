@@ -442,7 +442,7 @@ import { postFeaturesFor } from "../postParams.js";
 import { fittingBed, fittingFeatureTable, fittingLake, fittingOcean, fittingRings, fittingWaterBump, fittingWaterRings } from "../preparedScene.js";
 import { QUALITY, detectTier } from "../quality.js";
 import type { RainLamp } from "../rainField.js";
-import { RAIN_MAP, splashMapAhead } from "../rainParams.js";
+import { splashCoverMap } from "../rainParams.js";
 import { renderScaleRuns } from "../renderScale.js";
 import type { FreecamView, RendererOptions, WorldRenderer } from "../rendererTypes.js";
 import type { RenderCloudPath, RenderGame, RenderLamp, RenderPlayer, RenderState } from "./renderGame.js";
@@ -730,8 +730,10 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   const postFeatures = postFeaturesFor(tier, true, look.glow);
   // The look's rain, null where it says nothing the engine does not: the streaks, their colour and the lens read it.
   const rainLook = lookRain(look.rain);
-  // How far ahead of the eye the cover map stands, for a look's splashes that reach past it; and the place it follows then.
-  const mapAhead = splashMapAhead(rainLook === null ? 0 : rainLook.splashes);
+  // The cover map's size, grown for a look's splashes that reach past the engine's, and how far ahead of the eye it stands then;
+  // and the place it follows then.
+  const mapSize = splashCoverMap(rainLook === null ? 0 : rainLook.splashes);
+  const mapAhead = mapSize.ahead;
   const coverAhead = { x: 0, y: 0, z: 0 };
   const chained = postFeatures.pipeline;
   const cloudSteps = forest !== null ? cloudStepsFor(postFeatures) : 0;
@@ -796,7 +798,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     wind: windRecordUnder(light.weather, 0), hour: light.hour, sky: null, environmentIntensity: 0, frameHeight: canvas.height, fov: lens.fov, cover: null,
   };
   /** The square the cover map is drawn over, where a frame draws it. */
-  const coverSquare = { x: 0, z: 0, half: RAIN_MAP.extent / 2 };
+  const coverSquare = { x: 0, z: 0, half: mapSize.extent / 2 };
   /** Whether this frame draws the rain's cover map. */
   let coverDrawn = false;
   /**
@@ -1159,7 +1161,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     // The rain's cover map, on the tiers that draw one, over the terrain the rings draw: the rings, the patches, the
     // props and the cliffs' near buckets stand in it as they are made. Then the rain, which is the weather's
     // everywhere, and the splashes, which land on the map.
-    const rainMap = forest === null ? null : createLiteRainMap(engine, scene, tier);
+    const rainMap = forest === null ? null : createLiteRainMap(engine, scene, tier, mapSize);
     // The shore panorama a lake's glass reflects under its skyline, on the tier that draws one: a pass of its own, made
     // before the scene is registered, which the ground, the far forest, the cliffs' far ring, the props and the lakes'
     // plants stand in as they are made.
@@ -1473,7 +1475,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     redrawCover: () => standing?.rainMap?.redraw(),
   });
   /** The rain map's square as the game's side is handed it on a frame that draws the map, filled in place. */
-  const sceneryCover = { x: 0, z: 0, half: RAIN_MAP.extent / 2 };
+  const sceneryCover = { x: 0, z: 0, half: mapSize.extent / 2 };
 
   const handle = {
     isDisposed: false,

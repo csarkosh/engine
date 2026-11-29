@@ -24,6 +24,11 @@ import { clamp01 } from "./colour.js";
 import type { QualityTier } from "./quality.js";
 import type { WindRecord } from "./windParams.js";
 
+/** The cover map's texels a side, metres a side and step (`RAIN_MAP`), first so the sizes below can read them. */
+const RAIN_MAP_TEXELS = 512;
+const RAIN_MAP_EXTENT = 96;
+const RAIN_MAP_STEP = 8;
+
 /** Streaks in the box, by quality tier. */
 export const RAIN_TIERS: Record<QualityTier, number> = { low: 6000, medium: 20000, high: 48000 };
 
@@ -254,15 +259,37 @@ export function splashLookGain(reach: number): number {
   return Math.min(SPLASH_LOOK.most, Math.max(1, (SPLASH_LOOK.wedge * reach * reach) / (Math.PI * SPLASH.radius * SPLASH.radius)));
 }
 
+/** The cover map's size and step: its texels a side, the metres a side it spans, and how far the place it follows may move before it
+ * is placed again (`mapCentre`); and how far ahead of the eye, along its heading, that place is. The engine's is RAIN_MAP's, round the eye. */
+export type CoverMapSize = { readonly texels: number; readonly extent: number; readonly step: number; readonly ahead: number };
+
+/** The engine's own cover map: RAIN_MAP's, following the eye itself. */
+export const RAIN_MAP_SIZE: CoverMapSize = { texels: RAIN_MAP_TEXELS, extent: RAIN_MAP_EXTENT, step: RAIN_MAP_STEP, ahead: 0 };
+
 /**
- * How far ahead of the eye, along its heading, the cover map stands under a look's splash reach, metres: far enough that the
- * map's far edge is at the reach, and no further than keeps the streaks' box (RAIN_BOX, which reaches from `forward - z / 2`
- * behind the eye) inside its near edge. 0 where the look has no reach, and while the reach is inside the map round the eye.
+ * Under a look's splash reach, how the cover map is grown so the ground the splashes are thrown on is in it for a whole shot: wide
+ * enough for the wedge's sides at the reach and long enough for the reach, each with `slack` metres to spare all round, so the eye
+ * may drift `slack` metres before the map is placed again (a film's drift never moves it, so no splash pops in); its texels a
+ * power of two, as few as keep a texel no wider than `texel` metres, at most `most`.
  */
-export function splashMapAhead(reach: number): number {
-  if (reach <= 0) return 0;
-  const most = RAIN_MAP.extent / 2 + (RAIN_BOX.forward - RAIN_BOX.z / 2);
-  return Math.min(most, Math.max(0, reach - RAIN_MAP.extent / 2));
+export const SPLASH_MAP = { slack: 40, texel: 0.375, most: 2048 } as const;
+
+/**
+ * The cover map under a look's splash reach (`LookRain.splashes`, metres; 0 for none: RAIN_MAP_SIZE). Its square takes the wedge's
+ * width at the reach (`2 × reach × sin(wedge)`) and the reach ahead of the streaks' box's near face, behind the eye (`forward - z / 2`),
+ * each with SPLASH_MAP.slack to spare, and never less than the engine's; it stands ahead of the eye by as much as puts its near edge
+ * that slack behind the box's near face; its step is the slack.
+ */
+export function splashCoverMap(reach: number): CoverMapSize {
+  if (reach <= 0) return RAIN_MAP_SIZE;
+  const behind = RAIN_BOX.z / 2 - RAIN_BOX.forward;
+  const slack = SPLASH_MAP.slack;
+  const wide = 2 * (reach * Math.sin(SPLASH_LOOK.wedge) + slack);
+  const long = reach + behind + 2 * slack;
+  const extent = Math.max(RAIN_MAP_EXTENT, Math.ceil(Math.max(wide, long) / 8) * 8);
+  let texels = RAIN_MAP_TEXELS;
+  while (extent / texels > SPLASH_MAP.texel && texels < SPLASH_MAP.most) texels *= 2;
+  return { texels, extent, step: slack, ahead: extent / 2 - slack - behind };
 }
 
 /**
@@ -326,19 +353,20 @@ export function rippleTime(seconds: number): number {
  * two thirds of the rain) and a ceiling `canopyLift` metres above the ground,
  * under which a streak counts as covered.
  */
-export const RAIN_MAP = { texels: 512, extent: 96, height: 100, step: 8, canopyBlock: 0.65, canopyLift: 10 } as const;
+export const RAIN_MAP = { texels: RAIN_MAP_TEXELS, extent: RAIN_MAP_EXTENT, height: 100, step: RAIN_MAP_STEP, canopyBlock: 0.65, canopyLift: 10 } as const;
 
 /**
  * The map's centre for a player at `player`: `prev` until the player is more
  * than RAIN_MAP.step from it horizontally, then the player's own position,
  * written into `out` (a fresh object when none is given; `prev` itself is
  * allowed). The y is the player's at the move: the map's camera stands
- * RAIN_MAP.height above it, and looks the same distance below.
+ * RAIN_MAP.height above it, and looks the same distance below. `step` is a
+ * grown map's (`splashCoverMap`); RAIN_MAP.step by default.
  */
-export function mapCentre(prev: Vec3, player: Vec3, out: Vec3 = { x: 0, y: 0, z: 0 }): Vec3 {
+export function mapCentre(prev: Vec3, player: Vec3, out: Vec3 = { x: 0, y: 0, z: 0 }, step: number = RAIN_MAP.step): Vec3 {
   const dx = player.x - prev.x;
   const dz = player.z - prev.z;
-  const moved = dx * dx + dz * dz > RAIN_MAP.step * RAIN_MAP.step;
+  const moved = dx * dx + dz * dz > step * step;
   out.x = moved ? player.x : prev.x;
   out.y = moved ? player.y : prev.y;
   out.z = moved ? player.z : prev.z;

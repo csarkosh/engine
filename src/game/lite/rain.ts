@@ -80,7 +80,8 @@ const VARYINGS =
  * drop's texel, as the game's sampler reads it: the nearest, at the base
  * level.
  */
-const COVERED = fill(wgsl(coveredSource), { rainMapTexels: f(RAIN_MAP.texels), rainMapLast: f(RAIN_MAP.texels - 1) });
+const coveredFor = (texels: number): string => fill(wgsl(coveredSource), { rainMapTexels: f(texels), rainMapLast: f(texels - 1) });
+const COVERED = coveredFor(RAIN_MAP.texels);
 const OPEN = wgsl(openSource);
 
 /**
@@ -91,10 +92,10 @@ const OPEN = wgsl(openSource);
  * and the fog's distance in the view's space. A drip past the share shown
  * is put outside the view.
  */
-const vertex = (covered: boolean, fade: readonly [number, number] = RAIN_FADE_NEAR, length = 1, thin = false): string => fill(wgsl(rainVertexSource), {
+const vertex = (covered: boolean, fade: readonly [number, number] = RAIN_FADE_NEAR, length = 1, thin = false, texels: number = RAIN_MAP.texels): string => fill(wgsl(rainVertexSource), {
   varyings: VARYINGS, dripSpeed: f(DRIP.speed), dripWidth: f(DRIP.width), rainStretch: f(RAIN_STRETCH * length), rainLength0: f(RAIN_LENGTH[0]), rainLength1: f(RAIN_LENGTH[1] * length),
   dripLength: f(DRIP.length), rainFadeNear0: f(fade[0]), rainFadeNear1: f(fade[1]), rainFadeFar0: f(RAIN_FADE_FAR[0]), rainFadeFar1: f(RAIN_FADE_FAR[1]),
-  rainSkyFade: f(RAIN_SKY_FADE), rainSkyRamp: f(RAIN_SKY_RAMP), cover: covered ? COVERED : OPEN,
+  rainSkyFade: f(RAIN_SKY_FADE), rainSkyRamp: f(RAIN_SKY_RAMP), cover: covered ? (texels === RAIN_MAP.texels ? COVERED : coveredFor(texels)) : OPEN,
   // A thin streak's least width on the screen (`THIN`), and its alpha by the share it is under it; nothing in the engine's own.
   thin: thin ? `\n${THIN}` : "", width: thin ? "rThinW" : "rWidth", thinAlpha: thin ? "*rThin" : "",
 });
@@ -118,10 +119,12 @@ const FRAGMENT = fill(wgsl(rainFragmentSource), { varyings: VARYINGS, displayCur
 export const RAIN_WGSL = { vertex: vertex(false), vertexCovered: vertex(true), fragment: FRAGMENT } as const;
 
 /** The vertex stage's text for a look's `near`, `length` and `width` (`LookRain`): the fade-in's start and the length's stretch
- * and cap written in, and a thin streak's least width; the engine's own text where `look` is null or says the engine's three. */
-export function rainVertexWgsl(covered: boolean, look: RainLook | null): string {
-  if (look === null || (look.near === RAIN_FADE_NEAR[0] && look.length === 1 && look.width === 1)) return covered ? RAIN_WGSL.vertexCovered : RAIN_WGSL.vertex;
-  return vertex(covered, rainFadeNearAt(look.near), look.length, look.width !== 1);
+ * and cap written in, and a thin streak's least width; `texels` a grown cover map's side (`splashCoverMap`). The engine's own text
+ * where `look` is null or says the engine's three and the map is the engine's. */
+export function rainVertexWgsl(covered: boolean, look: RainLook | null, texels: number = RAIN_MAP.texels): string {
+  const own = look === null || (look.near === RAIN_FADE_NEAR[0] && look.length === 1 && look.width === 1);
+  if (own && texels === RAIN_MAP.texels) return covered ? RAIN_WGSL.vertexCovered : RAIN_WGSL.vertex;
+  return look === null ? vertex(covered, RAIN_FADE_NEAR, 1, false, texels) : vertex(covered, rainFadeNearAt(look.near), look.length, look.width !== 1, texels);
 }
 
 /** What the rain reads from the frame's block under another name: the eye, the scene's fog and the display curve. Its
@@ -145,7 +148,11 @@ export type RainFrame = {
 };
 
 /** The cover map as the rain reads it: its picture, and the centre it was last drawn at. */
-export type RainCover = { readonly texture: Texture2D; readonly centre: { readonly x: number; readonly z: number } };
+export type RainCover = {
+  readonly texture: Texture2D; readonly centre: { readonly x: number; readonly z: number };
+  /** Its texels and metres a side where a look grew it (`splashCoverMap`); RAIN_MAP's where absent. */
+  readonly size?: { readonly texels: number; readonly extent: number };
+};
 
 /** The rain as it stands in a scene. */
 export type LiteRain = {
@@ -177,12 +184,15 @@ export function createLiteRain(
   engine: EngineContext, scene: SceneContext, tier: QualityTier, cover: RainCover | null, frame: PluginUniformBlock, uploads?: FrameUploads, linear = false, look: RainLook | null = null,
 ): LiteRain {
   const field = createRainField(tier, look);
+  // A grown map's span, where a look grew it: the streaks and the drips read it at their place by it.
+  const mapSize = cover?.size ?? RAIN_MAP;
+  if (mapSize.extent !== RAIN_MAP.extent) for (const u of [field.streaks, field.drips]) if (u !== null) u.rainMapExtent[0] = mapSize.extent;
   const instances = rainInstances(tier);
   const values = emptyRainStageUniforms();
   const own = stageOwn(values, RAIN_FRAME_READS);
   const material = createShaderMaterial({
     name: "rain",
-    vertexSource: stageReads(rainVertexWgsl(cover !== null, look), RAIN_FRAME_READS),
+    vertexSource: stageReads(rainVertexWgsl(cover !== null, look, mapSize.texels), RAIN_FRAME_READS),
     fragmentSource: stageReads(onColourPath(FRAGMENT, linear), RAIN_FRAME_READS),
     attributes: ["position", "uv"],
     // The view is the scene's own (`frameBlock.ts`): no system uniform, so nothing is written for a camera that moves.

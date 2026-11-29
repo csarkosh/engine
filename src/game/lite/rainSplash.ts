@@ -68,8 +68,8 @@ const VARYINGS =
  * fog's distance in the view's space. The map is read at the ring's texel,
  * as the game's sampler reads it: the nearest, at the base level.
  */
-const vertex = (reach: number): string => fill(wgsl(rainSplashVertexSource), {
-  varyings: VARYINGS, splashLife: f(SPLASH.life), splashCycles: f(SPLASH_CYCLES), rainMapTexels: f(RAIN_MAP.texels), rainMapLast: f(RAIN_MAP.texels - 1),
+const vertex = (reach: number, texels: number = RAIN_MAP.texels): string => fill(wgsl(rainSplashVertexSource), {
+  varyings: VARYINGS, splashLife: f(SPLASH.life), splashCycles: f(SPLASH_CYCLES), rainMapTexels: f(texels), rainMapLast: f(texels - 1),
   splashSize0: f(SPLASH.size[0]), splashSize1: f(SPLASH.size[1]),
   // The engine's disc round the eye; under a look's reach, the view's wedge out to it, each ring grown to a few pixels and stronger (`SPLASH_LOOK`).
   place: reach > 0 ? fill(wgsl(wedgeSource), { splashReach: f(reach), splashWedge: f(SPLASH_LOOK.wedge) }) : fill(wgsl(discSource), { splashRadius: f(SPLASH.radius) }),
@@ -97,8 +97,8 @@ export const SPLASH_WGSL = { vertex: VERTEX, fragment: FRAGMENT } as const;
  * `SPLASH_LOOK.minPixels` across and `SPLASH_LOOK.alpha` times as strong, and their line widened to a pixel and a half where it
  * is thinner, so a far ring is a soft speck and not a broken one.
  */
-export function splashWgsl(reach: number): { readonly vertex: string; readonly fragment: string } {
-  return reach > 0 ? { vertex: vertex(reach), fragment: fragment(true) } : SPLASH_WGSL;
+export function splashWgsl(reach: number, texels: number = RAIN_MAP.texels): { readonly vertex: string; readonly fragment: string } {
+  return reach > 0 ? { vertex: vertex(reach, texels), fragment: fragment(true) } : SPLASH_WGSL;
 }
 
 /** What the splashes read from the frame's block under another name: the eye, the scene's fog and the display curve.
@@ -141,10 +141,12 @@ export function createLiteRainSplash(
   engine: EngineContext, scene: SceneContext, tier: QualityTier, cover: RainCover, frame: PluginUniformBlock, uploads?: FrameUploads, linear = false, reach = 0,
 ): LiteRainSplash | null {
   const gain = splashLookGain(reach);
-  const stages = splashWgsl(reach);
+  const stages = splashWgsl(reach, cover.size?.texels);
   const instances = splashInstances(tier, gain);
   if (instances.count === 0) return null;
   const values = emptySplashStageUniforms();
+  // A grown map's span, where a look grew it (`splashCoverMap`).
+  if (cover.size !== undefined) values.splashMapExtent[0] = cover.size.extent;
   const own = stageOwn(values, SPLASH_FRAME_READS);
   const material = createShaderMaterial({
     name: "rainSplash",

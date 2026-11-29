@@ -223,7 +223,8 @@ export type LookRain = {
    * How far the splashes reach, metres, 0 or 12 to 150 (0: the engine's, a disc of 10 m round the eye). Where it is set the rings
    * are thrown over the ground in the view's wedge out to this far, as many more as keep the engine's per square metre (to
    * `SPLASH_LOOK.most` times the tier's), grown with the distance so a ring far off is still a few pixels; and the cover map they
-   * land on is moved ahead of the eye to hold them (`splashMapAhead`).
+   * land on is grown and moved ahead of the eye to hold the whole wedge with room for a film's drift, so it is not placed again
+   * mid-shot and no splash pops in (`splashCoverMap`: 336 m a side at 1024 texels for a reach of 150, against the engine's 96 at 512).
    */
   readonly splashes?: number;
   /**

@@ -10,7 +10,7 @@ import { seaPlugin } from "../../src/game/lite/seaPlugin.js";
 import { SEA_RAIN_FAR, seaLightsWgsl, seaRainLookDefsWgsl, type SeaLook } from "../../src/game/lite/seaWgsl.js";
 import { createRainField } from "../../src/game/rainField.js";
 import {
-  RAIN_BOX, RAIN_CLASSES, RAIN_LENGTH, RAIN_MAP, RAIN_STRETCH, SPLASH, SPLASH_LOOK, SPLASH_TIERS, splashCountUnder, splashLookGain, splashMapAhead,
+  RAIN_BOX, RAIN_CLASSES, RAIN_LENGTH, RAIN_MAP, RAIN_STRETCH, SPLASH, SPLASH_LOOK, SPLASH_MAP, SPLASH_TIERS, RAIN_MAP_SIZE, splashCountUnder, splashCoverMap, splashLookGain,
 } from "../../src/game/rainParams.js";
 import { emptySeaUniforms } from "../../src/game/seaUniforms.js";
 import { splashInstances, splashesDrawn } from "../../src/game/splashField.js";
@@ -38,7 +38,8 @@ describe("a look's rain with none of the four", () => {
     expect(sha(SPLASH_WGSL.fragment)).toBe(SPLASH_DIGESTS.fragment);
     expect(splashWgsl(0)).toBe(SPLASH_WGSL);
     expect(splashLookGain(0)).toBe(1);
-    expect(splashMapAhead(0)).toBe(0);
+    expect(splashCoverMap(0)).toBe(RAIN_MAP_SIZE);
+    expect(RAIN_MAP_SIZE).toEqual({ texels: RAIN_MAP.texels, extent: RAIN_MAP.extent, step: RAIN_MAP.step, ahead: 0 });
     expect(splashInstances("high").count).toBe(SPLASH_TIERS.high);
     expect(splashCountUnder(0.45, "high", 1)).toBe(splashCountUnder(0.45, "high"));
   });
@@ -129,14 +130,29 @@ describe("splashes thrown further", () => {
     expect(splashesDrawn({ ...WEATHER_PRESETS.rain, rain: 0.45 }, "high", false, gain)).toBe(0);
   });
 
-  it("move the cover map ahead to hold them, never so far the streaks' box leaves it", () => {
-    expect(splashMapAhead(40)).toBe(0);
-    expect(splashMapAhead(70)).toBe(70 - RAIN_MAP.extent / 2);
+  it("grow the cover map to hold the wedge out to the reach with slack all round, and step it only past the slack", () => {
     for (const reach of [12, 60, 90, 150]) {
-      const ahead = splashMapAhead(reach);
-      // The box's near face, behind the eye, stays inside the map's near edge.
-      expect(ahead - RAIN_MAP.extent / 2).toBeLessThanOrEqual(RAIN_BOX.forward - RAIN_BOX.z / 2);
+      const map = splashCoverMap(reach);
+      const half = map.extent / 2;
+      const behind = RAIN_BOX.z / 2 - RAIN_BOX.forward;
+      expect(map.extent).toBeGreaterThanOrEqual(RAIN_MAP.extent);
+      // The streaks' box's near face, behind the eye, has the slack inside the map's near edge.
+      expect(map.ahead - half).toBeLessThanOrEqual(-behind - SPLASH_MAP.slack + 1e-9);
+      // The reach ahead, and the wedge's sides at it, have the slack inside the far edge and the sides.
+      expect(map.ahead + half).toBeGreaterThanOrEqual(reach + SPLASH_MAP.slack);
+      expect(half).toBeGreaterThanOrEqual(reach * Math.sin(SPLASH_LOOK.wedge) + SPLASH_MAP.slack);
+      expect(map.step).toBe(SPLASH_MAP.slack);
+      expect(Math.log2(map.texels) % 1).toBe(0);
+      expect(map.texels).toBeLessThanOrEqual(SPLASH_MAP.most);
     }
+    expect(splashCoverMap(150).texels).toBe(1024);
+    expect(splashCoverMap(150).extent / splashCoverMap(150).texels).toBeLessThanOrEqual(SPLASH_MAP.texel);
+  });
+
+  it("read a grown map at its own texels, and the engine's text at the engine's", () => {
+    expect(splashWgsl(90, 1024).vertex).toContain("*1024.0");
+    expect(rainVertexWgsl(true, null, RAIN_MAP.texels)).toBe(RAIN_WGSL.vertexCovered);
+    expect(rainVertexWgsl(true, null, 1024)).toContain("1023.0");
   });
 
   it("are thrown over the view's wedge, grown to a few pixels and drawn as soft specks far off", () => {
