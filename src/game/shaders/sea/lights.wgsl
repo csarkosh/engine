@@ -45,4 +45,4 @@ let wFoamWhite=select(OCEAN_FOAM_ALBEDO,oceanFoamWhite(wFoamAge),wOceanLace>=wOc
 surfaceAlbedo=mix(surfaceAlbedo,vec3<f32>(wFoamWhite),wFoam);${transmit}
 alpha=mix(alpha,1.0,wFoam);
 N=normalize(mix(N,vec3<f32>(0.0,1.0,0.0),wFoam));
-roughness=min(sqrt(sqrt(2.0*wOceanVar)),1.0);
+roughness=min(sqrt(sqrt(2.0*wOceanVar)),1.0);${gloss}

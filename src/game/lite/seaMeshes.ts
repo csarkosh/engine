@@ -48,12 +48,16 @@
  *   reaches its water, whatever the view holds.
  * - **Among the see-through draws it stands before the lakes**
  *   (`drawOrder.ts`), the rings laid outermost first.
+ * - **A game's look may make it catch the light** (`GameLook.water`): a
+ *   glossier surface, more of the wind sea's ripples on its normal and more
+ *   of the sky in it, written into its shader text when it is made.
  */
 import {
   addToScene, createMeshFromData, createPbrMaterial, createRenderTexture2D, createTexture2DArray, createTexture2DFromPixels, disposeMeshGpu,
   markMaterialUboDirty, rebuildMaterial, removeFromScene, setMeshDrawRange, setMeshVisible, updateTextureRegion,
   type EngineContext, type MaterialPlugin, type Mesh, type PluginUniformBlock, type SceneContext, type Texture2D, type Texture2DArray,
 } from "@babylonjs/lite";
+import { lookWater, type LookWater } from "../gameLook.js";
 import { boxInPlanes, cornersPastBox, type ViewPlane } from "../lakeSeen.js";
 import { createOceanFrame } from "../oceanFrame.js";
 import { OCEAN_ATLAS_ROWS, OCEAN_ROW_COAST, OCEAN_TABLE_SAMPLES } from "../oceanTables.js";
@@ -114,6 +118,8 @@ export type SeaOptions = {
   fft?: LiteSeaFft | null;
   /** The frame behind the water, on the tier that reads through it: the sea and its lip's curl are then opaque, drawn after the scene's pass is broken. */
   behind?: WaterBehind;
+  /** A sea that catches the light (`GameLook.water`); absent, or every number the engine's own, the sea's text is the engine's. */
+  water?: LookWater;
   uploads?: FrameUploads;
 };
 
@@ -191,7 +197,10 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
   const tierLook = seaLookFor(tier);
   const windLook: SeaLook = tierLook.fft === true && fft === null ? { bump: tierLook.bump, loop: tierLook.loop } : tierLook;
   const behind = options.behind ?? null;
-  const look: SeaLook = behind === null ? windLook : { ...windLook, through: true };
+  const readLook: SeaLook = behind === null ? windLook : { ...windLook, through: true };
+  // A game's sea of its own, where its look asks for one: the sea and its lip's curl are drawn with it.
+  const water = lookWater(options.water);
+  const look: SeaLook = water === null ? readLook : { ...readLook, water };
 
   // The swell and the wind sea, the edge on the cove, and the surface's numbers.
   const ocean = createOceanFrame(seed, tier, options.ocean);

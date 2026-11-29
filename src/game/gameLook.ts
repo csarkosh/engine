@@ -150,7 +150,56 @@ export type GameLook = {
    * three passes as high.
    */
   readonly glow?: LookGlow;
+  /**
+   * A sea that catches the light (`LookWater`): a glossier surface, more of the wind sea's ripples on its normal and a brighter
+   * reflection of the sky, for a dark graded frame in which the engine's own sea reads as one flat sheet. Absent, the default: the
+   * sea's shader text and uniforms are the engine's own. Written into the sea's shader text when the renderer is made, so it is
+   * fixed for a session, as the sand is.
+   */
+  readonly water?: LookWater;
 };
+
+/**
+ * What a game asks of the sea's surface, three numbers, each optional and each the engine's own where it is not said (gloss 0,
+ * ripple 0, reflect 1). The sea's slopes are held to Cox and Munk's variance for its wind and shelter; the share its normal does
+ * not draw is its roughness, and roughness, in a scene whose sky is one sharp level with no diffuse light (`skyCapture.ts`), dims
+ * the sky's reflection rather than blurring it. These three let more of the light through.
+ */
+export type LookWater = {
+  /**
+   * How much of the roughness is taken off, 0 to 0.95 (0: none): the shader's roughness is multiplied by `1 - gloss`. The sky's
+   * reflection is brighter (less of it is lost to the roughness) and the sun's and the lamps' highlights on it are smaller and
+   * hotter. 0.5 halves it.
+   */
+  readonly gloss?: number;
+  /**
+   * How far the wind sea's ripples are drawn on the normal where the engine draws less of them, 0 to 1, and past 1 steeper still
+   * (0: as the engine draws them). The fetch from the coast and the lee of the headlands cut how much of the wind sea is drawn, which
+   * in a harbour is almost none; at 1 the shading normal carries the whole wind sea, still held to Cox and Munk's slopes for the
+   * wind (so its roughness falls to the floor), and past 1 its slopes are that many times steeper than those. Only the normal: the
+   * surface's height, its depth and its whitecaps are the engine's. Drawn on the tiers that draw a field of the wind sea (medium and
+   * high); the low tier's bump is as it was.
+   */
+  readonly ripple?: number;
+  /** What the sky's reflection on the sea is multiplied by, 0 or more (1: the engine's own). The sun's and the lamps' highlights are not. */
+  readonly reflect?: number;
+};
+
+/** A look's sea as the sea's shader reads it: every number said and held to its range. */
+export type SeaWaterLook = { readonly gloss: number; readonly ripple: number; readonly reflect: number };
+
+/** The most roughness `LookWater.gloss` takes off: a sea with none would have highlights of no size. */
+export const WATER_GLOSS_MAX = 0.95;
+
+/** The sea's numbers of a look, held to their ranges; null where the look has none, or every number is the engine's own. */
+export function lookWater(water: LookWater | undefined): SeaWaterLook | null {
+  if (water === undefined) return null;
+  const finite = (value: number | undefined, own: number): number => (value === undefined || !Number.isFinite(value) ? own : value);
+  const gloss = Math.min(Math.max(finite(water.gloss, 0), 0), WATER_GLOSS_MAX);
+  const ripple = Math.max(finite(water.ripple, 0), 0);
+  const reflect = Math.max(finite(water.reflect, 1), 0);
+  return gloss === 0 && ripple === 0 && reflect === 1 ? null : { gloss, ripple, reflect };
+}
 
 /** What a game asks of the glow: the halation's numbers, which the engine's constants give when the look has none. */
 export type LookGlow = {
