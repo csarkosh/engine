@@ -19,7 +19,7 @@ fn splashFogFactor(vFogDistance:vec3<f32>,fogDensity:f32)->f32{
   color=vec4<f32>(pow(color.rgb,vec3<f32>(2.2)),color.a);
   color=vec4<f32>(displayColour(color.rgb,u.splashExposure,u.splashContrast),color.a);
   let sD=length(input.splashUv-0.5)*2.0;
-  let sRing=1.0-smoothstep(0.0,0.15,abs(sD-(0.3+0.7*input.splashPhase)));
+${ring}
   color.a*=sRing*input.splashAlpha;
   return color;
 }

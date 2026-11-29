@@ -42,8 +42,8 @@ import { frameReads } from "./frameBlock.js";
 import { WATER_PRIORITY } from "./lakePlugin.js";
 import { uniformFields, writeUniforms, type UniformField } from "./pluginUniforms.js";
 import {
-  SEA_ALBEDO_WGSL, SEA_BUMP_WGSL, SEA_LIP_SHAPE_WGSL, SEA_LIP_VERTEX_WGSL, SEA_RAIN_WGSL, SEA_VERTEX_WGSL, seaComposeWgsl, seaLightsWgsl, seaLookDefsWgsl,
-  seaRestVertexWgsl, seaShadeWgsl, seaSurfaceWgsl,
+  SEA_ALBEDO_WGSL, SEA_BUMP_WGSL, SEA_LIP_VERTEX_WGSL, SEA_RAIN_WGSL, seaComposeWgsl, seaLightsWgsl, seaLookDefsWgsl, seaRainLookDefsWgsl,
+  seaLipShapeWgsl, seaRestVertexWgsl, seaShadeWgsl, seaSurfaceWgsl, seaVertexWgsl,
   type SeaLook,
 } from "./seaWgsl.js";
 import type { WaterBehind } from "./waterBehind.js";
@@ -111,20 +111,22 @@ export function seaPlugin(uniforms: SeaUniforms, textures: SeaTextures, shared: 
     defines: {
       loop: look.loop, bump: look.bump, ...(fft ? { fft } : {}), ...(lip !== null ? { lip: true } : {}), ...(behind !== null ? { through: true } : {}),
       ...(look.water !== undefined ? { waterGloss: look.water.gloss, waterRipple: look.water.ripple, waterReflect: look.water.reflect, waterChop: look.water.chop, waterSkyline: look.water.skyline, waterDeep: look.water.deep, waterHaze: look.water.haze } : {}),
+      ...(look.ripples !== undefined && look.ripples > 0 ? { rainRipples: look.ripples } : {}),
+      ...(look.bed === true ? { bedHold: true } : {}),
     },
     getFragmentDirectives: () => wgsl(derivativeUniformitySource),
     getCustomCode: (stage) =>
       stage === "fragment"
         ? {
-          CUSTOM_FRAGMENT_DEFINITIONS: frameReads(WATER_DEFS_WGSL + SEA_RAIN_WGSL + (behind !== null ? WATER_THROUGH_DEFS_WGSL : "")) + surface + frameReads(seaShadeWgsl(look)) + seaLookDefsWgsl(look),
+          CUSTOM_FRAGMENT_DEFINITIONS: frameReads(WATER_DEFS_WGSL + SEA_RAIN_WGSL + seaRainLookDefsWgsl(look) + (behind !== null ? WATER_THROUGH_DEFS_WGSL : "")) + surface + frameReads(seaShadeWgsl(look)) + seaLookDefsWgsl(look),
           CUSTOM_FRAGMENT_BEFORE_LIGHTS: frameReads((look.bump ? SEA_BUMP_WGSL : SEA_ALBEDO_WGSL) + seaLightsWgsl(look) + WATER_SPLIT_WGSL),
           CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: seaComposeWgsl(look),
           // After the air's fog, which is laid at the point before.
           ...(behind !== null ? { CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR: WATER_THROUGH_FINAL_WGSL } : {}),
         }
         : lip === null
-          ? { CUSTOM_VERTEX_DEFINITIONS: surface, CUSTOM_VERTEX_MAIN_END: frameReads(SEA_VERTEX_WGSL) }
-          : { CUSTOM_VERTEX_DEFINITIONS: surface + frameReads(SEA_LIP_SHAPE_WGSL), CUSTOM_VERTEX_MAIN_END: frameReads(SEA_LIP_VERTEX_WGSL) },
+          ? { CUSTOM_VERTEX_DEFINITIONS: surface, CUSTOM_VERTEX_MAIN_END: frameReads(seaVertexWgsl(look)) }
+          : { CUSTOM_VERTEX_DEFINITIONS: surface + frameReads(seaLipShapeWgsl(look)), CUSTOM_VERTEX_MAIN_END: frameReads(SEA_LIP_VERTEX_WGSL) },
     getVaryings: () => [
       { name: "vBedDepth", type: "f32" }, { name: "vWaterViewDepth", type: "f32" }, { name: "vOceanXZ", type: "vec2<f32>" },
       { name: "vOceanSwellA", type: "vec4<f32>" }, { name: "vOceanSwellB", type: "vec4<f32>" },

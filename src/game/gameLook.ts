@@ -12,6 +12,7 @@ import { PAINT_OILS, mixPalette, type PaintPalette } from "./gradeParams.js";
 import { SWARD_FLOOR, SWARD_MAX } from "./groundHexParams.js";
 import { FAR_SOFT_RADIUS } from "./postFrame.js";
 import { PAINT_STRENGTH } from "./postParams.js";
+import { RAIN_FADE_NEAR } from "./rainParams.js";
 import { sunPositionAt } from "./sky.js";
 import { DEFAULT_HOUR } from "./skyWait.js";
 import { DEFAULT_WEATHER, WEATHER_PRESETS, type WeatherParams, type WeatherPresetName } from "./weather.js";
@@ -157,7 +158,121 @@ export type GameLook = {
    * fixed for a session, as the sand is.
    */
   readonly water?: LookWater;
+  /**
+   * A rain that reads another way (`LookRain`): slower, paler, none close to the eye, and more on the lens. Absent, the default: the
+   * rain's and the lens's shader text, defines and uniforms are the engine's own. Written into the rain's shader text and uniforms when
+   * the renderer is made, so it is fixed for a session, as the sea's is. It looks at the weather's `rain` as it always did; it changes
+   * how the drops read, not how many.
+   */
+  readonly rain?: LookRain;
 };
+
+/**
+ * What a game asks of the rain's look, four numbers, each optional and each the engine's own where it is not said (speed 1, light 0,
+ * near the engine's 0.6 m, lens 1). The weather's `rain` (0 to 1) still sets how many streaks there are, how much fog and how hard
+ * the lens works; these set what each streak looks like. Under a strong teal grade at dusk the engine's streaks read as dark smears
+ * and, near the eye, as big fast ones; these let the rain be pale, slow and kept away from the lens.
+ */
+export type LookRain = {
+  /**
+   * What every class's fall speed is multiplied by, 0.1 to 3 (1: the engine's 4.5 to 9 m/s). 0.5 is half as fast. The streaks' length
+   * follows the speed (it is the motion blur of a frame), so a slower rain is also shorter. A class's speed is rounded to the nearest
+   * half metre a second, which keeps the vertical fold exact (`rainSpeedsUnder`). The drips under a canopy are not changed.
+   */
+  readonly speed?: number;
+  /**
+   * How bright a streak reads, 0 to 1 (0: the engine's). The streak's colour is the fog colour lifted a little; at dusk that is a dark
+   * teal and the streak a dark smear on a lighter sky. This takes the colour that share of the way to white before the scene's fog is
+   * mixed in, so a near streak reads as pale water and a far one still goes to the air's colour. The alpha is not touched. The splashes
+   * on the ground take the same colour.
+   */
+  readonly light?: number;
+  /**
+   * The distance from the eye, in metres, where streaks begin to show, 0 to 8 (the engine's 0.6). No streak is drawn nearer than this,
+   * and it fades in over the next 0.9 m, as the engine's does over 0.6 to 1.5. At 3 the big smears close to the frame are gone.
+   */
+  readonly near?: number;
+  /**
+   * What the lens's strength is multiplied by, 0 to 3 (1: the engine's). The lens takes `LENS.ahead` (0.6) of the rain value looking
+   * level and the rest looking up, so 1.5 makes it 0.9 looking level, and above 1.67 it is past full there. The drops on the glass
+   * are more refraction and more mist on the frame, and the pass runs when the strength is over its floor.
+   */
+  readonly lens?: number;
+  /**
+   * How much longer every streak is drawn, 1 to 8 (1: the engine's). A streak is the motion blur of a frame, at most half a metre;
+   * this stretches both, so at 3 a fast drop is a line about a metre and a half long. Rain the eye reads as rain is long thin lines,
+   * not dashes: pair it with `width` and `alpha` below 1, so the longer line is no heavier.
+   */
+  readonly length?: number;
+  /**
+   * What every streak's width is multiplied by, 0.1 to 2 (1: the engine's 12 to 30 mm). Where it is set, a streak is also drawn at
+   * least a pixel wide and fainter by the share it is under that (`RAIN_MIN_PIXELS`), so a thin streak far off stays a faint line
+   * and does not break into crawling dashes.
+   */
+  readonly width?: number;
+  /** What every streak's alpha is multiplied by, 0 to 2 (1: the engine's 0.45 to 0.75 by the drop's size). */
+  readonly alpha?: number;
+  /**
+   * The rain's rings on the sea seen from afar, 0 to 3 (0: the engine's, whose rings are a few centimetres and gone in a pixel past
+   * a few metres). Where it is set the rings go on past that in cells grown with the distance, a ring a few pixels across wherever
+   * it is (`SEA_RAIN_FAR`), so the far water is dimpled by rings that come and go; the number is how hard they tilt the surface.
+   * The sea only: a lake's rings are its own.
+   */
+  readonly ripples?: number;
+  /**
+   * How far the splashes reach, metres, 0 or 12 to 150 (0: the engine's, a disc of 10 m round the eye). Where it is set the rings
+   * are thrown over the ground in the view's wedge out to this far, as many more as keep the engine's per square metre (to
+   * `SPLASH_LOOK.most` times the tier's), grown with the distance so a ring far off is still a few pixels; and the cover map they
+   * land on is grown and moved ahead of the eye to hold the whole wedge with room for a film's drift, so it is not placed again
+   * mid-shot and no splash pops in (`splashCoverMap`: 336 m a side at 1024 texels for a reach of 150, against the engine's 96 at 512).
+   */
+  readonly splashes?: number;
+  /**
+   * The lens's least strength while it rains, 0 to 1 (0: the engine's, which takes less looking level than looking up). The
+   * strength is the larger of this and what the pitch and `lens` give, eased in over the first tenth of the rain value, so drops
+   * on the glass show in a level shot.
+   */
+  readonly lensFloor?: number;
+  /**
+   * How bright the splashes read, 0 to 1, as `light` is for the streaks (absent: they follow `light`, as they always did). The
+   * splashes take the streaks' colour; at a dark grade's `light` they sink into the wet street, so this lets the streaks stay dark
+   * while the splashes still read.
+   */
+  readonly splashLight?: number;
+};
+
+/** A look's rain as the rain's and the lens's code read it: every number said and held to its range. */
+export type RainLook = {
+  readonly speed: number; readonly light: number; readonly near: number; readonly lens: number;
+  readonly length: number; readonly width: number; readonly alpha: number; readonly ripples: number; readonly splashes: number; readonly lensFloor: number;
+  /** The splashes' own share to white, or null where they follow `light`. */
+  readonly splashLight: number | null;
+};
+
+/** A look's rain with every number the engine's own: the start a test or a caller fills in. */
+export const ENGINE_RAIN_LOOK: RainLook = { speed: 1, light: 0, near: RAIN_FADE_NEAR[0], lens: 1, length: 1, width: 1, alpha: 1, ripples: 0, splashes: 0, lensFloor: 0, splashLight: null };
+
+/** The rain's numbers of a look, held to their ranges; null where the look has none, or every number is the engine's own. */
+export function lookRain(rain: LookRain | undefined): RainLook | null {
+  if (rain === undefined) return null;
+  const finite = (value: number | undefined, own: number): number => (value === undefined || !Number.isFinite(value) ? own : value);
+  const speed = Math.min(Math.max(finite(rain.speed, 1), 0.1), 3);
+  const light = Math.min(Math.max(finite(rain.light, 0), 0), 1);
+  const near = Math.min(Math.max(finite(rain.near, RAIN_FADE_NEAR[0]), 0), 8);
+  const lens = Math.min(Math.max(finite(rain.lens, 1), 0), 3);
+  const length = Math.min(Math.max(finite(rain.length, 1), 1), 8);
+  const width = Math.min(Math.max(finite(rain.width, 1), 0.1), 2);
+  const alpha = Math.min(Math.max(finite(rain.alpha, 1), 0), 2);
+  const ripples = Math.min(Math.max(finite(rain.ripples, 0), 0), 3);
+  // A reach under the engine's disc is none: the rings stay round the eye.
+  const reach = Math.min(Math.max(finite(rain.splashes, 0), 0), 150);
+  const splashes = reach < 12 ? 0 : reach;
+  const lensFloor = Math.min(Math.max(finite(rain.lensFloor, 0), 0), 1);
+  const splashLight = rain.splashLight === undefined || !Number.isFinite(rain.splashLight) ? null : Math.min(Math.max(rain.splashLight, 0), 1);
+  const look = { speed, light, near, lens, length, width, alpha, ripples, splashes, lensFloor, splashLight };
+  const own = ENGINE_RAIN_LOOK as Record<string, number | null>;
+  return Object.entries(look).every(([name, value]) => own[name] === value) ? null : look;
+}
 
 /**
  * What a game asks of the sea's surface, three numbers, each optional and each the engine's own where it is not said (gloss 0,
@@ -214,7 +329,22 @@ export type LookWater = {
    * the air over everything else is the engine's.
    */
   readonly haze?: number;
+  /**
+   * The waves held to the real depth of water under them (absent or false: off, the engine's). The sea's swell is the engine's own
+   * straight coast's profiles, which a world's ground may leave: a town's quay and made ground stand where they say there is three
+   * metres of water, and the open swell is drawn over them. On, the drawn swell is held to Weggel's breaker index times the depth
+   * the rings' table holds under each vertex and the wind sea's height to what that leaves (its slopes are kept), so at the
+   * waterline and on land the surface lies at the still level; and the high tier's plunging lip and its spray are given no crest
+   * where that hold lowers the swell under it. Where the bed is as deep as the profile or deeper nothing changes. Not a number of
+   * the look's light: on alone, the sea's shading is the engine's (`lookWater` is null) and only its height is held.
+   */
+  readonly bed?: boolean;
 };
+
+/** Whether a look's sea is held to the real depth of water under it (`LookWater.bed`). */
+export function lookWaterBed(water: LookWater | undefined): boolean {
+  return water?.bed === true;
+}
 
 /** A look's sea as the sea's shader reads it: every number said and held to its range. */
 export type SeaWaterLook = { readonly gloss: number; readonly ripple: number; readonly reflect: number; readonly chop: number; readonly skyline: number; readonly deep: number; readonly haze: number };

@@ -57,7 +57,7 @@ import {
   markMaterialUboDirty, rebuildMaterial, removeFromScene, setMeshDrawRange, setMeshVisible, updateTextureRegion,
   type EngineContext, type MaterialPlugin, type Mesh, type PluginUniformBlock, type SceneContext, type Texture2D, type Texture2DArray,
 } from "@babylonjs/lite";
-import { lookWater, type LookWater, type SeaWaterLook } from "../gameLook.js";
+import { lookWater, lookWaterBed, type LookWater, type SeaWaterLook } from "../gameLook.js";
 import { boxInPlanes, cornersPastBox, type ViewPlane } from "../lakeSeen.js";
 import { createOceanFrame } from "../oceanFrame.js";
 import { OCEAN_ATLAS_ROWS, OCEAN_ROW_COAST, OCEAN_TABLE_SAMPLES } from "../oceanTables.js";
@@ -66,6 +66,7 @@ import { startLoopWorker, type LoopStarter } from "../oceanLoopStart.js";
 import { LOOP_FRAMES, LOOP_N } from "../oceanSpectrum.js";
 import type { QualityTier } from "../quality.js";
 import { createSeaEdgeStep, type SeaEdgeStep } from "../seaEdge.js";
+import { elevationAt } from "../../sim/terrain.js";
 import { SEA_SIDE, seaBedDepths, seaLattice, seaRingRecords, seaWetBounds, seaWetRun } from "../seaLattice.js";
 import { emptySeaFrameUniforms, emptySeaUniforms, seaFrameUniforms, seaUniforms, type SeaFrameUniforms } from "../seaUniforms.js";
 import { SWASH_FACE_LIFT_M } from "../swashRunUp.js";
@@ -120,6 +121,8 @@ export type SeaOptions = {
   behind?: WaterBehind;
   /** A sea that catches the light (`GameLook.water`); absent, or every number the engine's own, the sea's text is the engine's. */
   water?: LookWater;
+  /** The rain's far rings (`LookRain.ripples`, `SEA_RAIN_FAR`); absent or 0, the sea's text is the engine's. */
+  ripples?: number;
   uploads?: FrameUploads;
 };
 
@@ -205,11 +208,17 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
   const readLook: SeaLook = behind === null ? windLook : { ...windLook, through: true };
   // A game's sea of its own, where its look asks for one: the sea and its lip's curl are drawn with it.
   const water = lookWater(options.water);
-  const look: SeaLook = water === null ? readLook : { ...readLook, water };
+  const watered: SeaLook = water === null ? readLook : { ...readLook, water };
+  // And the rain's far rings on it, where the look asks for them.
+  const rained: SeaLook = options.ripples === undefined || options.ripples <= 0 ? watered : { ...watered, ripples: options.ripples };
+  // And the waves held to the real depth of water under them, where the look asks.
+  const held = lookWaterBed(options.water);
+  const look: SeaLook = held ? { ...rained, bed: true } : rained;
 
   // The swell and the wind sea, the edge on the cove, and the surface's numbers.
   const ocean = createOceanFrame(seed, tier, options.ocean);
-  const edge = createSeaEdgeStep(seed, ocean.field);
+  // Held to the bed, the lip's tracker reads the same depth the rings do: the ground's elevation under the still level.
+  const edge = createSeaEdgeStep(seed, ocean.field, held ? (x, z) => waterLevel - elevationAt(seed, x, z) : undefined);
   const surface = createWaterSurface(WATER_ROWS.sea);
   // The sea's skin stays off; its offset seeds the white water's lace and whitecaps, so two worlds' foam differs.
   surface.skin = [0, waterSkinOffset(seed)];

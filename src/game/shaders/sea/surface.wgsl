@@ -72,8 +72,8 @@ fn oceanShelterTip(p:vec2<f32>,tip:vec2<f32>,keep:f32)->f32{
 fn oceanShelter(p:vec2<f32>,keep:f32)->f32{
   return oceanShelterTip(p,material.oceanTips.xy,keep)*oceanShelterTip(p,material.oceanTips.zw,keep);
 }
-struct OceanSwellSum{disp:vec3<f32>,normal:vec3<f32>,foam:vec4<f32>,drawn:f32,env:vec2<f32>}
-fn oceanSwellSum(p:vec2<f32>,dpx:vec2<f32>,dpy:vec2<f32>)->OceanSwellSum{
+struct OceanSwellSum{disp:vec3<f32>,normal:vec3<f32>,foam:vec4<f32>,drawn:f32,env:vec2<f32>${sumRoom}}
+fn oceanSwellSum(p:vec2<f32>,dpx:vec2<f32>,dpy:vec2<f32>${bedParam})->OceanSwellSum{
   let coastRead=oceanCoastAt(p.y);
   let coast=coastRead.coast;
   let phaseDz=coastRead.phaseDz;
@@ -135,7 +135,7 @@ fn oceanSwellSum(p:vec2<f32>,dpx:vec2<f32>,dpy:vec2<f32>)->OceanSwellSum{
     let cap=gamma+(OCEAN_BORE_RATIO-gamma)*smoothstep(1.0,OCEAN_BREAK_FULL,ratio);
     scale=hc*cap/max(unbroken,1.0e-6);
   }
-  let breaking=smoothstep(OCEAN_BREAK_FOAM_LO,OCEAN_BREAK_FOAM_HI,ratio);
+${bedHold}  let breaking=smoothstep(OCEAN_BREAK_FOAM_LO,OCEAN_BREAK_FOAM_HI,ratio);
   var steepness=0.0;
   for(var c:i32=0;c<12;c++){
     if(f32(c)>=material.oceanCoast.z){break;}
@@ -169,7 +169,7 @@ fn oceanSwellSum(p:vec2<f32>,dpx:vec2<f32>,dpy:vec2<f32>)->OceanSwellSum{
   let trailing=breaking*exp(-foamAge/OCEAN_FOAM_LIFE);
   o.foam=vec4<f32>(max(max(roll,trailing),breaking*OCEAN_INNER_FOAM),breaking,foamAge,h);
   o.env=env;
-  return o;
+${bedRoom}  return o;
 }
 fn oceanFoamFromEnvelope(p:vec2<f32>,env:vec2<f32>,envelope:f32)->vec4<f32>{
   let coast=oceanCoastAt(p.y).coast;
@@ -205,12 +205,12 @@ fn oceanWindAmp(p:vec2<f32>)->f32{
   let share=min(1.0,OCEAN_FETCH_RATIO*sqrt(OCEAN_G*fetch)/max(material.oceanWindDir.z,WIND_SEA_U_FLOOR));
   return share+(1.0-share)*material.oceanWindDir.w;
 }${loop}
-struct OceanDisplaced{disp:vec3<f32>,swell:vec4<f32>,env:vec2<f32>}
-fn oceanDisplace(p:vec2<f32>)->OceanDisplaced{
+struct OceanDisplaced{disp:vec3<f32>,swell:vec4<f32>,env:vec2<f32>${displacedWind}}
+fn oceanDisplace(p:vec2<f32>${bedParam})->OceanDisplaced{
   let cell=oceanRingCell(p);
-  let sum=oceanSwellSum(p,vec2<f32>(2.0*cell,0.0),vec2<f32>(0.0,2.0*cell));
+  let sum=oceanSwellSum(p,vec2<f32>(2.0*cell,0.0),vec2<f32>(0.0,2.0*cell)${bedArg});
   var o:OceanDisplaced;
-  o.swell=vec4<f32>(sum.normal.x,sum.normal.z,sum.disp.y,sum.drawn);
+${windInit}  o.swell=vec4<f32>(sum.normal.x,sum.normal.z,sum.disp.y,sum.drawn);
   o.env=sum.env;
   ${displace}
   return o;

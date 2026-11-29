@@ -31,6 +31,6 @@ fn oceanWindDisplaceAt(p:vec2<f32>,cell:f32)->vec3<f32>{
   let across=oceanFromWind(t.yz);
   return vec3<f32>(across.x,t.x,across.y);
 }
-fn oceanWindDisplace(p:vec2<f32>)->vec3<f32>{
+${windBedKeep}fn oceanWindDisplace(p:vec2<f32>)->vec3<f32>{
   return oceanWindDisplaceAt(p,0.0);
 }

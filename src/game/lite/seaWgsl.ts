@@ -67,6 +67,13 @@
  *   and the pixel the wind sea's slopes are faded by made smaller, so its
  *   short waves stay on the normal further off (`SEA_LOOK_KEEP`).
  *   With none the text is the game's, statement for statement, as above.
+ * - **A game's look may hold the waves to the real depth of water under
+ *   them** (`LookWater.bed`, `SeaLook.bed`): the vertex stage reads the
+ *   depth from its ring's table before the waves and hands it to the
+ *   swell's sum, which holds the drawn swell to Weggel's index times it
+ *   (`bedHold.wgsl`, `bedHeldScale`), and the wind sea takes what is left
+ *   (`surfaceChopBed.wgsl`, `surfaceLoopBed.wgsl`, `windBedKeep`). With
+ *   none, the default, the text is the game's, as above.
  *
  * Loads nothing.
  */
@@ -104,6 +111,13 @@ import lookSkylineSource from "../shaders/sea/lookSkyline.wgsl?raw";
 import lookDeepSource from "../shaders/sea/lookDeep.wgsl?raw";
 import lookDeepThroughSource from "../shaders/sea/lookDeepThrough.wgsl?raw";
 import lookDeepBlendSource from "../shaders/sea/lookDeepBlend.wgsl?raw";
+import rainNormalSource from "../shaders/sea/rainNormal.wgsl?raw";
+import lookRainNormalSource from "../shaders/sea/lookRainNormal.wgsl?raw";
+import lookRainSource from "../shaders/sea/lookRain.wgsl?raw";
+import bedHoldSource from "../shaders/sea/bedHold.wgsl?raw";
+import surfaceChopBedSource from "../shaders/sea/surfaceChopBed.wgsl?raw";
+import surfaceLoopBedSource from "../shaders/sea/surfaceLoopBed.wgsl?raw";
+import vertexBedSource from "../shaders/sea/vertexBed.wgsl?raw";
 import type { SeaWaterLook } from "../gameLook.js";
 import { fill, wgsl } from "../shaders/shaderText.js";
 
@@ -119,7 +133,26 @@ export type SeaLook = {
   through?: boolean;
   /** A game's sea that catches the light (`GameLook.water`, held to its ranges by `lookWater`); absent, the game's own text. */
   water?: SeaWaterLook;
+  /** How hard the rain's far rings tilt the sea (`LookRain.ripples`, `SEA_RAIN_FAR`); absent or 0, the game's own text. */
+  ripples?: number;
+  /**
+   * The waves held to the real depth of water under them (`LookWater.bed`): the swell's drawn height to Weggel's index times the
+   * depth the rings' table holds, and the wind sea's to what that leaves. Absent or false, the game's own text: the swell is the
+   * coast's profiles' alone.
+   */
+  bed?: boolean;
 };
+
+/**
+ * The rain's rings on the sea past where the game's are a pixel (`LookRain.ripples`): a lattice of cells `cell` metres wide where
+ * the pixel is small, each holding one ring at a time, a ring living `life` seconds, its crest growing out to `radius` of its cell
+ * and `rim` of a cell wide. Further off the cells double, an octave at a time, so a cell stays about `pixels` pixels wide (the
+ * pixel the geometric mean of the screen's two steps over the water), the two octaves either side of that blended; and the game's
+ * own rings are taken out over the first octave as these come in. A ring's place is new each life, in its cell; a share of
+ * cells, more as it rains harder, has one. `life` divides the sea's clock's fold of 3600 s into a whole number of lives, and
+ * that number of 64-life cycles, so the fold moves no ring.
+ */
+export const SEA_RAIN_FAR = { cell: 0.4, pixels: 40, life: 0.75, radius: 0.3, rim: 0.08, tilt: 6 } as const;
 
 const mod = (x: string, y: string): string => `(${x}-${y}*floor((${x})/${y}))`;
 
@@ -138,11 +171,22 @@ function cascadesBranch(look: SeaLook): (body: string) => string {
 /** `oceanSurface.glsl` and `oceanSwash.glsl`: the swell's sum, the wind sea's field and the swash's sheet, for both stages. */
 export function seaSurfaceWgsl(look: SeaLook): string {
   const cascades = cascadesBranch(look);
-  const loop = !look.loop ? "" : fill(wgsl(surfaceLoopSource), { fftConsts: look.fft === true ? FFT_CONSTS_WGSL : "", nextFrame: mod("(f0+1.0)", "LOOP_FRAMES"), cascadesDisplace: cascades(wgsl(surfaceCascadesSource)) });
+  const bed = look.bed === true;
+  const loop = !look.loop ? "" : fill(wgsl(surfaceLoopSource), {
+    fftConsts: look.fft === true ? FFT_CONSTS_WGSL : "", nextFrame: mod("(f0+1.0)", "LOOP_FRAMES"), cascadesDisplace: cascades(wgsl(surfaceCascadesSource)),
+    windBedKeep: bed ? `${wgsl(surfaceLoopBedSource)}\n` : "",
+  });
   const displace = look.loop
-    ? wgsl(surfaceChopSource)
+    ? wgsl(bed ? surfaceChopBedSource : surfaceChopSource)
     : `o.disp=sum.disp;`;
-  return fill(wgsl(surfaceSource), { foamPhase: mod("(-crestPhase)", "OCEAN_TWO_PI"), rollPhase: mod("crestPhase", "OCEAN_TWO_PI"), loop, displace });
+  // Held to the bed: the depth is the sum's last argument, the room it leaves the wind sea its last field, and the share of the
+  // wind sea kept the displacement's. Each is nothing without it.
+  const on = (text: string): string => (bed ? text : "");
+  return fill(wgsl(surfaceSource), {
+    foamPhase: mod("(-crestPhase)", "OCEAN_TWO_PI"), rollPhase: mod("crestPhase", "OCEAN_TWO_PI"), loop, displace,
+    sumRoom: on(",room:f32"), bedParam: on(",bed:f32"), bedHold: on(`${wgsl(bedHoldSource)}\n`), bedRoom: on("  o.room=max(bedRoom-unbroken*scale,0.0);\n"),
+    displacedWind: on(",wind:f32"), bedArg: on(",bed"), windInit: on("  o.wind=1.0;\n"),
+  });
 }
 
 /** A lattice vertex's ring, where the ring and its hole stand, and the ring's spacing. */
@@ -154,9 +198,21 @@ const SEA_HOLE_WGSL = fill(wgsl(holeSource), { holeCells: HOLE_CELLS });
 /**
  * The vertex stage's last step: the lattice's vertex placed on its ring
  * (`seaVertexAt`), then `oceanDisplace.vertex.glsl` on that place, and the
- * depth of water under it from its ring's table.
+ * depth of water under it from its ring's table. Held to the bed
+ * (`SeaLook.bed`), that depth, between the vertex's and the coarser ring's
+ * where the two are stitched, is read first and handed to the waves, and the
+ * share of the wind sea they kept goes on to the fragment stage.
  */
-export const SEA_VERTEX_WGSL = fill(wgsl(vertexSource), { ring: SEA_RING_WGSL, ringLast: WATER_RING_COUNT - 1, ringCells: WATER_RING_CELLS, ringMid: WATER_RING_CELLS / 2, holeCells: HOLE_CELLS, uvScale: WATER_UV_SCALE, hole: SEA_HOLE_WGSL });
+export function seaVertexWgsl(look: SeaLook): string {
+  const bed = look.bed === true;
+  return fill(wgsl(vertexSource), {
+    ring: SEA_RING_WGSL, ringLast: WATER_RING_COUNT - 1, ringCells: WATER_RING_CELLS, ringMid: WATER_RING_CELLS / 2, holeCells: HOLE_CELLS, uvScale: WATER_UV_SCALE, hole: SEA_HOLE_WGSL,
+    bedRead: bed ? `${wgsl(vertexBedSource)}\n` : "", bedHere: bed ? ",seaBedHere+(seaBedCoarse-seaBedHere)*oceanMorph" : "", windLeft: bed ? "1.0-oceanVertex.wind" : "0.0",
+  });
+}
+
+/** The vertex stage's last step with the waves the coast's profiles' alone (`seaVertexWgsl`). */
+export const SEA_VERTEX_WGSL = seaVertexWgsl({ bump: false, loop: false });
 
 /**
  * `oceanLipShape.vertex.glsl`: the plunging lip's strip, vertex definitions
@@ -165,7 +221,15 @@ export const SEA_VERTEX_WGSL = fill(wgsl(vertexSource), { ring: SEA_RING_WGSL, r
  * baked cross-section (a row a keyframe, a texel a vertex) are read at the
  * texel the GLSL's nearest read lands on.
  */
-export const SEA_LIP_SHAPE_WGSL = wgsl(lipShapeSource);
+export function seaLipShapeWgsl(look: SeaLook): string {
+  // Held to the bed, the strip's swell is read as the open water's (a depth past any the profile's cap reaches): the tracker gives
+  // no crest a slot where the bed holds the swell under it (`LipTracker`'s bed), so a live slot's crest stands where the rings'
+  // swell is the profile's.
+  return fill(wgsl(lipShapeSource), { lipBed: look.bed === true ? ",1.0e6" : "" });
+}
+
+/** The lip's strip with the waves the coast's profiles' alone (`seaLipShapeWgsl`). */
+export const SEA_LIP_SHAPE_WGSL = seaLipShapeWgsl({ bump: false, loop: false });
 
 /**
  * The strip's vertex, `oceanLip.vertex.glsl`, in place of the lattice's on the
@@ -223,7 +287,7 @@ export function seaLightsWgsl(look: SeaLook): string {
   // The pixel the wind sea's slopes are faded by: the look's chop makes it smaller.
   const pixel = `max(length(wOceanDx),length(wOceanDy))${water !== null ? "*SEA_LOOK_KEEP" : ""}`;
   const wind = look.loop
-    ? fill(wgsl(lightsWindSource), { pixel })
+    ? fill(wgsl(lightsWindSource), { pixel, windHeld: look.bed === true ? "*(1.0-input.vOceanSwellB.w)" : "" })
     : `let wSurfaceHeight=wOceanHeight;`;
   const steep = !look.loop ? "" : water !== null ? wgsl(lookSteepSource) : `let wWindSteep=wWindAmp*oceanWindSlopeLimit(material.oceanWindDir.z,wOceanChop,wWindDrawn*wWindAmp*wWindAmp);`;
   const extra = [
@@ -236,7 +300,9 @@ export function seaLightsWgsl(look: SeaLook): string {
   const cap = look.loop
     ? wgsl(lightsCapSource)
     : `wOceanCap=oceanCapCells(input.vOceanXZ,wOceanPixel,wWindShare);`;
-  return fill(wgsl(lightsSource), { wind, steep, extra, variance, through: look.through === true ? waterThroughWgsl(false) : `
+  const ripples = look.ripples ?? 0;
+  const rain = ripples > 0 ? fill(wgsl(lookRainNormalSource), { rainTime: mod("material.seaTime", "3600.0") }) : wgsl(rainNormalSource);
+  return fill(wgsl(lightsSource), { rain, wind, steep, extra, variance, through: look.through === true ? waterThroughWgsl(false) : `
 alpha=1.0-(1.0-wF)*exp(-2.0*wKdMean*wDepth);`, cap, transmit: look.through === true ? `
 wTransmit*=1.0-wFoam;` : "", deep, gloss: water === null ? "" : `\n${wgsl(lookGlossSource)}` });
 }
@@ -252,6 +318,15 @@ export function seaComposeWgsl(look: SeaLook): string {
   const water = look.water;
   const reflect = water === undefined ? "" : `\n${wgsl(water.skyline > 0 ? lookSkylineSource : lookReflectSource)}`;
   return fill(wgsl(composeSource), { reflect });
+}
+
+/** The far rings' constants and functions (`SEA_RAIN_FAR`), among the fragment's definitions after the game's rings; nothing where the look has no `ripples`. */
+export function seaRainLookDefsWgsl(look: SeaLook): string {
+  const ripples = look.ripples ?? 0;
+  if (ripples <= 0) return "";
+  const f = (value: number): string => value.toFixed(4);
+  const far = SEA_RAIN_FAR;
+  return fill(wgsl(lookRainSource), { cell: f(far.cell), pixels: f(far.pixels), life: f(far.life), radius: f(far.radius), rim: f(far.rim), gain: f(ripples * far.tilt) });
 }
 
 /**

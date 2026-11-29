@@ -44,7 +44,7 @@ import {
 } from "@babylonjs/lite";
 import type { QualityTier } from "../quality.js";
 import { RAIN_MAP_CAMERA, RAIN_MAP_CLEAR, createRainMapPlace, type RainMapKind } from "../rainCover.js";
-import { RAIN_MAP, type Vec3 } from "../rainParams.js";
+import { RAIN_MAP, RAIN_MAP_SIZE, type CoverMapSize, type Vec3 } from "../rainParams.js";
 import { wgslFloat } from "./forestPlugins.js";
 import { TERRAIN_VERTEX_FLOATS, TERRAIN_VERTEX_LAYOUT } from "./terrainPlugins.js";
 import terrainSource from "../shaders/rainMap/terrain.wgsl?raw";
@@ -101,6 +101,8 @@ export type LiteRainMap = {
   readonly texture: Texture2D;
   /** The centre the map was last placed at (NaN before the first `update`). */
   readonly centre: Readonly<Vec3>;
+  /** Its texels and metres a side, and how far ahead of the eye the place it follows stands: RAIN_MAP's, or a grown map's. */
+  readonly size: CoverMapSize;
   /** `place`: the plugin that places the mesh's vertices, for a mesh whose own material's vertex stage does. */
   register(mesh: Mesh, kind: RainMapKind, place?: MaterialPlugin): void;
   unregister(mesh: Mesh): void;
@@ -124,14 +126,15 @@ export type LiteRainMap = {
   dispose(): void;
 };
 
-/** The cover map of `scene` on medium and high, made before the scene is registered; null on low. */
-export function createLiteRainMap(engine: EngineContext, scene: SceneContext, tier: QualityTier): LiteRainMap | null {
+/** The cover map of `scene` on medium and high, made before the scene is registered; null on low. `size` is RAIN_MAP's, or a look's grown one (`splashCoverMap`). */
+export function createLiteRainMap(engine: EngineContext, scene: SceneContext, tier: QualityTier, size: CoverMapSize = RAIN_MAP_SIZE): LiteRainMap | null {
   if (tier === "low") return null;
   // Half float, as the game's: a height in metres, and no filter between a roof and the ground.
   const target = createRenderTargetTexture(engine, {
-    lbl: "rain_map", format: "rgba16float", dFormat: "depth24plus", samples: 1, size: { width: RAIN_MAP.texels, height: RAIN_MAP.texels },
+    lbl: "rain_map", format: "rgba16float", dFormat: "depth24plus", samples: 1, size: { width: size.texels, height: size.texels },
   });
-  const { half, near, far, height } = RAIN_MAP_CAMERA;
+  const { near, far, height } = RAIN_MAP_CAMERA;
+  const half = size === RAIN_MAP_SIZE ? RAIN_MAP_CAMERA.half : size.extent / 2;
   // Straight down, z up the view, so the view's x is the world's x; the volume turned over, so the picture's first
   // row is the low z.
   const camera = createBankedFreeCamera(vec3(0, height, 0), vec3(0, 0, 0), vec3(0, 0, 1));
@@ -170,7 +173,7 @@ export function createLiteRainMap(engine: EngineContext, scene: SceneContext, ti
   // Before the hike's own pass, which reads the map in the same frame.
   addTaskAtStart(scene, task);
 
-  const place = createRainMapPlace();
+  const place = createRainMapPlace(size.step);
   const registered = new Set<Mesh>();
   /** The map is not drawn for where it stands: it has moved, or a redraw was asked for, since its last draw. */
   let due = false;
@@ -180,6 +183,7 @@ export function createLiteRainMap(engine: EngineContext, scene: SceneContext, ti
   return {
     texture: target.texture,
     centre: place.centre,
+    size,
     get meshes() {
       return registered.size;
     },

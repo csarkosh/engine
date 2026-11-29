@@ -26,10 +26,7 @@ let wOceanExtra=${extra};
 N=normalize(wOceanNormal+vec3<f32>(wOceanExtra.x,0.0,wOceanExtra.y)*wOceanNormal.y);
 N=oceanLipNormal(N,wOceanLip);
 let wOceanVar=oceanUndrawnVariance(material.oceanWindDir.z,wOceanChop,${variance});
-if(material.waterRain>0.0){
-  let wRs=waterRainSlope(input.worldPos.xz);
-  N=normalize(N+vec3<f32>(wRs.x,0.0,wRs.y)*material.waterRain);
-}
+${rain}
 N=waterHorizonNormal(N,V);
 let wNdV=clamp(dot(N,V),0.0,1.0);
 let wF=WATER_F0+(1.0-WATER_F0)*pow(1.0-wNdV,5.0);${through}${deep}

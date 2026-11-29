@@ -428,7 +428,7 @@ import { PAINT_PALETTES, gradeRecordUnder, sightUnder, type PaintPaletteName } f
 import { brushBoxes } from "../propBoxes.js";
 import { emptyMaterialGradeUniforms, materialGradeUniforms } from "../materialGrade.js";
 import { LAMP_ANGLE, LAMP_COLOUR, LAMP_EXPONENT, LAMP_RANGE, lampPlace, lampUnder, type LampState } from "../lampParams.js";
-import { ENGINE_LOOK, lookGradeAt } from "../gameLook.js";
+import { ENGINE_LOOK, lookGradeAt, lookRain } from "../gameLook.js";
 import { createCalmFade } from "../lakeCalmFrame.js";
 import { createLakeChoice } from "../lakeChoice.js";
 import { createLensCanopy } from "../lensCanopy.js";
@@ -441,8 +441,8 @@ import { shadeSmokeSeconds } from "../shadeMaskParams.js";
 import { postFeaturesFor } from "../postParams.js";
 import { fittingBed, fittingFeatureTable, fittingLake, fittingOcean, fittingRings, fittingWaterBump, fittingWaterRings } from "../preparedScene.js";
 import { QUALITY, detectTier } from "../quality.js";
-import type { RainLamp } from "../rainField.js";
-import { RAIN_MAP } from "../rainParams.js";
+import { rainLit, rainMilk, type RainLamp } from "../rainField.js";
+import { splashCoverMap } from "../rainParams.js";
 import { renderScaleRuns } from "../renderScale.js";
 import type { FreecamView, RendererOptions, WorldRenderer } from "../rendererTypes.js";
 import type { RenderCloudPath, RenderGame, RenderLamp, RenderPlayer, RenderState } from "./renderGame.js";
@@ -728,6 +728,16 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   // Who owns colour: a tier with a post chain draws its scene in linear light for the chain to grade; the rest end
   // every material with the display curve. Half-float targets are every WebGPU device's, so the tier alone decides.
   const postFeatures = postFeaturesFor(tier, true, look.glow);
+  // The look's rain, null where it says nothing the engine does not: the streaks, their colour and the lens read it.
+  const rainLook = lookRain(look.rain);
+  // The cover map's size, grown for a look's splashes that reach past the engine's, and how far ahead of the eye it stands then;
+  // and the place it follows then.
+  const mapSize = splashCoverMap(rainLook === null ? 0 : rainLook.splashes);
+  const mapAhead = mapSize.ahead;
+  // The splashes' own share to white, where the look gives one, and their colour then (`LookRain.splashLight`).
+  const splashLight = rainLook === null ? null : rainLook.splashLight;
+  const splashMilk: [number, number, number] = [1, 1, 1];
+  const coverAhead = { x: 0, y: 0, z: 0 };
   const chained = postFeatures.pipeline;
   const cloudSteps = forest !== null ? cloudStepsFor(postFeatures) : 0;
   /** The cloud as the chain marches it (`cloudUniforms`): the materials march none where there is a chain. */
@@ -791,7 +801,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     wind: windRecordUnder(light.weather, 0), hour: light.hour, sky: null, environmentIntensity: 0, frameHeight: canvas.height, fov: lens.fov, cover: null,
   };
   /** The square the cover map is drawn over, where a frame draws it. */
-  const coverSquare = { x: 0, z: 0, half: RAIN_MAP.extent / 2 };
+  const coverSquare = { x: 0, z: 0, half: mapSize.extent / 2 };
   /** Whether this frame draws the rain's cover map. */
   let coverDrawn = false;
   /**
@@ -1154,7 +1164,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     // The rain's cover map, on the tiers that draw one, over the terrain the rings draw: the rings, the patches, the
     // props and the cliffs' near buckets stand in it as they are made. Then the rain, which is the weather's
     // everywhere, and the splashes, which land on the map.
-    const rainMap = forest === null ? null : createLiteRainMap(engine, scene, tier);
+    const rainMap = forest === null ? null : createLiteRainMap(engine, scene, tier, mapSize);
     // The shore panorama a lake's glass reflects under its skyline, on the tier that draws one: a pass of its own, made
     // before the scene is registered, which the ground, the far forest, the cliffs' far ring, the props and the lakes'
     // plants stand in as they are made.
@@ -1177,8 +1187,8 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           },
           remove: (mesh) => panorama.own.remove(mesh),
         };
-    const rain = createLiteRain(engine, scene, tier, rainMap, shared, uploads, chained);
-    const splash = rainMap === null ? null : createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained);
+    const rain = createLiteRain(engine, scene, tier, rainMap, shared, uploads, chained, rainLook);
+    const splash = rainMap === null ? null : createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained, rainLook === null ? 0 : rainLook.splashes);
     // Their clocks ride in the frame's block.
     frameValues.clocks = [motes?.clocks, rain.clocks, splash?.clocks].filter((clocks): clocks is StageRecord => clocks !== undefined);
     const coverAs = (kind: "terrain" | "hard" | "water"): CoverRegistry | undefined =>
@@ -1399,7 +1409,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       sea = createLiteSea(engine, scene, forest.seed, tier, {
         start, waterLevel, bed, air, shared,
         rings: fittingWaterRings(prepared, forest.seed, start.x, start.z), ocean: fittingOcean(prepared, forest.seed, tier),
-        bump: fittingWaterBump(prepared, forest.seed), uploads, fft: seaFft, behind, water: look.water,
+        bump: fittingWaterBump(prepared, forest.seed), uploads, fft: seaFft, behind, water: look.water, ripples: rainLook?.ripples,
         cover: rainMap === null ? undefined : { add: (mesh, place) => rainMap.register(mesh, "water", place), remove: (mesh) => rainMap.unregister(mesh), show: (mesh, shown) => rainMap.show(mesh, shown) },
       });
       // The spray of the plunges, on the tier whose sea is the cascades': thrown along the swell's travel while the
@@ -1468,7 +1478,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     redrawCover: () => standing?.rainMap?.redraw(),
   });
   /** The rain map's square as the game's side is handed it on a frame that draws the map, filled in place. */
-  const sceneryCover = { x: 0, z: 0, half: RAIN_MAP.extent / 2 };
+  const sceneryCover = { x: 0, z: 0, half: mapSize.extent / 2 };
 
   const handle = {
     isDisposed: false,
@@ -1909,7 +1919,10 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           mistFrame = { eye: pose, yaw: 0, colour: fogGradientAt(sky, GRADIENT_MID_STEP), air, exposure: 0, contrast: DISPLAY_CONTRAST };
           nearColour = fogGradientAt(sky, 0);
           rainFrame = { eye: pose, yaw: 0, dt: 0, lamp: rainLamp, air, exposure: 0, contrast: DISPLAY_CONTRAST };
-          splashFrame = { eye: pose, seconds: 0, lamp: rainLamp, sunTravel: light.sunTravel, milk: standing.rain.milk, air, exposure: 0, contrast: DISPLAY_CONTRAST };
+          splashFrame = {
+            eye: pose, seconds: 0, lamp: rainLamp, sunTravel: light.sunTravel, milk: splashLight === null ? standing.rain.milk : splashMilk, air, exposure: 0,
+            contrast: DISPLAY_CONTRAST,
+          };
         }
         if (centre !== null && mistFrame !== null) {
           // The mist banks, round the camera's place and turned to its yaw.
@@ -1939,7 +1952,13 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           rainLamp.b = lensLamp.state.colour.b;
           // The cover map is drawn with this frame only if a drop or a ring reads it; then the rain, and the
           // splashes on the map.
-          coverDrawn = standing.rainMap?.update(coverAt, standing.rain.reads(weather)) ?? false;
+          if (mapAhead > 0) {
+            // Along the camera's heading, (sin yaw, 0, cos yaw), as the streaks' box is placed.
+            coverAhead.x = coverAt.x + Math.sin(pose.yaw) * mapAhead;
+            coverAhead.y = coverAt.y;
+            coverAhead.z = coverAt.z + Math.cos(pose.yaw) * mapAhead;
+          }
+          coverDrawn = standing.rainMap?.update(mapAhead > 0 ? coverAhead : coverAt, standing.rain.reads(weather)) ?? false;
           rainFrame.yaw = pose.yaw;
           rainFrame.dt = dt;
           rainFrame.exposure = shownExposure();
@@ -1947,6 +1966,8 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           canopyWater = standing.rain.canopyWater;
           splashFrame.seconds = seconds;
           splashFrame.exposure = shownExposure();
+          // A look's own light for the splashes: the fog's colour lifted as the streaks' is, then taken its own share to white.
+          if (splashLight !== null) rainLit(rainMilk(splashFrame.air.farColour, splashMilk), splashLight, splashMilk);
           standing.splash?.update(weather, splashFrame);
         }
         // The skinned bodies' clock, then the game's bodies from the frame's poses (Day Hike's hikers, the Hollows'
@@ -2129,7 +2150,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
         // the eye is turned to (Day Hike's stare, with a death's closing dark riding it).
         const stared = side.stare(state, localId, pose, axes, dt);
         // Rain on the lens: strongest looking up, smoothed over a second.
-        lensStrength = lensSmooth(lensStrength, lensStrengthUnder(weather.rain, pose.pitch), dt);
+        lensStrength = lensSmooth(lensStrength, lensStrengthUnder(weather.rain, pose.pitch, rainLook === null ? 1 : rainLook.lens, rainLook === null ? 0 : rainLook.lensFloor), dt);
         // The chain's grade for the frame: before the sky's first slices there is no night factor, and the day's 0
         // stands in, for frames no one sees. The dark as the game's side stepped it rides the grade on a tier with a
         // chain, the veil's and the exposure's on a tier with none.

@@ -49,8 +49,8 @@ export type RainMapPlace = {
   redraw(): void;
 };
 
-/** A map not yet placed. */
-export function createRainMapPlace(): RainMapPlace {
+/** A map not yet placed, that moves by `step` metres (RAIN_MAP.step; a grown map's, `splashCoverMap`). */
+export function createRainMapPlace(step: number = RAIN_MAP.step): RainMapPlace {
   const centre: Vec3 = { x: Number.NaN, y: Number.NaN, z: Number.NaN };
   const next: Vec3 = { x: 0, y: 0, z: 0 };
   /** Set by `redraw`: the next `update` draws the map though it has not moved. */
@@ -63,7 +63,7 @@ export function createRainMapPlace(): RainMapPlace {
         next.y = player.y;
         next.z = player.z;
       } else {
-        mapCentre(centre, player, next);
+        mapCentre(centre, player, next, step);
         if (next.x === centre.x && next.z === centre.z && !stale) return false;
       }
       stale = false;

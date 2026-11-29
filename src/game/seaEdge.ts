@@ -44,11 +44,14 @@ export type SeaEdgeStep = {
   step(seconds: number, onshoreWeight: number): void;
 };
 
-/** The edge of world `seed`'s sea on the swell `field`. */
-export function createSeaEdgeStep(seed: number, field: OceanField): SeaEdgeStep {
+/**
+ * The edge of world `seed`'s sea on the swell `field`. With `bed`, the depth of water at a point (a look's `LookWater.bed`), the
+ * breaker's tracker gives no crest a slot where that depth holds the swell under it (`LipTracker`).
+ */
+export function createSeaEdgeStep(seed: number, field: OceanField, bed?: (x: number, z: number) => number): SeaEdgeStep {
   const cove = swashCoveFor(seed);
   const table = new SwashTable(field, cove);
-  const tracker = new LipTracker(field, cove);
+  const tracker = new LipTracker(field, cove, bed);
   // The frame's phases of the sea's swell: made once, refilled.
   const phases = new Float32Array(SWELL_COMPONENTS);
   let filled = false;
