@@ -747,10 +747,9 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   const gradeValues = emptyMaterialGradeUniforms();
   /** The painted palette asked for before the chain stood: worn at once when it does. */
   let palette: { name: PaintPaletteName; fadeSeconds?: number } | null = null;
-  /** Where the ground's map is centred by the rebuild rule, and which map is built (`cloudGroundPlanStep`), with the path and the trail's distance as they stood where the rule last chose the centre. */
-  const cloudGroundPlan = newCloudGroundPlan();
-  let cloudGroundOver: RenderCloudPath | null = null;
-  let cloudGroundTrailAt: ReturnType<typeof activeTerrainVariant>["trailDistance"] = undefined;
+  /** Where the ground's map is centred by the 16 m rule, and which map is built (`cloudGroundPlanStep`), with the path and the trail's distance as they stood on the frame that chose the centre. */
+  const cloudGroundPlan = newCloudGroundPlan<RenderCloudPath, NonNullable<ReturnType<typeof activeTerrainVariant>["trailDistance"]>>();
+  const trailDistanceNow = (): ReturnType<typeof activeTerrainVariant>["trailDistance"] => activeTerrainVariant().trailDistance;
   /** The density the console holds the cloud at, and the density last drawn. */
   let cloudHold: number | null = null;
   let cloudDensity = 0;
@@ -2100,31 +2099,26 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           heardLife = served === null ? null : (standing.waterLives[served.index] ?? null);
           waterLifeStepped = true;
         }
-        // The ground cloud: the ground round the eye, built again at once as the eye leaves the last map's middle, as
-        // the game builds it, and counted with what follows the camera; then its density for the frame, from the
-        // night, the haunt and the chase's cast by how far the mist has come in, or the level it is held at.
+        // The ground cloud: the ground round the eye, laid in the map for a centre that moves when the eye is more than
+        // 16 m from the last one, and built only on a frame that draws mist (the map is read by nothing else); the
+        // frame's density is worked out first, from the night, the haunt and the chase's cast by how far the mist has
+        // come in, or the level it is held at.
         if (cloudSteps > 0 && forest !== null && standing.cloudGround !== null) {
           // A game may hold the cloud off a path of its own in place of the trail (Day Hike's way down in the chase):
           // that path's own mist stands there in its place, thin on the path and whole in its banks.
           const over = side.cloudPath();
-          // The map is read only by a march, which takes steps only above a density (`cloudMarchSteps`): the frame's
-          // density is worked out first, and the map is built, for the centre the old rule chose, on a frame that marches.
           cloudDensity = cloudDensityNow(cloudHold, sky?.night ?? 0, side.look.haunt, side.look.cast, side.look.mistIn);
           const next = cloudFor(cloud, cloudDensity, cloudSteps, seconds, side.look.haunt, nearColour);
-          const before = cloudGroundPlan.at;
-          const build = cloudGroundPlanStep(cloudGroundPlan, pose.x, pose.z, over !== null, cloudMarchSteps(next) > 0);
-          // What the old rule saw where it chose the centre is what the map is built from, later or not.
-          if (cloudGroundPlan.at !== before) {
-            cloudGroundOver = over;
-            cloudGroundTrailAt = activeTerrainVariant().trailDistance;
-          }
+          // The plan keeps the 16 m rule's centre on every frame, with the path and the trail as they stood where it was chosen.
+          const build = cloudGroundPlanStep(cloudGroundPlan, pose.x, pose.z, over, trailDistanceNow, cloudMarchSteps(next) > 0);
           cloud = next;
           if (build && cloudGroundPlan.at !== null) {
             const at = cloudGroundPlan.at;
-            const trailAt = cloudGroundTrailAt;
+            const path = cloudGroundPlan.over;
+            const trailAt = cloudGroundPlan.trailAt;
             const elevation = (x: number, z: number): number => elevationAt(forest.seed, x, z);
-            const ground = cloudGroundOver !== null
-              ? cloudGroundMap(elevation, at.x, at.z, cloudGroundOver.distance, CLOUD_GROUND_SIZE, CLOUD_GROUND_SPAN, cloudGroundOver.edge, cloudGroundOver.fade)
+            const ground = path !== null
+              ? cloudGroundMap(elevation, at.x, at.z, path.distance, CLOUD_GROUND_SIZE, CLOUD_GROUND_SPAN, path.edge, path.fade)
               : cloudGroundMap(elevation, at.x, at.z, trailAt === undefined ? null : (x, z) => trailAt(forest.seed, x, z));
             standing.cloudGround.lay(ground);
             uploads.stream("textures", standing.cloudGround.bytes);

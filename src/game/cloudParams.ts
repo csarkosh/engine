@@ -101,32 +101,43 @@ export function cloudGroundDue(at: { readonly x: number; readonly z: number } | 
 }
 
 /**
- * Where the ground map's centre stands under `cloudGroundDue`'s rule (`at`, and whether a way's path was in force,
- * `way`), tracked without sampling every frame, and the centre and path state of the map actually built (`builtAt`,
- * `builtWay`: the objects of `at`, so one test says whether they are the same).
+ * Where the ground map's centre stands under the 16 m rule (`at`: the eye's place when the eye was last more than
+ * CLOUD_GROUND_REBUILD_M from the centre before it, or the way's path came or went), tracked without sampling every
+ * frame, with the path (`over`, of the type `O`) and the trail's distance (`trailAt`, of `T`) as they stood on the
+ * frame that chose the centre, and which centre the map held is for (`builtAt`: the object of `at`, so one test says
+ * whether they are the same). `way` is whether a path stood in for the trail.
  */
-export type CloudGroundPlan = {
+export type CloudGroundPlan<O, T> = {
   at: { readonly x: number; readonly z: number } | null;
   way: boolean;
+  over: O | null;
+  trailAt: T | undefined;
   builtAt: { readonly x: number; readonly z: number } | null;
 };
 
 /** A plan with nothing chosen and nothing built. */
-export function newCloudGroundPlan(): CloudGroundPlan {
-  return { at: null, way: false, builtAt: null };
+export function newCloudGroundPlan<O, T>(): CloudGroundPlan<O, T> {
+  return { at: null, way: false, over: null, trailAt: undefined, builtAt: null };
 }
 
 /**
- * One frame of the ground map's plan, the eye at (x, z), `way` whether a way's path stands in for the trail, and
- * `misty` whether the frame's march reads the map (`cloudMarchSteps` above 0). The centre moves by the old rule
- * (`cloudGroundDue`, or the way's change) on every frame, misty or not, and the map is built, for that centre, only
- * on a misty frame whose map is not already the one for it. Returns whether to build now, for `plan.at`; a changed
- * `plan.at` on return is a new centre. A frame that draws mist has the map the rule gives for it, to the centre.
+ * One frame of the ground map's plan, the eye at (x, z), `over` the way's path standing in for the trail (null for
+ * none), `trailOf` how to read the trail's distance (asked only where a centre is chosen), and `misty` whether the
+ * frame's march reads the map (`cloudMarchSteps` above 0). The centre moves by the 16 m rule (`cloudGroundDue`, or a
+ * path coming or going) on every frame, misty or not, taking the path and the trail's distance of that frame, and the
+ * map is built, for that centre, only on a misty frame whose map is not already the one for it. Returns whether to
+ * build now, from `plan.at`, `plan.over` and `plan.trailAt`; a changed `plan.at` on return is a new centre. A frame
+ * that draws mist has the map the rule gives for it, to the centre.
  */
-export function cloudGroundPlanStep(plan: CloudGroundPlan, x: number, z: number, way: boolean, misty: boolean): boolean {
+export function cloudGroundPlanStep<O, T>(
+  plan: CloudGroundPlan<O, T>, x: number, z: number, over: O | null, trailOf: () => T | undefined, misty: boolean,
+): boolean {
+  const way = over !== null;
   if (cloudGroundDue(plan.at, x, z) || way !== plan.way) {
     plan.at = { x, z };
     plan.way = way;
+    plan.over = over;
+    plan.trailAt = trailOf();
   }
   if (!misty || plan.builtAt === plan.at) return false;
   plan.builtAt = plan.at;
