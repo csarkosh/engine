@@ -2049,7 +2049,9 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           // the sprites drawn while one is alive, the foam's white under the sun and the fill.
           if (standing.spray !== null) {
             standing.spray.thrown(standing.sea.curl, standing.sea.travel, centre.x, centre.z, sharedNow, standing.spray.drawn.burst);
-            const lights = light.lights;
+            // Under a flash the foam takes the flashed fill, as the lit surfaces do (`relight`).
+            const base = light.lights;
+            const lights = base !== null && lightning > 0 ? (flashLights = lightningLights(base, lightning, flashLights)) : base;
             sprayLights.length = 0;
             if (lights !== null) {
               sprayLights.push({ r: lights.sun.colour.r, g: lights.sun.colour.g, b: lights.sun.colour.b, intensity: lights.sun.intensity });

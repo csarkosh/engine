@@ -18,6 +18,16 @@ function dusk(): SceneLights {
   };
 }
 
+/** Sets every number of `o`, at every depth, to one no lights hold. */
+function scramble(o: object): void {
+  const r = o as Record<string, unknown>;
+  for (const key of Object.keys(r)) {
+    const v = r[key];
+    if (typeof v === "object" && v !== null) scramble(v);
+    else r[key] = -99;
+  }
+}
+
 describe("lightningLights", () => {
   it("is the lights themselves with no lightning", () => {
     const l = dusk();
@@ -47,8 +57,9 @@ describe("lightningLights", () => {
 
   it("writes into the lights it is given to fill, and hands those back", () => {
     const l = dusk();
+    // Every number of `out` set wrong, so a field the copy misses shows.
     const out = dusk();
-    out.sun.intensity = 99;
+    scramble(out);
     const lit = lightningLights(l, 1, out);
     expect(lit).toBe(out);
     expect(lit).toEqual(lightningLights(l, 1));

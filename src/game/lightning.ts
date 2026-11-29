@@ -84,24 +84,19 @@ export function lightningSkyGain(level: number): number {
   return level > 0 ? 1 + FLASH_SKY_LIFT * level : 1;
 }
 
-/** Copies every number of `from` into `to`. */
-function copyLights(from: SceneLights, to: SceneLights): void {
-  const { sun, fill } = from;
-  to.sun.direction.x = sun.direction.x;
-  to.sun.direction.y = sun.direction.y;
-  to.sun.direction.z = sun.direction.z;
-  setRgb(to.sun.colour, sun.colour.r, sun.colour.g, sun.colour.b);
-  to.sun.intensity = sun.intensity;
-  to.sun.shadowDarkness = sun.shadowDarkness;
-  to.fill.direction.x = fill.direction.x;
-  to.fill.direction.y = fill.direction.y;
-  to.fill.direction.z = fill.direction.z;
-  setRgb(to.fill.colour, fill.colour.r, fill.colour.g, fill.colour.b);
-  setRgb(to.fill.groundColour, fill.groundColour.r, fill.groundColour.g, fill.groundColour.b);
-  setRgb(to.fill.specular, fill.specular.r, fill.specular.g, fill.specular.b);
-  to.fill.intensity = fill.intensity;
-  to.environmentIntensity = from.environmentIntensity;
-  setRgb(to.air, from.air.r, from.air.g, from.air.b);
+/**
+ * Copies every number of `from` into `to`, which has the same shape, at every
+ * depth: walked by its keys, so a field added to the lights is copied with no
+ * change here.
+ */
+function copyNumbers(from: object, to: object): void {
+  const src = from as Record<string, unknown>;
+  const dst = to as Record<string, unknown>;
+  for (const key in src) {
+    const v = src[key];
+    if (typeof v === "object" && v !== null) copyNumbers(v, dst[key] as object);
+    else dst[key] = v;
+  }
 }
 
 function setRgb(c: Rgb, r: number, g: number, b: number): void {
@@ -124,7 +119,7 @@ function setRgb(c: Rgb, r: number, g: number, b: number): void {
 export function lightningLights(lights: SceneLights, level: number, out?: SceneLights): SceneLights {
   if (!(level > 0)) return lights;
   const o = out ?? structuredClone(lights);
-  if (out !== undefined) copyLights(lights, o);
+  if (out !== undefined) copyNumbers(lights, o);
   const own = lights.fill.intensity;
   const flash = FLASH_FILL_INTENSITY * level;
   const sum = own + flash;
