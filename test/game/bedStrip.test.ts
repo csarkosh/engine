@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import {
-  BED_GRID, bakeBed, bedNeedsRebake, bedOriginFor, bedOutsideSquare, beginBake, bakeRows, createBedGrid, type BedGrid,
+  BED_GRID, bakeBed, bakeSamples, bedNeedsRebake, bedOriginFor, bedOutsideSquare, beginBake, bakeRows, createBedGrid, type BedGrid,
 } from "../../src/game/bedHeight.js";
 import { BED_ROWS_PER_FRAME, createBedFollow } from "../../src/game/bedFollow.js";
 import type { QualityTier } from "../../src/game/quality.js";
@@ -238,6 +238,86 @@ describe("the strip's rules, on the functions", () => {
       while (!bakeRows(target, SEED, bake, 1)) { /* fill */ }
       expect(counter.state.lattice).toBe(texels * texels);
     }
+  });
+
+  it("a shift of exactly one extent has no overlap, and one cell short of it shares one column or row: every other point is sampled", () => {
+    const n = texels;
+    const cases: [number, number, number][] = [
+      [256, 0, n * n], [-256, 0, n * n], [0, 256, n * n], [0, -256, n * n], [256, 256, n * n],
+      [255, 0, n * n - n], [-255, 0, n * n - n], [0, 255, n * n - n], [0, -255, n * n - n], [255, 255, n * n - 1], [-255, 255, n * n - 1],
+    ];
+    for (const [dx, dz, fresh] of cases) {
+      const newX = bedOriginFor(1000, texels, spacing);
+      const newZ = bedOriginFor(1000, texels, spacing);
+      const g = held(newX - dx, newZ - dz);
+      const target = createBedGrid(texels, spacing);
+      target.heights.fill(Number.NaN);
+      const bake = beginBake(target, 1000, 1000, g);
+      counter.state.all = 0;
+      while (!bakeRows(target, SEED, bake, 1)) { /* fill */ }
+      expect(counter.state.all).toBe(fresh);
+      expect([target.originX, target.originZ]).toEqual([newX, newZ]);
+      expect(sameValues(target.heights, reference(tier, newX, newZ))).toBe(true);
+    }
+  });
+
+  it("a budget that is not a whole number above 0 bakes nothing in a call, and a fraction is rounded down", () => {
+    counter.state.spacing = spacing;
+    for (const budget of [0, 0.5, -1, Number.NaN, -0.5, Number.NEGATIVE_INFINITY]) {
+      const target = createBedGrid(texels, spacing);
+      const bake = beginBake(target, 1000, 1000, null);
+      counter.state.all = 0;
+      expect(bakeSamples(target, SEED, bake, budget)).toBe(false);
+      expect(counter.state.all).toBe(0);
+    }
+    const target = createBedGrid(texels, spacing);
+    const bake = beginBake(target, 1000, 1000, null);
+    counter.state.all = 0;
+    expect(bakeSamples(target, SEED, bake, 1.9)).toBe(false);
+    expect(counter.state.all).toBe(1);
+    expect(bakeSamples(target, SEED, bake, 2.5)).toBe(false);
+    expect(counter.state.all).toBe(3);
+  });
+
+  it("a held grid is not looked at until a bake takes its first sample, so a bake begun and dropped costs the origin alone", () => {
+    const g = held(0, 0);
+    let reads = 0;
+    const watched = { ...g };
+    for (const key of ["originX", "originZ", "texels", "spacing"] as const) {
+      const value = g[key];
+      Object.defineProperty(watched, key, { get: () => { reads++; return value; } });
+    }
+    const target = createBedGrid(texels, spacing);
+    beginBake(target, 1000, 1000, watched);
+    expect(reads).toBe(0);
+    bakeRows(target, SEED, beginBake(target, 1000, 1000, watched), 1);
+    expect(reads).toBeGreaterThan(0);
+  });
+
+  it("over dry ground a camera outside the inner half makes no overlap search and no sample frame after frame", () => {
+    counter.state.spacing = spacing;
+    const follow = createBedFollow(tier, SEED, [], Number.NEGATIVE_INFINITY, 1000.3, 2000.7);
+    follow.step(1000.3, 2000.7);
+    const grid = follow.grid;
+    let reads = 0;
+    for (const key of ["originX", "originZ", "texels", "spacing"] as const) {
+      const value = grid[key];
+      Object.defineProperty(grid, key, { get: () => { reads++; return value; }, set: () => { throw new Error("written"); }, configurable: true });
+    }
+    // One call of the test that asks whether to rebake is what a frame reads of the held grid.
+    const out: [number, number] = [1000.3, 2000.7 + 150];
+    const perFrame = ((): number => {
+      const before = reads;
+      bedNeedsRebake(grid, out[0], out[1]);
+      return reads - before;
+    })();
+    expect(bedNeedsRebake(grid, out[0], out[1])).toBe(true);
+    follow.step(out[0], out[1]); // the first dry frame asks the nine points once
+    counter.state.all = 0;
+    reads = 0;
+    for (let f = 0; f < 200; f++) expect(follow.step(out[0], out[1] + f * 0.01)).toBe(false);
+    expect(counter.state.all).toBe(0);
+    expect(reads).toBe(200 * perFrame);
   });
 
   it("a whole bake with bakeBed is as before", () => {

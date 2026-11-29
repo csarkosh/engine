@@ -41,15 +41,18 @@ export type BedGrid = {
 
 /**
  * A bake in progress into a spare grid: the origin it is for, the next texel (row-major) to
- * visit, and the grid it copies from. `source` is the held grid, which the caller leaves
- * unchanged until the bake ends; `[x0, x1)` and `[z0, z1)` are the texels of the new square
- * it also holds (copied by the first `bakeSamples`), and `dx`, `dz` the cells to add to a new
- * texel's index to name it in `source`.
+ * visit, and the grid it may copy from. `held` is the grid the water reads, which the caller
+ * leaves unchanged until the bake ends. The first `bakeSamples` finds what the two squares
+ * share: `source` is `held` where they share texels and null where they share none;
+ * `[x0, x1)` and `[z0, z1)` are the texels of the new square it also holds (copied then),
+ * and `dx`, `dz` the cells to add to a new texel's index to name it in `source`.
  */
 export type BedBake = {
   originX: number;
   originZ: number;
   next: number;
+  held: BedGrid | null;
+  planned: boolean;
   source: BedGrid | null;
   copied: boolean;
   x0: number;
@@ -99,18 +102,32 @@ function axisOverlap(
 
 /**
  * Starts a bake for a camera position: the origin the grid will have once the bake finishes.
- * With `held`, the grid the water now reads (never `grid` itself, of the same tier, baked),
- * the points the two squares share are copied and not sampled. Only a finished grid a caller
- * has swapped in is passed, and it must not change until the bake ends.
+ * With `held`, the grid the water reads (never `grid` itself, and of the same tier), the
+ * points the two squares share are copied and not sampled; what they share is found by the
+ * first `bakeSamples`, so a bake begun and dropped costs the origin alone. Only a finished
+ * grid a caller has swapped in is passed, and it must not change until the bake ends.
  */
 export function beginBake(grid: BedGrid, camX: number, camZ: number, held: BedGrid | null = null): BedBake {
-  const originX = bedOriginFor(camX, grid.texels, grid.spacing);
-  const originZ = bedOriginFor(camZ, grid.texels, grid.spacing);
-  const bake: BedBake = { originX, originZ, next: 0, source: null, copied: false, x0: 0, x1: 0, z0: 0, z1: 0, dx: 0, dz: 0 };
-  if (held === null || held === grid || held.texels !== grid.texels || held.spacing !== grid.spacing) return bake;
-  const ax = axisOverlap(held.originX, originX, grid.texels, grid.spacing);
-  const az = axisOverlap(held.originZ, originZ, grid.texels, grid.spacing);
-  if (ax === null || az === null) return bake;
+  return {
+    originX: bedOriginFor(camX, grid.texels, grid.spacing),
+    originZ: bedOriginFor(camZ, grid.texels, grid.spacing),
+    next: 0,
+    held,
+    planned: false,
+    source: null,
+    copied: false,
+    x0: 0, x1: 0, z0: 0, z1: 0, dx: 0, dz: 0,
+  };
+}
+
+/** Finds what `bake`'s square shares with its held grid, once. */
+function planBake(grid: BedGrid, bake: BedBake): void {
+  bake.planned = true;
+  const held = bake.held;
+  if (held === null || held === grid || held.texels !== grid.texels || held.spacing !== grid.spacing) return;
+  const ax = axisOverlap(held.originX, bake.originX, grid.texels, grid.spacing);
+  const az = axisOverlap(held.originZ, bake.originZ, grid.texels, grid.spacing);
+  if (ax === null || az === null) return;
   bake.source = held;
   bake.x0 = ax.from;
   bake.x1 = ax.to;
@@ -118,20 +135,21 @@ export function beginBake(grid: BedGrid, camX: number, camZ: number, held: BedGr
   bake.z0 = az.from;
   bake.z1 = az.to;
   bake.dz = az.shift;
-  return bake;
 }
 
 /**
- * Takes up to `samples` of the new points of `bake`'s square into `target` (the first call
- * copies the shared ones) and returns true when the whole grid is filled. `target`'s own
- * origin is written only on that last call, so a reader of (origin, heights) never sees one
- * changed without the other; the caller keeps `target` as a spare and swaps it in when this
- * returns true. About 3.8 µs a sample, measured.
+ * Takes up to `samples` (a whole number, rounded down; none for 0, a negative or not a number)
+ * of the new points of `bake`'s square into `target` (the first call copies the shared ones)
+ * and returns true when the whole grid is filled. `target`'s own origin is written only on that
+ * last call, so a reader of (origin, heights) never sees one changed without the other; the
+ * caller keeps `target` as a spare and swaps it in when this returns true. About 3.8 µs a
+ * sample, measured.
  */
 export function bakeSamples(target: BedGrid, seed: number, bake: BedBake, samples: number): boolean {
   const n = target.texels;
   const total = n * n;
   const heights = target.heights;
+  if (!bake.planned) planBake(target, bake);
   const source = bake.source;
   if (source !== null && !bake.copied) {
     for (let iz = bake.z0; iz < bake.z1; iz++) {
@@ -141,7 +159,7 @@ export function bakeSamples(target: BedGrid, seed: number, bake: BedBake, sample
     bake.copied = true;
   }
   let cell = bake.next;
-  let left = samples;
+  let left = samples > 0 ? Math.floor(samples) : 0;
   while (cell < total) {
     const iz = Math.floor(cell / n);
     const ix = cell - iz * n;
@@ -149,7 +167,7 @@ export function bakeSamples(target: BedGrid, seed: number, bake: BedBake, sample
       cell += bake.x1 - ix;
       continue;
     }
-    if (left === 0) break;
+    if (left <= 0) break;
     heights[cell] = elevationAt(seed, bake.originX + (ix + 0.5) * target.spacing, bake.originZ + (iz + 0.5) * target.spacing);
     cell++;
     left--;
