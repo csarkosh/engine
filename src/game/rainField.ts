@@ -14,7 +14,7 @@ import { clamp01, type Rgb } from "./colour.js";
 import type { QualityTier } from "./quality.js";
 import {
   DRIP, DRIP_TIERS, RAIN_BOX, RAIN_CLASSES, RAIN_LAMP_GAIN, RAIN_MAP, RAIN_MILK, RAIN_SLANT, RAIN_TIERS, dripCountUnder, rainBoxMin, rainCountUnder,
-  rainDrift, rainFold, rainSeeds, smoothedDt,
+  rainDrift, rainFold, rainSeeds, rainSpeedsUnder, smoothedDt,
 } from "./rainParams.js";
 import { canopyWaterStep, type WeatherParams } from "./weather.js";
 import type { WindRecord } from "./windParams.js";
@@ -93,8 +93,19 @@ export type RainUniforms = {
   rainLampColour: [number, number, number];
 };
 
-/** A volume's record in a box of `box`: the classes' lanes and the map's extent set, the rest as a plugin starts. */
-export function emptyRainUniforms(box: { x: number; y: number; z: number } = RAIN_BOX): RainUniforms {
+/** The rain's colour taken `light` of the way to white (0: as it is), each channel. Fills and returns `out` (which may be `milk` itself). */
+export function rainLit(milk: readonly [number, number, number], light: number, out: [number, number, number] = [0, 0, 0]): [number, number, number] {
+  out[0] = milk[0] + (1 - milk[0]) * light;
+  out[1] = milk[1] + (1 - milk[1]) * light;
+  out[2] = milk[2] + (1 - milk[2]) * light;
+  return out;
+}
+
+/**
+ * A volume's record in a box of `box`: the classes' lanes and the map's extent set, the rest as a plugin starts. `speeds` are the
+ * classes' fall speeds where a look's (`rainSpeedsUnder`) are not the engine's own.
+ */
+export function emptyRainUniforms(box: { x: number; y: number; z: number } = RAIN_BOX, speeds?: readonly [number, number, number, number]): RainUniforms {
   const lane = (of: (c: (typeof RAIN_CLASSES)[number]) => number): [number, number, number, number] =>
     [of(RAIN_CLASSES[0]!), of(RAIN_CLASSES[1]!), of(RAIN_CLASSES[2]!), of(RAIN_CLASSES[3]!)];
   return {
@@ -108,7 +119,7 @@ export function emptyRainUniforms(box: { x: number; y: number; z: number } = RAI
     rainLampPos: [0, 0, 0],
     rainLampDir: [0, 0, 1],
     rainLamp: [0, 1],
-    rainSpeeds: lane((c) => c.speed),
+    rainSpeeds: speeds === undefined ? lane((c) => c.speed) : [speeds[0], speeds[1], speeds[2], speeds[3]],
     rainWidths: lane((c) => c.width),
     rainAlphas: lane((c) => c.alpha),
     rainMapCentre: [0, 0],
@@ -147,9 +158,12 @@ export type RainField = {
   ): boolean;
 };
 
-/** The tier's rain: its streaks, and its drips where it draws any. */
-export function createRainField(tier: QualityTier): RainField {
-  const streaks = emptyRainUniforms();
+/** What a look changes of the field: the streaks' speed multiplier and the colour's share taken to white (`LookRain`). */
+export type RainFieldLook = { readonly speed: number; readonly light: number };
+
+/** The tier's rain: its streaks, and its drips where it draws any. A look's speeds are the streaks' lanes only: the drips fall as they did. */
+export function createRainField(tier: QualityTier, look: RainFieldLook | null = null): RainField {
+  const streaks = emptyRainUniforms(RAIN_BOX, look === null || look.speed === 1 ? undefined : rainSpeedsUnder(look.speed));
   const drips = DRIP_TIERS[tier] > 0 ? emptyRainUniforms(DRIP.box) : null;
   const volumes = drips === null ? [streaks] : [streaks, drips];
   const milk: [number, number, number] = [1, 1, 1];
@@ -186,6 +200,7 @@ export function createRainField(tier: QualityTier): RainField {
       if (drawn === 0 && dripping === 0) return false;
 
       rainMilk(fog, milk);
+      if (look !== null && look.light > 0) rainLit(milk, look.light, milk);
       const slant = RAIN_SLANT * wind.speed;
       for (const u of volumes) {
         rainBoxMin(cam, yaw, boxMin, u === streaks ? undefined : DRIP.box);

@@ -56,7 +56,7 @@ export const RAIN_CLASSES: readonly RainClass[] = [
 export const RAIN_STRETCH = 1.5;
 /** The length's clamp, metres. */
 export const RAIN_LENGTH: readonly [number, number] = [0.08, 0.5];
-/** Alpha fades in across this range from the eye, so no quad fills the screen. */
+/** Alpha fades in across this range from the eye, so no quad fills the screen. A look's `near` (`LookRain.near`) moves the start and keeps the range's width. */
 export const RAIN_FADE_NEAR: readonly [number, number] = [0.6, 1.5];
 /** And out across this, before the box's far face at 12 m. */
 export const RAIN_FADE_FAR: readonly [number, number] = [9, 12];
@@ -83,6 +83,21 @@ export const RAIN_DT_FRAMES = 10;
  * read as a sparse drizzle on a fast machine and as rain on a slow one;
  * amended 2026-10-13). The cap is where a stall stops stretching a streak. */
 export const RAIN_DT: readonly [number, number] = [1 / 40, 1 / 30];
+
+/** A class speed's grid, m/s. A speed on it times RAIN_FOLD_S is a whole number of box heights (0.5 × 40 / 20 = 1), so the fold stays exact. */
+export const RAIN_SPEED_STEP = (RAIN_BOX.y / RAIN_FOLD_S);
+
+/**
+ * The classes' speeds under a look's `speed` multiplier (`LookRain.speed`): each class's speed times it, rounded to the nearest
+ * RAIN_SPEED_STEP (never under one step), so the vertical fold stays exact without moving RAIN_FOLD_S. At 1 (or absent) they are
+ * RAIN_CLASSES' own. A multiplier moves a class by at most half a step (0.25 m/s), so the classes keep their order, though two
+ * can land on one speed at a small multiplier.
+ */
+export function rainSpeedsUnder(multiplier: number): readonly [number, number, number, number] {
+  const speed = (c: RainClass): number =>
+    multiplier === 1 ? c.speed : Math.max(RAIN_SPEED_STEP, Math.round((c.speed * multiplier) / RAIN_SPEED_STEP) * RAIN_SPEED_STEP);
+  return [speed(RAIN_CLASSES[0] as RainClass), speed(RAIN_CLASSES[1] as RainClass), speed(RAIN_CLASSES[2] as RainClass), speed(RAIN_CLASSES[3] as RainClass)];
+}
 
 /** Positive modulo. */
 function fract(v: number): number {
@@ -155,6 +170,11 @@ export function rainDrift(prev: Drift, wind: WindRecord, dt: number, out: Drift 
   out.x = x;
   out.z = z;
   return out;
+}
+
+/** The fade-in's range with its start at `near` metres, its width RAIN_FADE_NEAR's. At RAIN_FADE_NEAR's own start, RAIN_FADE_NEAR itself. */
+export function rainFadeNearAt(near: number): readonly [number, number] {
+  return near === RAIN_FADE_NEAR[0] ? RAIN_FADE_NEAR : [near, near + (RAIN_FADE_NEAR[1] - RAIN_FADE_NEAR[0])];
 }
 
 /** The streak's length for a class speed and a frame duration, metres. */

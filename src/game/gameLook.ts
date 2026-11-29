@@ -12,6 +12,7 @@ import { PAINT_OILS, mixPalette, type PaintPalette } from "./gradeParams.js";
 import { SWARD_FLOOR, SWARD_MAX } from "./groundHexParams.js";
 import { FAR_SOFT_RADIUS } from "./postFrame.js";
 import { PAINT_STRENGTH } from "./postParams.js";
+import { RAIN_FADE_NEAR } from "./rainParams.js";
 import { sunPositionAt } from "./sky.js";
 import { DEFAULT_HOUR } from "./skyWait.js";
 import { DEFAULT_WEATHER, WEATHER_PRESETS, type WeatherParams, type WeatherPresetName } from "./weather.js";
@@ -157,7 +158,61 @@ export type GameLook = {
    * fixed for a session, as the sand is.
    */
   readonly water?: LookWater;
+  /**
+   * A rain that reads another way (`LookRain`): slower, paler, none close to the eye, and more on the lens. Absent, the default: the
+   * rain's and the lens's shader text, defines and uniforms are the engine's own. Written into the rain's shader text and uniforms when
+   * the renderer is made, so it is fixed for a session, as the sea's is. It looks at the weather's `rain` as it always did; it changes
+   * how the drops read, not how many.
+   */
+  readonly rain?: LookRain;
 };
+
+/**
+ * What a game asks of the rain's look, four numbers, each optional and each the engine's own where it is not said (speed 1, light 0,
+ * near the engine's 0.6 m, lens 1). The weather's `rain` (0 to 1) still sets how many streaks there are, how much fog and how hard
+ * the lens works; these set what each streak looks like. Under a strong teal grade at dusk the engine's streaks read as dark smears
+ * and, near the eye, as big fast ones; these let the rain be pale, slow and kept away from the lens.
+ */
+export type LookRain = {
+  /**
+   * What every class's fall speed is multiplied by, 0.1 to 3 (1: the engine's 4.5 to 9 m/s). 0.5 is half as fast. The streaks' length
+   * follows the speed (it is the motion blur of a frame), so a slower rain is also shorter. A class's speed is rounded to the nearest
+   * half metre a second, which keeps the vertical fold exact (`rainSpeedsUnder`). The drips under a canopy are not changed.
+   */
+  readonly speed?: number;
+  /**
+   * How bright a streak reads, 0 to 1 (0: the engine's). The streak's colour is the fog colour lifted a little; at dusk that is a dark
+   * teal and the streak a dark smear on a lighter sky. This takes the colour that share of the way to white before the scene's fog is
+   * mixed in, so a near streak reads as pale water and a far one still goes to the air's colour. The alpha is not touched. The splashes
+   * on the ground take the same colour.
+   */
+  readonly light?: number;
+  /**
+   * The distance from the eye, in metres, where streaks begin to show, 0 to 8 (the engine's 0.6). No streak is drawn nearer than this,
+   * and it fades in over the next 0.9 m, as the engine's does over 0.6 to 1.5. At 3 the big smears close to the frame are gone.
+   */
+  readonly near?: number;
+  /**
+   * What the lens's strength is multiplied by, 0 to 3 (1: the engine's). The lens takes `LENS.ahead` (0.6) of the rain value looking
+   * level and the rest looking up, so 1.5 makes it 0.9 looking level, and above 1.67 it is past full there. The drops on the glass
+   * are more refraction and more mist on the frame, and the pass runs when the strength is over its floor.
+   */
+  readonly lens?: number;
+};
+
+/** A look's rain as the rain's and the lens's code read it: every number said and held to its range. */
+export type RainLook = { readonly speed: number; readonly light: number; readonly near: number; readonly lens: number };
+
+/** The rain's numbers of a look, held to their ranges; null where the look has none, or every number is the engine's own. */
+export function lookRain(rain: LookRain | undefined): RainLook | null {
+  if (rain === undefined) return null;
+  const finite = (value: number | undefined, own: number): number => (value === undefined || !Number.isFinite(value) ? own : value);
+  const speed = Math.min(Math.max(finite(rain.speed, 1), 0.1), 3);
+  const light = Math.min(Math.max(finite(rain.light, 0), 0), 1);
+  const near = Math.min(Math.max(finite(rain.near, RAIN_FADE_NEAR[0]), 0), 8);
+  const lens = Math.min(Math.max(finite(rain.lens, 1), 0), 3);
+  return speed === 1 && light === 0 && near === RAIN_FADE_NEAR[0] && lens === 1 ? null : { speed, light, near, lens };
+}
 
 /**
  * What a game asks of the sea's surface, three numbers, each optional and each the engine's own where it is not said (gloss 0,

@@ -148,9 +148,11 @@ export function smoothstep(e0: number, e1: number, x: number): number {
  * over `LENS.ramp` to full looking up into the rain). The canopy over the
  * camera took 65 percent off the glass as first built; since 2026-10-13 the
  * rain falls whole under the trees, so the glass takes it there too.
+ * `gain` is a look's (`LookRain.lens`): the strength times it, which may take it past 1; at 1 the strength is the above, untouched.
  */
-export function lensStrengthUnder(rain: number, pitch: number): number {
-  return clamp01(rain) * (LENS.ahead + (1 - LENS.ahead) * smoothstep(LENS.ramp[0], LENS.ramp[1], pitch));
+export function lensStrengthUnder(rain: number, pitch: number, gain = 1): number {
+  const strength = clamp01(rain) * (LENS.ahead + (1 - LENS.ahead) * smoothstep(LENS.ramp[0], LENS.ramp[1], pitch));
+  return gain === 1 ? strength : strength * gain;
 }
 
 /** One frame's exponential approach to the target, time constant LENS.smoothS. */

@@ -428,7 +428,7 @@ import { PAINT_PALETTES, gradeRecordUnder, sightUnder, type PaintPaletteName } f
 import { brushBoxes } from "../propBoxes.js";
 import { emptyMaterialGradeUniforms, materialGradeUniforms } from "../materialGrade.js";
 import { LAMP_ANGLE, LAMP_COLOUR, LAMP_EXPONENT, LAMP_RANGE, lampPlace, lampUnder, type LampState } from "../lampParams.js";
-import { ENGINE_LOOK, lookGradeAt } from "../gameLook.js";
+import { ENGINE_LOOK, lookGradeAt, lookRain } from "../gameLook.js";
 import { createCalmFade } from "../lakeCalmFrame.js";
 import { createLakeChoice } from "../lakeChoice.js";
 import { createLensCanopy } from "../lensCanopy.js";
@@ -728,6 +728,8 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   // Who owns colour: a tier with a post chain draws its scene in linear light for the chain to grade; the rest end
   // every material with the display curve. Half-float targets are every WebGPU device's, so the tier alone decides.
   const postFeatures = postFeaturesFor(tier, true, look.glow);
+  // The look's rain, null where it says nothing the engine does not: the streaks, their colour and the lens read it.
+  const rainLook = lookRain(look.rain);
   const chained = postFeatures.pipeline;
   const cloudSteps = forest !== null ? cloudStepsFor(postFeatures) : 0;
   /** The cloud as the chain marches it (`cloudUniforms`): the materials march none where there is a chain. */
@@ -1177,7 +1179,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           },
           remove: (mesh) => panorama.own.remove(mesh),
         };
-    const rain = createLiteRain(engine, scene, tier, rainMap, shared, uploads, chained);
+    const rain = createLiteRain(engine, scene, tier, rainMap, shared, uploads, chained, rainLook);
     const splash = rainMap === null ? null : createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained);
     // Their clocks ride in the frame's block.
     frameValues.clocks = [motes?.clocks, rain.clocks, splash?.clocks].filter((clocks): clocks is StageRecord => clocks !== undefined);
@@ -2129,7 +2131,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
         // the eye is turned to (Day Hike's stare, with a death's closing dark riding it).
         const stared = side.stare(state, localId, pose, axes, dt);
         // Rain on the lens: strongest looking up, smoothed over a second.
-        lensStrength = lensSmooth(lensStrength, lensStrengthUnder(weather.rain, pose.pitch), dt);
+        lensStrength = lensSmooth(lensStrength, lensStrengthUnder(weather.rain, pose.pitch, rainLook === null ? 1 : rainLook.lens), dt);
         // The chain's grade for the frame: before the sky's first slices there is no night factor, and the day's 0
         // stands in, for frames no one sees. The dark as the game's side stepped it rides the grade on a tier with a
         // chain, the veil's and the exposure's on a tier with none.

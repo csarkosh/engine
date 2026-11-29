@@ -48,7 +48,8 @@ import {
   RAIN_TEX_H, RAIN_TEX_W, createRainField, emptyRainStageUniforms, rainInstances, rainInstancesDrawn, rainStageUniforms, rainStreakMap,
   type RainLamp,
 } from "../rainField.js";
-import { DRIP, RAIN_FADE_FAR, RAIN_FADE_NEAR, RAIN_LENGTH, RAIN_MAP, RAIN_SKY_FADE, RAIN_SKY_RAMP, RAIN_STRETCH, dripCountUnder, rainCountUnder } from "../rainParams.js";
+import type { RainLook } from "../gameLook.js";
+import { DRIP, RAIN_FADE_FAR, RAIN_FADE_NEAR, RAIN_LENGTH, RAIN_MAP, RAIN_SKY_FADE, RAIN_SKY_RAMP, RAIN_STRETCH, dripCountUnder, rainCountUnder, rainFadeNearAt } from "../rainParams.js";
 import type { WeatherParams } from "../weather.js";
 import type { WindRecord } from "../windParams.js";
 import { DISPLAY_CURVE_WGSL, onColourPath } from "./displayCurve.js";
@@ -87,7 +88,7 @@ const OPEN = wgsl(openSource);
  * and the fog's distance in the view's space. A drip past the share shown
  * is put outside the view.
  */
-const vertex = (covered: boolean): string => fill(wgsl(rainVertexSource), { varyings: VARYINGS, dripSpeed: f(DRIP.speed), dripWidth: f(DRIP.width), rainStretch: f(RAIN_STRETCH), rainLength0: f(RAIN_LENGTH[0]), rainLength1: f(RAIN_LENGTH[1]), dripLength: f(DRIP.length), rainFadeNear0: f(RAIN_FADE_NEAR[0]), rainFadeNear1: f(RAIN_FADE_NEAR[1]), rainFadeFar0: f(RAIN_FADE_FAR[0]), rainFadeFar1: f(RAIN_FADE_FAR[1]), rainSkyFade: f(RAIN_SKY_FADE), rainSkyRamp: f(RAIN_SKY_RAMP), cover: covered ? COVERED : OPEN });
+const vertex = (covered: boolean, fade: readonly [number, number] = RAIN_FADE_NEAR): string => fill(wgsl(rainVertexSource), { varyings: VARYINGS, dripSpeed: f(DRIP.speed), dripWidth: f(DRIP.width), rainStretch: f(RAIN_STRETCH), rainLength0: f(RAIN_LENGTH[0]), rainLength1: f(RAIN_LENGTH[1]), dripLength: f(DRIP.length), rainFadeNear0: f(fade[0]), rainFadeNear1: f(fade[1]), rainFadeFar0: f(RAIN_FADE_FAR[0]), rainFadeFar1: f(RAIN_FADE_FAR[1]), rainSkyFade: f(RAIN_SKY_FADE), rainSkyRamp: f(RAIN_SKY_RAMP), cover: covered ? COVERED : OPEN });
 
 /**
  * The fragment stage: the Standard material's, with no light, an emissive
@@ -99,6 +100,11 @@ const FRAGMENT = fill(wgsl(rainFragmentSource), { varyings: VARYINGS, displayCur
 
 /** The stages' text, under a cover map and without one, for the tests that hold it to the game's. */
 export const RAIN_WGSL = { vertex: vertex(false), vertexCovered: vertex(true), fragment: FRAGMENT } as const;
+
+/** The vertex stage's text for a look's `near` (`LookRain.near`): the fade-in's start written in; the engine's own text where `look` is null or says the engine's start. */
+export function rainVertexWgsl(covered: boolean, look: RainLook | null): string {
+  return look === null || look.near === RAIN_FADE_NEAR[0] ? (covered ? RAIN_WGSL.vertexCovered : RAIN_WGSL.vertex) : vertex(covered, rainFadeNearAt(look.near));
+}
 
 /** What the rain reads from the frame's block under another name: the eye, the scene's fog and the display curve. Its
  * clocks (the folded time, the smoothed frame, the drift, the canopy's water) are the block's under their own. */
@@ -146,18 +152,19 @@ export type LiteRain = {
 /**
  * The tier's rain in `scene`, reading `frame`, the frame's block; hidden
  * until a frame draws a drop. Given `cover` its drops are under the map; on
- * a tier that draws drips, none is drawn without it.
+ * a tier that draws drips, none is drawn without it. A `look` (`LookRain`) changes the streaks' speed and colour and where they
+ * begin to show; null, the default, is the engine's own.
  */
 export function createLiteRain(
-  engine: EngineContext, scene: SceneContext, tier: QualityTier, cover: RainCover | null, frame: PluginUniformBlock, uploads?: FrameUploads, linear = false,
+  engine: EngineContext, scene: SceneContext, tier: QualityTier, cover: RainCover | null, frame: PluginUniformBlock, uploads?: FrameUploads, linear = false, look: RainLook | null = null,
 ): LiteRain {
-  const field = createRainField(tier);
+  const field = createRainField(tier, look);
   const instances = rainInstances(tier);
   const values = emptyRainStageUniforms();
   const own = stageOwn(values, RAIN_FRAME_READS);
   const material = createShaderMaterial({
     name: "rain",
-    vertexSource: stageReads(cover === null ? RAIN_WGSL.vertex : RAIN_WGSL.vertexCovered, RAIN_FRAME_READS),
+    vertexSource: stageReads(rainVertexWgsl(cover !== null, look), RAIN_FRAME_READS),
     fragmentSource: stageReads(onColourPath(FRAGMENT, linear), RAIN_FRAME_READS),
     attributes: ["position", "uv"],
     // The view is the scene's own (`frameBlock.ts`): no system uniform, so nothing is written for a camera that moves.
