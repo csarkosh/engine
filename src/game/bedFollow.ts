@@ -11,7 +11,7 @@ import {
 } from "./bedHeight.js";
 import type { QualityTier } from "./quality.js";
 
-/** Rows of the bed grid baked per frame: a whole 256² grid measured 260 to 295 ms. */
+/** Rows' worth of samples of the bed grid baked per frame (texels a row): a whole 256² grid measured 260 to 295 ms. */
 export const BED_ROWS_PER_FRAME = 1;
 
 export type BedFollow = {
@@ -57,8 +57,10 @@ export function createBedFollow(
     spacing,
     step(x, z) {
       let changed = false;
-      // The bed re-centres a row a frame into the spare grid (a whole 256²
-      // bake is 260 to 295 ms) and swaps in when complete.
+      // The bed re-centres into the spare grid, a row's worth of samples a frame
+      // (a whole 256² bake is 260 to 295 ms), copying what the held grid shares
+      // with the new square, and swaps in when complete. A bake that is dropped
+      // leaves the held grid as it was, so only a finished grid is ever a source.
       if (firstStep) {
         // The camera's real start is only known now: if it is outside the grid
         // made at creation, fill the whole grid at once (at load, before the
@@ -72,7 +74,7 @@ export function createBedFollow(
       // dropping on that would never let steady motion finish one.
       if (bake !== null && bedOutsideSquare(bake.originX, bake.originZ, texels, spacing, x, z)) bake = null;
       if (bake === null && bedNeedsRebake(grid, x, z)) {
-        const next = beginBake(spare, x, z);
+        const next = beginBake(spare, x, z, grid);
         // Where no body reaches the new square the current bed is kept: outside
         // it the ring's per-vertex depth stands in, and there is no water there.
         if (next.originX !== dryX || next.originZ !== dryZ) {
