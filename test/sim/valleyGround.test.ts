@@ -480,3 +480,44 @@ describe("the estuary and the valley, measured", () => {
     }
   }, timeLimit(120_000));
 });
+
+const shaped = await loadValleyWorld(plain({ beach: {}, valleys: {} }));
+const shapedOff = await loadValleyWorld(plain({ beach: {} }));
+
+describe("the valley under a place that asked for its beach's own relief", () => {
+  it("has exact derivatives over the beach's relief, which the valley is laid over, and is the same coast where no valley reaches", () => {
+    const rand = rng(61);
+    const e = 1e-3;
+    let checked = 0;
+    for (const seed of SEEDS) {
+      for (const k of [0, 1, -1]) {
+        const v = valleyOfWorld(shaped, seed, k);
+        for (let i = 0; i < 400; i++) {
+          // Mostly across the beach and the mouth, where the relief is.
+          const s = -150 + rand() * (i % 4 === 0 ? 3000 : 400);
+          profileInto(v, s);
+          const p = pointOf(v, s, (rand() - 0.5) * 2 * (PRO.wf + PRO.ws) * 1.05);
+          const here = shaped.sample(seed, p.x, p.z);
+          const off = shapedOff.sample(seed, p.x, p.z);
+          const offX = (shapedOff.sample(seed, p.x + e, p.z).h - shapedOff.sample(seed, p.x - e, p.z).h) / (2 * e);
+          const offZ = (shapedOff.sample(seed, p.x, p.z + e).h - shapedOff.sample(seed, p.x, p.z - e).h) / (2 * e);
+          if (Math.abs(offX - off.dx) / (1 + Math.abs(off.dx)) > 1e-5 || Math.abs(offZ - off.dz) / (1 + Math.abs(off.dz)) > 1e-5) continue;
+          const fdx = (shaped.sample(seed, p.x + e, p.z).h - shaped.sample(seed, p.x - e, p.z).h) / (2 * e);
+          const fdz = (shaped.sample(seed, p.x, p.z + e).h - shaped.sample(seed, p.x, p.z - e).h) / (2 * e);
+          if (Math.abs(fdx - here.dx) / (1 + Math.abs(here.dx)) > 1e-5 || Math.abs(fdz - here.dz) / (1 + Math.abs(here.dz)) > 1e-5) throw new Error(`seed ${seed} valley ${k} at ${p.x}, ${p.z}`);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(2500);
+    // Where no valley reaches, the shaped coast is the shaped coast, to the bit.
+    for (let i = 0; i < 3000; i++) {
+      const z = 4000 + rand() * 1000;
+      const x = -450 + rand() * 300;
+      const a = shaped.sample(20261121, x, z);
+      const b = shapedOff.sample(20261121, x, z);
+      if (Math.abs(z - (shaped.olympic.valleyZAt(20261121, 1) as number)) < 1790) continue;
+      expect(Object.is(a.h, b.h) && Object.is(a.dx, b.dx) && Object.is(a.dz, b.dz)).toBe(true);
+    }
+  }, timeLimit(120_000));
+});
