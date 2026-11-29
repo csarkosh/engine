@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { ENGINE_LOOK, gameLook, lookRain } from "../../src/game/gameLook.js";
+import { ENGINE_LOOK, ENGINE_RAIN_LOOK, gameLook, lookRain } from "../../src/game/gameLook.js";
 import { LENS } from "../../src/game/lensParams.js";
 import { lensStrengthUnder } from "../../src/game/lensParams.js";
 import { RAIN_WGSL, rainVertexWgsl } from "../../src/game/lite/rain.js";
@@ -44,7 +44,7 @@ describe("a look with no rain of its own", () => {
   it("gives the stage's own text for a null look or the engine's own start", () => {
     expect(rainVertexWgsl(false, null)).toBe(RAIN_WGSL.vertex);
     expect(rainVertexWgsl(true, null)).toBe(RAIN_WGSL.vertexCovered);
-    expect(rainVertexWgsl(true, { speed: 0.5, light: 0.5, near: 0.6, lens: 2 })).toBe(RAIN_WGSL.vertexCovered);
+    expect(rainVertexWgsl(true, { ...ENGINE_RAIN_LOOK, speed: 0.5, light: 0.5, near: 0.6, lens: 2, alpha: 0.5, ripples: 1, splashes: 40, lensFloor: 0.3 })).toBe(RAIN_WGSL.vertexCovered);
   });
 
   it("steps a field the same with a null look and with none", () => {
@@ -64,8 +64,8 @@ describe("a look with no rain of its own", () => {
 
 describe("a look's rain numbers", () => {
   it("are held to their ranges", () => {
-    expect(lookRain({ speed: 0, light: 5, near: 99, lens: 9 })).toEqual({ speed: 0.1, light: 1, near: 8, lens: 3 });
-    expect(lookRain({ near: -1 })).toEqual({ speed: 1, light: 0, near: 0, lens: 1 });
+    expect(lookRain({ speed: 0, light: 5, near: 99, lens: 9 })).toEqual({ ...ENGINE_RAIN_LOOK, speed: 0.1, light: 1, near: 8, lens: 3 });
+    expect(lookRain({ near: -1 })).toEqual({ ...ENGINE_RAIN_LOOK, near: 0 });
   });
 });
 
@@ -107,7 +107,7 @@ describe("the near start", () => {
 
   it("is written into the vertex stage and nowhere else", () => {
     const own = rainVertexWgsl(true, null);
-    const near = rainVertexWgsl(true, { speed: 1, light: 0, near: 3, lens: 1 });
+    const near = rainVertexWgsl(true, { ...ENGINE_RAIN_LOOK, near: 3 });
     expect(near).not.toBe(own);
     expect(near).toContain("smoothstep(3.0,3.9");
     expect(own).toContain("smoothstep(0.6,1.5");

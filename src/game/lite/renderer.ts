@@ -442,7 +442,7 @@ import { postFeaturesFor } from "../postParams.js";
 import { fittingBed, fittingFeatureTable, fittingLake, fittingOcean, fittingRings, fittingWaterBump, fittingWaterRings } from "../preparedScene.js";
 import { QUALITY, detectTier } from "../quality.js";
 import type { RainLamp } from "../rainField.js";
-import { RAIN_MAP } from "../rainParams.js";
+import { RAIN_MAP, splashMapAhead } from "../rainParams.js";
 import { renderScaleRuns } from "../renderScale.js";
 import type { FreecamView, RendererOptions, WorldRenderer } from "../rendererTypes.js";
 import type { RenderCloudPath, RenderGame, RenderLamp, RenderPlayer, RenderState } from "./renderGame.js";
@@ -730,6 +730,9 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   const postFeatures = postFeaturesFor(tier, true, look.glow);
   // The look's rain, null where it says nothing the engine does not: the streaks, their colour and the lens read it.
   const rainLook = lookRain(look.rain);
+  // How far ahead of the eye the cover map stands, for a look's splashes that reach past it; and the place it follows then.
+  const mapAhead = splashMapAhead(rainLook === null ? 0 : rainLook.splashes);
+  const coverAhead = { x: 0, y: 0, z: 0 };
   const chained = postFeatures.pipeline;
   const cloudSteps = forest !== null ? cloudStepsFor(postFeatures) : 0;
   /** The cloud as the chain marches it (`cloudUniforms`): the materials march none where there is a chain. */
@@ -1180,7 +1183,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           remove: (mesh) => panorama.own.remove(mesh),
         };
     const rain = createLiteRain(engine, scene, tier, rainMap, shared, uploads, chained, rainLook);
-    const splash = rainMap === null ? null : createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained);
+    const splash = rainMap === null ? null : createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained, rainLook === null ? 0 : rainLook.splashes);
     // Their clocks ride in the frame's block.
     frameValues.clocks = [motes?.clocks, rain.clocks, splash?.clocks].filter((clocks): clocks is StageRecord => clocks !== undefined);
     const coverAs = (kind: "terrain" | "hard" | "water"): CoverRegistry | undefined =>
@@ -1401,7 +1404,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       sea = createLiteSea(engine, scene, forest.seed, tier, {
         start, waterLevel, bed, air, shared,
         rings: fittingWaterRings(prepared, forest.seed, start.x, start.z), ocean: fittingOcean(prepared, forest.seed, tier),
-        bump: fittingWaterBump(prepared, forest.seed), uploads, fft: seaFft, behind, water: look.water,
+        bump: fittingWaterBump(prepared, forest.seed), uploads, fft: seaFft, behind, water: look.water, ripples: rainLook?.ripples,
         cover: rainMap === null ? undefined : { add: (mesh, place) => rainMap.register(mesh, "water", place), remove: (mesh) => rainMap.unregister(mesh), show: (mesh, shown) => rainMap.show(mesh, shown) },
       });
       // The spray of the plunges, on the tier whose sea is the cascades': thrown along the swell's travel while the
@@ -1941,7 +1944,13 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           rainLamp.b = lensLamp.state.colour.b;
           // The cover map is drawn with this frame only if a drop or a ring reads it; then the rain, and the
           // splashes on the map.
-          coverDrawn = standing.rainMap?.update(coverAt, standing.rain.reads(weather)) ?? false;
+          if (mapAhead > 0) {
+            // Along the camera's heading, (sin yaw, 0, cos yaw), as the streaks' box is placed.
+            coverAhead.x = coverAt.x + Math.sin(pose.yaw) * mapAhead;
+            coverAhead.y = coverAt.y;
+            coverAhead.z = coverAt.z + Math.cos(pose.yaw) * mapAhead;
+          }
+          coverDrawn = standing.rainMap?.update(mapAhead > 0 ? coverAhead : coverAt, standing.rain.reads(weather)) ?? false;
           rainFrame.yaw = pose.yaw;
           rainFrame.dt = dt;
           rainFrame.exposure = shownExposure();
@@ -2131,7 +2140,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
         // the eye is turned to (Day Hike's stare, with a death's closing dark riding it).
         const stared = side.stare(state, localId, pose, axes, dt);
         // Rain on the lens: strongest looking up, smoothed over a second.
-        lensStrength = lensSmooth(lensStrength, lensStrengthUnder(weather.rain, pose.pitch, rainLook === null ? 1 : rainLook.lens), dt);
+        lensStrength = lensSmooth(lensStrength, lensStrengthUnder(weather.rain, pose.pitch, rainLook === null ? 1 : rainLook.lens, rainLook === null ? 0 : rainLook.lensFloor), dt);
         // The chain's grade for the frame: before the sky's first slices there is no night factor, and the day's 0
         // stands in, for frames no one sees. The dark as the game's side stepped it rides the grade on a tier with a
         // chain, the veil's and the exposure's on a tier with none.

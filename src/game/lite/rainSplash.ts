@@ -35,7 +35,7 @@ import {
 import type { AtmosphereRecord } from "../atmosphereParams.js";
 import type { QualityTier } from "../quality.js";
 import type { RainLamp } from "../rainField.js";
-import { RAIN_MAP, SPLASH, SPLASH_CYCLES } from "../rainParams.js";
+import { RAIN_MAP, SPLASH, SPLASH_CYCLES, SPLASH_LOOK, splashLookGain } from "../rainParams.js";
 import { emptySplashStageUniforms, splashInstances, splashStageUniforms, splashUniforms, splashesDrawn } from "../splashField.js";
 import type { WeatherParams } from "../weather.js";
 import { DISPLAY_CURVE_WGSL, onColourPath } from "./displayCurve.js";
@@ -48,6 +48,11 @@ import { shaderUniformDecls, shaderUniformWriter } from "./shaderUniforms.js";
 import varyingsSource from "../shaders/rainSplash/varyings.wgsl?raw";
 import rainSplashVertexSource from "../shaders/rainSplash/rainSplash.vertex.wgsl?raw";
 import rainSplashFragmentSource from "../shaders/rainSplash/rainSplash.fragment.wgsl?raw";
+import discSource from "../shaders/rainSplash/disc.wgsl?raw";
+import wedgeSource from "../shaders/rainSplash/wedge.wgsl?raw";
+import growSource from "../shaders/rainSplash/grow.wgsl?raw";
+import ringSource from "../shaders/rainSplash/ring.wgsl?raw";
+import ringSoftSource from "../shaders/rainSplash/ringSoft.wgsl?raw";
 import { fill, wgsl } from "../shaders/shaderText.js";
 
 const f = wgslFloat;
@@ -63,7 +68,16 @@ const VARYINGS =
  * fog's distance in the view's space. The map is read at the ring's texel,
  * as the game's sampler reads it: the nearest, at the base level.
  */
-const VERTEX = fill(wgsl(rainSplashVertexSource), { varyings: VARYINGS, splashLife: f(SPLASH.life), splashCycles: f(SPLASH_CYCLES), splashRadius: f(SPLASH.radius), rainMapTexels: f(RAIN_MAP.texels), rainMapLast: f(RAIN_MAP.texels - 1), splashSize0: f(SPLASH.size[0]), splashSize1: f(SPLASH.size[1]) });
+const vertex = (reach: number): string => fill(wgsl(rainSplashVertexSource), {
+  varyings: VARYINGS, splashLife: f(SPLASH.life), splashCycles: f(SPLASH_CYCLES), rainMapTexels: f(RAIN_MAP.texels), rainMapLast: f(RAIN_MAP.texels - 1),
+  splashSize0: f(SPLASH.size[0]), splashSize1: f(SPLASH.size[1]),
+  // The engine's disc round the eye; under a look's reach, the view's wedge out to it, each ring grown to a few pixels and stronger (`SPLASH_LOOK`).
+  place: reach > 0 ? fill(wgsl(wedgeSource), { splashReach: f(reach), splashWedge: f(SPLASH_LOOK.wedge) }) : fill(wgsl(discSource), { splashRadius: f(SPLASH.radius) }),
+  growDef: reach > 0 ? fill(wgsl(growSource), { splashMinPixels: f(SPLASH_LOOK.minPixels), splashSize0: f(SPLASH.size[0]), splashSize1: f(SPLASH.size[1]) }) : "",
+  grow: reach > 0 ? "*sGrow" : "",
+  growAlpha: reach > 0 ? `*${f(SPLASH_LOOK.alpha)}` : "",
+});
+const VERTEX = vertex(0);
 
 /**
  * The fragment stage: the Standard material's, with no light, no texture, an
@@ -71,10 +85,21 @@ const VERTEX = fill(wgsl(rainSplashVertexSource), { varyings: VARYINGS, splashLi
  * in Babylon.js's order, and the splash plugin's ring before the colour is
  * written.
  */
-const FRAGMENT = fill(wgsl(rainSplashFragmentSource), { varyings: VARYINGS, displayCurve: DISPLAY_CURVE_WGSL });
+const fragment = (soft: boolean): string => fill(wgsl(rainSplashFragmentSource), { varyings: VARYINGS, displayCurve: DISPLAY_CURVE_WGSL, ring: wgsl(soft ? ringSoftSource : ringSource) });
+const FRAGMENT = fragment(false);
 
 /** The stages' text, for the tests that hold it to the game's. */
 export const SPLASH_WGSL = { vertex: VERTEX, fragment: FRAGMENT } as const;
+
+/**
+ * The stages' text under a look's splash reach (`LookRain.splashes`, metres; 0 for none): the engine's own at 0; else the rings
+ * thrown over the view's wedge out to the reach (its heading the view's, from the projection's depth row), grown to at least
+ * `SPLASH_LOOK.minPixels` across and `SPLASH_LOOK.alpha` times as strong, and their line widened to a pixel and a half where it
+ * is thinner, so a far ring is a soft speck and not a broken one.
+ */
+export function splashWgsl(reach: number): { readonly vertex: string; readonly fragment: string } {
+  return reach > 0 ? { vertex: vertex(reach), fragment: fragment(true) } : SPLASH_WGSL;
+}
 
 /** What the splashes read from the frame's block under another name: the eye, the scene's fog and the display curve.
  * Their clock is the block's under its own. */
@@ -111,18 +136,20 @@ export type LiteRainSplash = {
 };
 
 /** The tier's splashes in `scene` on the map `cover`, reading `frame`, the frame's block; hidden until a frame draws a
- * ring; null on a tier that draws none. */
+ * ring; null on a tier that draws none. `reach` is a look's (`LookRain.splashes`, metres): 0, the engine's disc round the eye. */
 export function createLiteRainSplash(
-  engine: EngineContext, scene: SceneContext, tier: QualityTier, cover: RainCover, frame: PluginUniformBlock, uploads?: FrameUploads, linear = false,
+  engine: EngineContext, scene: SceneContext, tier: QualityTier, cover: RainCover, frame: PluginUniformBlock, uploads?: FrameUploads, linear = false, reach = 0,
 ): LiteRainSplash | null {
-  const instances = splashInstances(tier);
+  const gain = splashLookGain(reach);
+  const stages = splashWgsl(reach);
+  const instances = splashInstances(tier, gain);
   if (instances.count === 0) return null;
   const values = emptySplashStageUniforms();
   const own = stageOwn(values, SPLASH_FRAME_READS);
   const material = createShaderMaterial({
     name: "rainSplash",
-    vertexSource: stageReads(VERTEX, SPLASH_FRAME_READS),
-    fragmentSource: stageReads(onColourPath(FRAGMENT, linear), SPLASH_FRAME_READS),
+    vertexSource: stageReads(stages.vertex, SPLASH_FRAME_READS),
+    fragmentSource: stageReads(onColourPath(stages.fragment, linear), SPLASH_FRAME_READS),
     attributes: ["position"],
     // The view is the scene's own (`frameBlock.ts`): no system uniform, so nothing is written for a camera that moves.
     uniforms: shaderUniformDecls(own),
@@ -156,7 +183,7 @@ export function createLiteRainSplash(
       return shown;
     },
     update(w, frame) {
-      const count = splashesDrawn(w, tier, true);
+      const count = splashesDrawn(w, tier, true, gain);
       if (count !== shown) {
         let visible = false;
         if (count > 0) {

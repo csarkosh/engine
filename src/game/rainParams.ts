@@ -56,6 +56,9 @@ export const RAIN_CLASSES: readonly RainClass[] = [
 export const RAIN_STRETCH = 1.5;
 /** The length's clamp, metres. */
 export const RAIN_LENGTH: readonly [number, number] = [0.08, 0.5];
+/** Under a look's `width` (`LookRain.width`), the fewest pixels a streak is drawn across; one thinner is drawn this wide and
+ * fainter by the share it is under it, so a thin streak far off stays one faint line instead of breaking into dashes. */
+export const RAIN_MIN_PIXELS = 1;
 /** Alpha fades in across this range from the eye, so no quad fills the screen. A look's `near` (`LookRain.near`) moves the start and keeps the range's width. */
 export const RAIN_FADE_NEAR: readonly [number, number] = [0.6, 1.5];
 /** And out across this, before the box's far face at 12 m. */
@@ -231,9 +234,35 @@ export function splashFold(seconds: number): number {
   return seconds - Math.floor(seconds / SPLASH_FOLD_S) * SPLASH_FOLD_S;
 }
 
-/** The splashes drawn at a rain value: `round(rain × tier)`. */
-export function splashCountUnder(rain: number, tier: QualityTier): number {
-  return Math.round(clamp01(rain) * SPLASH_TIERS[tier]);
+/** The splashes drawn at a rain value: `round(rain × tier)`, times `gain` (`splashLookGain`; 1, the engine's own). */
+export function splashCountUnder(rain: number, tier: QualityTier, gain = 1): number {
+  return Math.round(clamp01(rain) * (gain === 1 ? SPLASH_TIERS[tier] : Math.round(SPLASH_TIERS[tier] * gain)));
+}
+
+/**
+ * The splashes under a look's `splashes` (`LookRain.splashes`, a reach in metres): thrown over the view's wedge, `wedge` radians
+ * either side of the camera's heading, from the eye out to the reach, at the same spread per square metre as the engine's disc,
+ * which takes `wedge × reach² / (π × SPLASH.radius²)` times as many, to `most` times the tier's. A ring is drawn at least
+ * `minPixels` across, grown with the distance past where it would be less, and `alpha` times as strong as the engine's: a far
+ * splash is a fleck that has to show through the fog and the grade.
+ */
+export const SPLASH_LOOK = { wedge: 1, most: 16, minPixels: 4, alpha: 2 } as const;
+
+/** How many times the tier's splashes a look's reach throws (`SPLASH_LOOK`): 1 where it has none. */
+export function splashLookGain(reach: number): number {
+  if (reach <= 0) return 1;
+  return Math.min(SPLASH_LOOK.most, Math.max(1, (SPLASH_LOOK.wedge * reach * reach) / (Math.PI * SPLASH.radius * SPLASH.radius)));
+}
+
+/**
+ * How far ahead of the eye, along its heading, the cover map stands under a look's splash reach, metres: far enough that the
+ * map's far edge is at the reach, and no further than keeps the streaks' box (RAIN_BOX, which reaches from `forward - z / 2`
+ * behind the eye) inside its near edge. 0 where the look has no reach, and while the reach is inside the map round the eye.
+ */
+export function splashMapAhead(reach: number): number {
+  if (reach <= 0) return 0;
+  const most = RAIN_MAP.extent / 2 + (RAIN_BOX.forward - RAIN_BOX.z / 2);
+  return Math.min(most, Math.max(0, reach - RAIN_MAP.extent / 2));
 }
 
 /**

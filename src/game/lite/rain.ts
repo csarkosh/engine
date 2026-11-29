@@ -49,7 +49,9 @@ import {
   type RainLamp,
 } from "../rainField.js";
 import type { RainLook } from "../gameLook.js";
-import { DRIP, RAIN_FADE_FAR, RAIN_FADE_NEAR, RAIN_LENGTH, RAIN_MAP, RAIN_SKY_FADE, RAIN_SKY_RAMP, RAIN_STRETCH, dripCountUnder, rainCountUnder, rainFadeNearAt } from "../rainParams.js";
+import {
+  DRIP, RAIN_FADE_FAR, RAIN_FADE_NEAR, RAIN_LENGTH, RAIN_MAP, RAIN_MIN_PIXELS, RAIN_SKY_FADE, RAIN_SKY_RAMP, RAIN_STRETCH, dripCountUnder, rainCountUnder, rainFadeNearAt,
+} from "../rainParams.js";
 import type { WeatherParams } from "../weather.js";
 import type { WindRecord } from "../windParams.js";
 import { DISPLAY_CURVE_WGSL, onColourPath } from "./displayCurve.js";
@@ -63,6 +65,7 @@ import coveredSource from "../shaders/rain/covered.wgsl?raw";
 import openSource from "../shaders/rain/open.wgsl?raw";
 import rainVertexSource from "../shaders/rain/rain.vertex.wgsl?raw";
 import rainFragmentSource from "../shaders/rain/rain.fragment.wgsl?raw";
+import thinSource from "../shaders/rain/thin.wgsl?raw";
 import { fill, wgsl } from "../shaders/shaderText.js";
 
 const f = wgslFloat;
@@ -88,7 +91,20 @@ const OPEN = wgsl(openSource);
  * and the fog's distance in the view's space. A drip past the share shown
  * is put outside the view.
  */
-const vertex = (covered: boolean, fade: readonly [number, number] = RAIN_FADE_NEAR): string => fill(wgsl(rainVertexSource), { varyings: VARYINGS, dripSpeed: f(DRIP.speed), dripWidth: f(DRIP.width), rainStretch: f(RAIN_STRETCH), rainLength0: f(RAIN_LENGTH[0]), rainLength1: f(RAIN_LENGTH[1]), dripLength: f(DRIP.length), rainFadeNear0: f(fade[0]), rainFadeNear1: f(fade[1]), rainFadeFar0: f(RAIN_FADE_FAR[0]), rainFadeFar1: f(RAIN_FADE_FAR[1]), rainSkyFade: f(RAIN_SKY_FADE), rainSkyRamp: f(RAIN_SKY_RAMP), cover: covered ? COVERED : OPEN });
+const vertex = (covered: boolean, fade: readonly [number, number] = RAIN_FADE_NEAR, length = 1, thin = false): string => fill(wgsl(rainVertexSource), {
+  varyings: VARYINGS, dripSpeed: f(DRIP.speed), dripWidth: f(DRIP.width), rainStretch: f(RAIN_STRETCH * length), rainLength0: f(RAIN_LENGTH[0]), rainLength1: f(RAIN_LENGTH[1] * length),
+  dripLength: f(DRIP.length), rainFadeNear0: f(fade[0]), rainFadeNear1: f(fade[1]), rainFadeFar0: f(RAIN_FADE_FAR[0]), rainFadeFar1: f(RAIN_FADE_FAR[1]),
+  rainSkyFade: f(RAIN_SKY_FADE), rainSkyRamp: f(RAIN_SKY_RAMP), cover: covered ? COVERED : OPEN,
+  // A thin streak's least width on the screen (`THIN`), and its alpha by the share it is under it; nothing in the engine's own.
+  thin: thin ? `\n${THIN}` : "", width: thin ? "rThinW" : "rWidth", thinAlpha: thin ? "*rThin" : "",
+});
+
+/**
+ * Under a look's `width`: the streak drawn at least RAIN_MIN_PIXELS across, the pixel's size at the drop's distance found from the
+ * view's projection (the second row of the view and projection is the view's up row times its vertical scale, and the view's
+ * rows are unit) and the frame's height in pixels (the frame's block's `fadeRows`).
+ */
+const THIN = fill(wgsl(thinSource), { minPixels: f(RAIN_MIN_PIXELS) });
 
 /**
  * The fragment stage: the Standard material's, with no light, an emissive
@@ -101,9 +117,11 @@ const FRAGMENT = fill(wgsl(rainFragmentSource), { varyings: VARYINGS, displayCur
 /** The stages' text, under a cover map and without one, for the tests that hold it to the game's. */
 export const RAIN_WGSL = { vertex: vertex(false), vertexCovered: vertex(true), fragment: FRAGMENT } as const;
 
-/** The vertex stage's text for a look's `near` (`LookRain.near`): the fade-in's start written in; the engine's own text where `look` is null or says the engine's start. */
+/** The vertex stage's text for a look's `near`, `length` and `width` (`LookRain`): the fade-in's start and the length's stretch
+ * and cap written in, and a thin streak's least width; the engine's own text where `look` is null or says the engine's three. */
 export function rainVertexWgsl(covered: boolean, look: RainLook | null): string {
-  return look === null || look.near === RAIN_FADE_NEAR[0] ? (covered ? RAIN_WGSL.vertexCovered : RAIN_WGSL.vertex) : vertex(covered, rainFadeNearAt(look.near));
+  if (look === null || (look.near === RAIN_FADE_NEAR[0] && look.length === 1 && look.width === 1)) return covered ? RAIN_WGSL.vertexCovered : RAIN_WGSL.vertex;
+  return vertex(covered, rainFadeNearAt(look.near), look.length, look.width !== 1);
 }
 
 /** What the rain reads from the frame's block under another name: the eye, the scene's fog and the display curve. Its

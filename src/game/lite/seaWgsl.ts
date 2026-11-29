@@ -104,6 +104,9 @@ import lookSkylineSource from "../shaders/sea/lookSkyline.wgsl?raw";
 import lookDeepSource from "../shaders/sea/lookDeep.wgsl?raw";
 import lookDeepThroughSource from "../shaders/sea/lookDeepThrough.wgsl?raw";
 import lookDeepBlendSource from "../shaders/sea/lookDeepBlend.wgsl?raw";
+import rainNormalSource from "../shaders/sea/rainNormal.wgsl?raw";
+import lookRainNormalSource from "../shaders/sea/lookRainNormal.wgsl?raw";
+import lookRainSource from "../shaders/sea/lookRain.wgsl?raw";
 import type { SeaWaterLook } from "../gameLook.js";
 import { fill, wgsl } from "../shaders/shaderText.js";
 
@@ -119,7 +122,20 @@ export type SeaLook = {
   through?: boolean;
   /** A game's sea that catches the light (`GameLook.water`, held to its ranges by `lookWater`); absent, the game's own text. */
   water?: SeaWaterLook;
+  /** How hard the rain's far rings tilt the sea (`LookRain.ripples`, `SEA_RAIN_FAR`); absent or 0, the game's own text. */
+  ripples?: number;
 };
+
+/**
+ * The rain's rings on the sea past where the game's are a pixel (`LookRain.ripples`): a lattice of cells `cell` metres wide where
+ * the pixel is small, each holding one ring at a time, a ring living `life` seconds, its crest growing out to `radius` of its cell
+ * and `rim` of a cell wide. Further off the cells double, an octave at a time, so a cell stays about `pixels` pixels wide (the
+ * pixel the geometric mean of the screen's two steps over the water), the two octaves either side of that blended; and the game's
+ * own rings are taken out over the first octave as these come in. A ring's place is new each life, in its cell; a share of
+ * cells, more as it rains harder, has one. `life` divides the sea's clock's fold of 3600 s into a whole number of lives, and
+ * that number of 64-life cycles, so the fold moves no ring.
+ */
+export const SEA_RAIN_FAR = { cell: 0.4, pixels: 40, life: 0.75, radius: 0.3, rim: 0.08, tilt: 6 } as const;
 
 const mod = (x: string, y: string): string => `(${x}-${y}*floor((${x})/${y}))`;
 
@@ -236,7 +252,9 @@ export function seaLightsWgsl(look: SeaLook): string {
   const cap = look.loop
     ? wgsl(lightsCapSource)
     : `wOceanCap=oceanCapCells(input.vOceanXZ,wOceanPixel,wWindShare);`;
-  return fill(wgsl(lightsSource), { wind, steep, extra, variance, through: look.through === true ? waterThroughWgsl(false) : `
+  const ripples = look.ripples ?? 0;
+  const rain = ripples > 0 ? fill(wgsl(lookRainNormalSource), { rainTime: mod("material.seaTime", "3600.0") }) : wgsl(rainNormalSource);
+  return fill(wgsl(lightsSource), { rain, wind, steep, extra, variance, through: look.through === true ? waterThroughWgsl(false) : `
 alpha=1.0-(1.0-wF)*exp(-2.0*wKdMean*wDepth);`, cap, transmit: look.through === true ? `
 wTransmit*=1.0-wFoam;` : "", deep, gloss: water === null ? "" : `\n${wgsl(lookGlossSource)}` });
 }
@@ -252,6 +270,15 @@ export function seaComposeWgsl(look: SeaLook): string {
   const water = look.water;
   const reflect = water === undefined ? "" : `\n${wgsl(water.skyline > 0 ? lookSkylineSource : lookReflectSource)}`;
   return fill(wgsl(composeSource), { reflect });
+}
+
+/** The far rings' constants and functions (`SEA_RAIN_FAR`), among the fragment's definitions after the game's rings; nothing where the look has no `ripples`. */
+export function seaRainLookDefsWgsl(look: SeaLook): string {
+  const ripples = look.ripples ?? 0;
+  if (ripples <= 0) return "";
+  const f = (value: number): string => value.toFixed(4);
+  const far = SEA_RAIN_FAR;
+  return fill(wgsl(lookRainSource), { cell: f(far.cell), pixels: f(far.pixels), life: f(far.life), radius: f(far.radius), rim: f(far.rim), gain: f(ripples * far.tilt) });
 }
 
 /**

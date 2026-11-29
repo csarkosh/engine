@@ -42,7 +42,7 @@ import { frameReads } from "./frameBlock.js";
 import { WATER_PRIORITY } from "./lakePlugin.js";
 import { uniformFields, writeUniforms, type UniformField } from "./pluginUniforms.js";
 import {
-  SEA_ALBEDO_WGSL, SEA_BUMP_WGSL, SEA_LIP_SHAPE_WGSL, SEA_LIP_VERTEX_WGSL, SEA_RAIN_WGSL, SEA_VERTEX_WGSL, seaComposeWgsl, seaLightsWgsl, seaLookDefsWgsl,
+  SEA_ALBEDO_WGSL, SEA_BUMP_WGSL, SEA_LIP_SHAPE_WGSL, SEA_LIP_VERTEX_WGSL, SEA_RAIN_WGSL, SEA_VERTEX_WGSL, seaComposeWgsl, seaLightsWgsl, seaLookDefsWgsl, seaRainLookDefsWgsl,
   seaRestVertexWgsl, seaShadeWgsl, seaSurfaceWgsl,
   type SeaLook,
 } from "./seaWgsl.js";
@@ -111,12 +111,13 @@ export function seaPlugin(uniforms: SeaUniforms, textures: SeaTextures, shared: 
     defines: {
       loop: look.loop, bump: look.bump, ...(fft ? { fft } : {}), ...(lip !== null ? { lip: true } : {}), ...(behind !== null ? { through: true } : {}),
       ...(look.water !== undefined ? { waterGloss: look.water.gloss, waterRipple: look.water.ripple, waterReflect: look.water.reflect, waterChop: look.water.chop, waterSkyline: look.water.skyline, waterDeep: look.water.deep, waterHaze: look.water.haze } : {}),
+      ...(look.ripples !== undefined && look.ripples > 0 ? { rainRipples: look.ripples } : {}),
     },
     getFragmentDirectives: () => wgsl(derivativeUniformitySource),
     getCustomCode: (stage) =>
       stage === "fragment"
         ? {
-          CUSTOM_FRAGMENT_DEFINITIONS: frameReads(WATER_DEFS_WGSL + SEA_RAIN_WGSL + (behind !== null ? WATER_THROUGH_DEFS_WGSL : "")) + surface + frameReads(seaShadeWgsl(look)) + seaLookDefsWgsl(look),
+          CUSTOM_FRAGMENT_DEFINITIONS: frameReads(WATER_DEFS_WGSL + SEA_RAIN_WGSL + seaRainLookDefsWgsl(look) + (behind !== null ? WATER_THROUGH_DEFS_WGSL : "")) + surface + frameReads(seaShadeWgsl(look)) + seaLookDefsWgsl(look),
           CUSTOM_FRAGMENT_BEFORE_LIGHTS: frameReads((look.bump ? SEA_BUMP_WGSL : SEA_ALBEDO_WGSL) + seaLightsWgsl(look) + WATER_SPLIT_WGSL),
           CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: seaComposeWgsl(look),
           // After the air's fog, which is laid at the point before.

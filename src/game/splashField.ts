@@ -49,9 +49,9 @@ export function emptySplashUniforms(): SplashUniforms {
   };
 }
 
-/** The rings drawn under `w` on `tier`: the rain value's share of the tier's, none without a map to land on. */
-export function splashesDrawn(w: WeatherParams, tier: QualityTier, hasMap: boolean): number {
-  return hasMap ? splashCountUnder(w.rain, tier) : 0;
+/** The rings drawn under `w` on `tier`: the rain value's share of the tier's (times a look's `gain`, `splashLookGain`), none without a map to land on. */
+export function splashesDrawn(w: WeatherParams, tier: QualityTier, hasMap: boolean, gain = 1): number {
+  return hasMap ? splashCountUnder(w.rain, tier, gain) : 0;
 }
 
 /**
@@ -93,13 +93,13 @@ export function splashUniforms(
 export const SPLASH_INSTANCE_FLOATS = 16;
 
 /**
- * The tier's rings as the instances of one mesh, for a renderer whose
+ * The tier's rings (times a look's `gain`, `splashLookGain`) as the instances of one mesh, for a renderer whose
  * instances carry a matrix alone: an instance's first four floats are the
  * ring's seed as `rainSeeds` makes it (three hashes and a size factor), the
  * rest nothing.
  */
-export function splashInstances(tier: QualityTier): { data: Float32Array; count: number } {
-  const count = SPLASH_TIERS[tier];
+export function splashInstances(tier: QualityTier, gain = 1): { data: Float32Array; count: number } {
+  const count = gain === 1 ? SPLASH_TIERS[tier] : Math.round(SPLASH_TIERS[tier] * gain);
   const data = new Float32Array(count * SPLASH_INSTANCE_FLOATS);
   const seeds = rainSeeds(count, SPLASH_SEED);
   for (let i = 0; i < count; i++) data.set(seeds.subarray(i * 4, i * 4 + 4), i * SPLASH_INSTANCE_FLOATS);

@@ -120,6 +120,8 @@ export type SeaOptions = {
   behind?: WaterBehind;
   /** A sea that catches the light (`GameLook.water`); absent, or every number the engine's own, the sea's text is the engine's. */
   water?: LookWater;
+  /** The rain's far rings (`LookRain.ripples`, `SEA_RAIN_FAR`); absent or 0, the sea's text is the engine's. */
+  ripples?: number;
   uploads?: FrameUploads;
 };
 
@@ -205,7 +207,9 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
   const readLook: SeaLook = behind === null ? windLook : { ...windLook, through: true };
   // A game's sea of its own, where its look asks for one: the sea and its lip's curl are drawn with it.
   const water = lookWater(options.water);
-  const look: SeaLook = water === null ? readLook : { ...readLook, water };
+  const watered: SeaLook = water === null ? readLook : { ...readLook, water };
+  // And the rain's far rings on it, where the look asks for them.
+  const look: SeaLook = options.ripples === undefined || options.ripples <= 0 ? watered : { ...watered, ripples: options.ripples };
 
   // The swell and the wind sea, the edge on the cove, and the surface's numbers.
   const ocean = createOceanFrame(seed, tier, options.ocean);

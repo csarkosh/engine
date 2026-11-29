@@ -103,9 +103,10 @@ export function rainLit(milk: readonly [number, number, number], light: number, 
 
 /**
  * A volume's record in a box of `box`: the classes' lanes and the map's extent set, the rest as a plugin starts. `speeds` are the
- * classes' fall speeds where a look's (`rainSpeedsUnder`) are not the engine's own.
+ * classes' fall speeds where a look's (`rainSpeedsUnder`) are not the engine's own; `width` and `alpha` multiply the classes'
+ * widths and alphas (`LookRain.width`, `LookRain.alpha`), the engine's own at 1.
  */
-export function emptyRainUniforms(box: { x: number; y: number; z: number } = RAIN_BOX, speeds?: readonly [number, number, number, number]): RainUniforms {
+export function emptyRainUniforms(box: { x: number; y: number; z: number } = RAIN_BOX, speeds?: readonly [number, number, number, number], width = 1, alpha = 1): RainUniforms {
   const lane = (of: (c: (typeof RAIN_CLASSES)[number]) => number): [number, number, number, number] =>
     [of(RAIN_CLASSES[0]!), of(RAIN_CLASSES[1]!), of(RAIN_CLASSES[2]!), of(RAIN_CLASSES[3]!)];
   return {
@@ -120,8 +121,8 @@ export function emptyRainUniforms(box: { x: number; y: number; z: number } = RAI
     rainLampDir: [0, 0, 1],
     rainLamp: [0, 1],
     rainSpeeds: speeds === undefined ? lane((c) => c.speed) : [speeds[0], speeds[1], speeds[2], speeds[3]],
-    rainWidths: lane((c) => c.width),
-    rainAlphas: lane((c) => c.alpha),
+    rainWidths: lane((c) => (width === 1 ? c.width : c.width * width)),
+    rainAlphas: lane((c) => (alpha === 1 ? c.alpha : c.alpha * alpha)),
     rainMapCentre: [0, 0],
     rainMapExtent: [RAIN_MAP.extent],
     rainCanopyWater: [0],
@@ -158,12 +159,13 @@ export type RainField = {
   ): boolean;
 };
 
-/** What a look changes of the field: the streaks' speed multiplier and the colour's share taken to white (`LookRain`). */
-export type RainFieldLook = { readonly speed: number; readonly light: number };
+/** What a look changes of the field: the streaks' speed multiplier, the colour's share taken to white, and the multipliers of their
+ * widths and alphas (`LookRain`; 1 where not said). */
+export type RainFieldLook = { readonly speed: number; readonly light: number; readonly width?: number; readonly alpha?: number };
 
-/** The tier's rain: its streaks, and its drips where it draws any. A look's speeds are the streaks' lanes only: the drips fall as they did. */
+/** The tier's rain: its streaks, and its drips where it draws any. A look's speeds, widths and alphas are the streaks' lanes only: the drips fall as they did. */
 export function createRainField(tier: QualityTier, look: RainFieldLook | null = null): RainField {
-  const streaks = emptyRainUniforms(RAIN_BOX, look === null || look.speed === 1 ? undefined : rainSpeedsUnder(look.speed));
+  const streaks = emptyRainUniforms(RAIN_BOX, look === null || look.speed === 1 ? undefined : rainSpeedsUnder(look.speed), look?.width ?? 1, look?.alpha ?? 1);
   const drips = DRIP_TIERS[tier] > 0 ? emptyRainUniforms(DRIP.box) : null;
   const volumes = drips === null ? [streaks] : [streaks, drips];
   const milk: [number, number, number] = [1, 1, 1];

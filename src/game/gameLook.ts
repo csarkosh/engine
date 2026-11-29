@@ -198,10 +198,50 @@ export type LookRain = {
    * are more refraction and more mist on the frame, and the pass runs when the strength is over its floor.
    */
   readonly lens?: number;
+  /**
+   * How much longer every streak is drawn, 1 to 8 (1: the engine's). A streak is the motion blur of a frame, at most half a metre;
+   * this stretches both, so at 3 a fast drop is a line about a metre and a half long. Rain the eye reads as rain is long thin lines,
+   * not dashes: pair it with `width` and `alpha` below 1, so the longer line is no heavier.
+   */
+  readonly length?: number;
+  /**
+   * What every streak's width is multiplied by, 0.1 to 2 (1: the engine's 12 to 30 mm). Where it is set, a streak is also drawn at
+   * least a pixel wide and fainter by the share it is under that (`RAIN_MIN_PIXELS`), so a thin streak far off stays a faint line
+   * and does not break into crawling dashes.
+   */
+  readonly width?: number;
+  /** What every streak's alpha is multiplied by, 0 to 2 (1: the engine's 0.45 to 0.75 by the drop's size). */
+  readonly alpha?: number;
+  /**
+   * The rain's rings on the sea seen from afar, 0 to 3 (0: the engine's, whose rings are a few centimetres and gone in a pixel past
+   * a few metres). Where it is set the rings go on past that in cells grown with the distance, a ring a few pixels across wherever
+   * it is (`SEA_RAIN_FAR`), so the far water is dimpled by rings that come and go; the number is how hard they tilt the surface.
+   * The sea only: a lake's rings are its own.
+   */
+  readonly ripples?: number;
+  /**
+   * How far the splashes reach, metres, 0 or 12 to 150 (0: the engine's, a disc of 10 m round the eye). Where it is set the rings
+   * are thrown over the ground in the view's wedge out to this far, as many more as keep the engine's per square metre (to
+   * `SPLASH_LOOK.most` times the tier's), grown with the distance so a ring far off is still a few pixels; and the cover map they
+   * land on is moved ahead of the eye to hold them (`splashMapAhead`).
+   */
+  readonly splashes?: number;
+  /**
+   * The lens's least strength while it rains, 0 to 1 (0: the engine's, which takes less looking level than looking up). The
+   * strength is the larger of this and what the pitch and `lens` give, eased in over the first tenth of the rain value, so drops
+   * on the glass show in a level shot.
+   */
+  readonly lensFloor?: number;
 };
 
 /** A look's rain as the rain's and the lens's code read it: every number said and held to its range. */
-export type RainLook = { readonly speed: number; readonly light: number; readonly near: number; readonly lens: number };
+export type RainLook = {
+  readonly speed: number; readonly light: number; readonly near: number; readonly lens: number;
+  readonly length: number; readonly width: number; readonly alpha: number; readonly ripples: number; readonly splashes: number; readonly lensFloor: number;
+};
+
+/** A look's rain with every number the engine's own: the start a test or a caller fills in. */
+export const ENGINE_RAIN_LOOK: RainLook = { speed: 1, light: 0, near: RAIN_FADE_NEAR[0], lens: 1, length: 1, width: 1, alpha: 1, ripples: 0, splashes: 0, lensFloor: 0 };
 
 /** The rain's numbers of a look, held to their ranges; null where the look has none, or every number is the engine's own. */
 export function lookRain(rain: LookRain | undefined): RainLook | null {
@@ -211,7 +251,17 @@ export function lookRain(rain: LookRain | undefined): RainLook | null {
   const light = Math.min(Math.max(finite(rain.light, 0), 0), 1);
   const near = Math.min(Math.max(finite(rain.near, RAIN_FADE_NEAR[0]), 0), 8);
   const lens = Math.min(Math.max(finite(rain.lens, 1), 0), 3);
-  return speed === 1 && light === 0 && near === RAIN_FADE_NEAR[0] && lens === 1 ? null : { speed, light, near, lens };
+  const length = Math.min(Math.max(finite(rain.length, 1), 1), 8);
+  const width = Math.min(Math.max(finite(rain.width, 1), 0.1), 2);
+  const alpha = Math.min(Math.max(finite(rain.alpha, 1), 0), 2);
+  const ripples = Math.min(Math.max(finite(rain.ripples, 0), 0), 3);
+  // A reach under the engine's disc is none: the rings stay round the eye.
+  const reach = Math.min(Math.max(finite(rain.splashes, 0), 0), 150);
+  const splashes = reach < 12 ? 0 : reach;
+  const lensFloor = Math.min(Math.max(finite(rain.lensFloor, 0), 0), 1);
+  const look = { speed, light, near, lens, length, width, alpha, ripples, splashes, lensFloor };
+  const own = ENGINE_RAIN_LOOK as Record<string, number>;
+  return Object.entries(look).every(([name, value]) => own[name] === value) ? null : look;
 }
 
 /**

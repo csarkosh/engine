@@ -21,8 +21,8 @@ ${varyings}
   let rView=rToCam/rDist;
   let rSide=cross(rAlong,rView);
   let rRight=rSide/max(length(rSide),0.001);
-  let rLen=select(clamp(rSpeed*u.rainDt*${rainStretch},${rainLength0},${rainLength1}),${dripLength},drip);
-  let positionUpdated=rp+rRight*(input.position.x*rWidth)+rAlong*(input.position.y*rLen);
+  let rLen=select(clamp(rSpeed*u.rainDt*${rainStretch},${rainLength0},${rainLength1}),${dripLength},drip);${thin}
+  let positionUpdated=rp+rRight*(input.position.x*${width})+rAlong*(input.position.y*rLen);
   let rFade=smoothstep(${rainFadeNear0},${rainFadeNear1},rDist)*(1.0-smoothstep(${rainFadeFar0},${rainFadeFar1},rDist));
   let rSky=1.0-${rainSkyFade}*smoothstep(0.0,${rainSkyRamp},-rView.y);
   let rToLamp=rp-u.rainLampPos;
@@ -30,7 +30,7 @@ ${varyings}
   let rCos=dot(rToLamp,u.rainLampDir)/sqrt(max(rLampD2,0.0001));
   let rCone=smoothstep(u.rainLamp.y,0.5+0.5*u.rainLamp.y,rCos);
   let rLampT=u.rainLamp.x*rCone/(1.0+rLampD2);${cover}
-  out.rainAlpha=min(rFade*rCover*(rSky*rClassAlpha+rLampT),1.0);
+  out.rainAlpha=min(rFade*rCover${thinAlpha}*(rSky*rClassAlpha+rLampT),1.0);
   out.rainLamp=min(rLampT,1.0);
   let worldPos=vec4<f32>(positionUpdated,1.0);
   out.position=select(scene.viewProjection*worldPos,vec4<f32>(2.0,2.0,2.0,1.0),drip&&input.world1.y>=u.rainDripShown);
