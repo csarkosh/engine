@@ -3,6 +3,7 @@ import { createFilmClock } from "../../../src/game/film/filmClock.js";
 import { FILM_TAA_DRAWS, SETTLE_MAX_FRAMES, createFilmDriver, filmOnlyCss, type FilmDriverDeps } from "../../../src/game/film/filmDriver.js";
 import { samplePath, type CameraPath } from "../../../src/game/film/cameraPath.js";
 import { SETTLE_FRAMES } from "../../../src/game/film/settle.js";
+import { lightningLevelAt } from "../../../src/game/lightning.js";
 import { WEATHER_PRESETS } from "../../../src/game/weather.js";
 import type { FreecamView } from "../../../src/game/rendererTypes.js";
 
@@ -18,6 +19,9 @@ const weather = WEATHER_PRESETS.clear;
 function rig(busyDraws = 0, bakeDraws = 0) {
   const calls: string[] = [];
   const views: FreecamView[] = [];
+  /** The lightning each draw was made under: the last `setLightning` before it. */
+  const drawnLightning: number[] = [];
+  let lightning = 0;
   let draws = 0;
   let turns = 0;
   const clock = createFilmClock(24);
@@ -28,6 +32,10 @@ function rig(busyDraws = 0, bakeDraws = 0) {
     view: {
       setView: (hour, w) => void calls.push(`setView ${hour} ${w === weather ? "def" : "other"}`),
       setWindOverride: (next) => void calls.push(`wind ${next}`),
+      setLightning: (level) => {
+        lightning = level;
+        calls.push(`lightning ${level}`);
+      },
       setFreecam: (view) => {
         calls.push("setFreecam");
         if (view !== null) views.push(view);
@@ -39,6 +47,7 @@ function rig(busyDraws = 0, bakeDraws = 0) {
     },
     draw: () => {
       draws += 1;
+      drawnLightning.push(lightning);
       calls.push("draw");
     },
     nextFrame: () => {
@@ -47,7 +56,7 @@ function rig(busyDraws = 0, bakeDraws = 0) {
     },
     gpuDone: () => Promise.resolve(),
   };
-  return { calls, views, clock, deps, draws: () => draws, turns: () => turns };
+  return { calls, views, drawnLightning, clock, deps, draws: () => draws, turns: () => turns };
 }
 
 describe("film driver", () => {
@@ -62,6 +71,25 @@ describe("film driver", () => {
     own.seek(1);
     await own.frame();
     expect(plain.calls.some((c) => c.startsWith("wind"))).toBe(false);
+  });
+
+  it("lights a frame with the film's lightning at its time, every draw of it alike, and never when it names none", async () => {
+    const lit = rig();
+    const def = { ...lit.deps.def, lightning: { at: [14], strength: 1 } };
+    const film = createFilmDriver({ ...lit.deps, def });
+    film.seek(14.1);
+    await film.frame();
+    const level = lightningLevelAt(def.lightning, 14.1);
+    expect(level).toBeGreaterThan(0);
+    const set = lit.calls.filter((c) => c.startsWith("lightning "));
+    expect(set.at(-1)).toBe(`lightning ${level}`);
+    expect(lit.drawnLightning.length).toBe(lit.draws());
+    for (const drawn of lit.drawnLightning) expect(drawn).toBe(level);
+    const plain = rig();
+    const own = createFilmDriver(plain.deps);
+    own.seek(14.1);
+    await own.frame();
+    expect(plain.calls.some((c) => c.startsWith("lightning"))).toBe(false);
   });
 
   it("draws the frame after a seek at the seek's time, then steps the clock and the ticks before each later frame", async () => {

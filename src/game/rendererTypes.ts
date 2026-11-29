@@ -246,6 +246,11 @@ export type WorldRenderer<S> = {
   /** `null` restores the weather-driven speed; otherwise clamped to [0, 1]
    * and used in place of it (the `/wind` command). */
   setWindOverride(level: number | null): void;
+  /** Sheet lightning at `level`, a film's (`lightningLevelAt`): 0 none, the
+   * frame as it is drawn without; above 0 the fill light and the sky lifted
+   * by it (`lightningLights`, `lightningSkyGain`), unclamped above. Under 0
+   * is taken as 0. Play never sets it. */
+  setLightning(level: number): void;
   /** The far forest's billboard bakes as they stand (`ForestMeshes.impostorBakes`):
    * still baking, ready or failed, and how long each took. Empty without a
    * forest, or until its models have loaded. */

@@ -433,6 +433,7 @@ import { createCalmFade } from "../lakeCalmFrame.js";
 import { createLakeChoice } from "../lakeChoice.js";
 import { createLensCanopy } from "../lensCanopy.js";
 import { lensSmooth, lensStrengthUnder } from "../lensParams.js";
+import { lightningLights, lightningSkyGain } from "../lightning.js";
 import type { CullPose } from "../grassCull.js";
 import { writeListenerPose } from "../listenerPose.js";
 import { sharedSeconds } from "../oceanWindSea.js";
@@ -444,6 +445,7 @@ import { QUALITY, detectTier } from "../quality.js";
 import { rainLit, rainMilk, type RainLamp } from "../rainField.js";
 import { splashCoverMap } from "../rainParams.js";
 import { renderScaleRuns } from "../renderScale.js";
+import type { SceneLights } from "../sceneLights.js";
 import type { FreecamView, RendererOptions, WorldRenderer } from "../rendererTypes.js";
 import type { RenderCloudPath, RenderGame, RenderLamp, RenderPlayer, RenderState } from "./renderGame.js";
 import { whenWorldIn } from "../worldWait.js";
@@ -877,6 +879,12 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   let pipelinesAtOnce = false;
   /** The light's version the lights and the cleared frame were last written for. */
   let litVersion = -1;
+  /** The film's sheet lightning now (`setLightning`), 0 none; and the levels the lights and the sky were last written at. */
+  let lightning = 0;
+  let litLightning = 0;
+  let skyLightning = 0;
+  /** The lights a flash writes (`lightningLights`): made at the first flash, filled at each after. */
+  let flashLights: SceneLights | undefined;
   /**
    * The local player's one lamp as the frame lights it. On the lens through a hike: on while the player's is, at the
    * weather's state (`lampUnder`). Worn at the eye of the local body wherever a scene shows it, lit for the shot
@@ -1533,11 +1541,16 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     }
   }
 
-  /** The lights and the cleared frame, written again when the hour's or the weather's light has moved. */
+  /**
+   * The lights and the cleared frame, written again when the hour's or the weather's light has moved, or the
+   * lightning has: under a flash the fill and the far air are lifted by it (`lightningLights`), the sun as it is.
+   */
   function relight(made: Standing): void {
-    const lights = light.lights;
-    if (lights === null || litVersion === light.version) return;
+    const base = light.lights;
+    if (base === null || (litVersion === light.version && litLightning === lightning)) return;
     litVersion = light.version;
+    litLightning = lightning;
+    const lights = lightning > 0 ? (flashLights = lightningLights(base, lightning, flashLights)) : base;
     const { sun, fill, scene } = made;
     sun.direction.x = light.sunTravel.x;
     sun.direction.y = light.sunTravel.y;
@@ -1560,17 +1573,20 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   /**
    * The dome, drawn again for the sky's state of each apply: its uniforms, and its table where the slice has moved;
    * then its capture, the six faces at the scene's share of the image-based light, as the game's lighting draws its
-   * probe again at each apply.
+   * probe again at each apply. A change of the lightning draws both again, at the sky's gain under it
+   * (`lightningSkyGain`: 1 with none).
    */
   function redrawSky(made: Standing): void {
     const sky = light.sky;
     const lights = light.lights;
-    if (sky === null || lights === null || sky === domeSky) return;
+    if (sky === null || lights === null || (sky === domeSky && skyLightning === lightning)) return;
     domeSky = sky;
-    const table = made.dome.update(sky, shownExposure(), DISPLAY_CONTRAST);
+    skyLightning = lightning;
+    const gain = lightningSkyGain(lightning);
+    const table = made.dome.update(sky, shownExposure() * gain, DISPLAY_CONTRAST);
     if (table > 0) uploads.count("textures", table);
     uploads.marked();
-    made.capture.capture(sky, lights.environmentIntensity, pose);
+    made.capture.capture(sky, lights.environmentIntensity * gain, pose);
     uploads.count("uniforms", SKY_CAPTURE_BYTES);
   }
 
@@ -2272,6 +2288,9 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     },
     canopyOver() {
       return canopyRead?.value ?? 0;
+    },
+    setLightning(level) {
+      lightning = level > 0 ? level : 0;
     },
     setWindOverride(next) {
       const held = next === null ? null : Math.min(1, Math.max(0, next));

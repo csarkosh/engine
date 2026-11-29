@@ -1376,6 +1376,7 @@ function buildGame<
         setView: (hour, weather) => renderer.setView(hour, weather),
         setFreecam: (at) => renderer.setFreecam(at),
         setWindOverride: (next) => renderer.setWindOverride(next),
+        setLightning: (level) => renderer.setLightning(level),
         waitingItems: () => renderer.waitingItems(),
         baking: () => renderer.baking(),
         streaming: () => renderer.streaming(),

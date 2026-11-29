@@ -19,10 +19,8 @@ describe("lightningLevelAt", () => {
   it("flickers twice, the second brighter", () => {
     const s = sample(1);
     const peaks: number[] = [];
-    const dips: number[] = [];
     for (let i = 1; i < s.length - 1; i++) {
       if (s[i]! > s[i - 1]! && s[i]! >= s[i + 1]!) peaks.push(i);
-      if (s[i]! < s[i - 1]! && s[i]! <= s[i + 1]!) dips.push(i);
     }
     expect(peaks).toHaveLength(2);
     const [a, b] = peaks as [number, number];
@@ -41,6 +39,14 @@ describe("lightningLevelAt", () => {
   });
 
   it("adds overlapping flashes no higher than the strength", () => {
-    for (const v of sample(1, [14, 14.1])) expect(v).toBeLessThanOrEqual(1);
+    const s = sample(1, [14, 14.1]);
+    for (const v of s) expect(v).toBeLessThanOrEqual(1);
+    // The second flash's first pulse lands on the first's peak: their sum is held at the strength.
+    expect(s.some((v) => v === 1)).toBe(true);
+  });
+
+  it("gives 0 for a strength under 0, and more than 1 for a strength above it", () => {
+    for (const v of sample(-1)) expect(v).toBe(0);
+    expect(Math.max(...sample(2))).toBeCloseTo(2, 9);
   });
 });
