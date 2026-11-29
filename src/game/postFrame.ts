@@ -275,7 +275,7 @@ export type GradeUniforms = {
   shadowTint: V3; shadowAmount: V2; midtoneTint: V3; midtoneAmount: V2; highlightTint: V3; highlightAmount: V2;
   saturation: [number]; lift: V3; vignetteWeight: [number]; vignetteColour: V3;
   paintShadowTint: V3; paintShadowAmount: V2; paintMidtoneTint: V3; paintMidtoneAmount: V2; paintHighlightTint: V3; paintHighlightAmount: V2;
-  paintSaturation: [number]; paintCurve: V2; paintLift: V3;
+  paintSaturation: [number]; paintCurve: V2; paintLift: V3; paintKeepWarm: [number]; paintWarmSaturation: [number];
   halationStrength: [number]; stareShade: V4; chaseTint: V4; chaseLift: V3; shadeShape: V4; shadeMonster: [number];
 };
 
@@ -286,7 +286,7 @@ export function emptyGradeUniforms(): GradeUniforms {
     shadowTint: [0, 0, 0], shadowAmount: [0, 0], midtoneTint: [0, 0, 0], midtoneAmount: [0, 0], highlightTint: [0, 0, 0], highlightAmount: [0, 0],
     saturation: [0], lift: [0, 0, 0], vignetteWeight: [0], vignetteColour: [0, 0, 0],
     paintShadowTint: [0, 0, 0], paintShadowAmount: [0, 0], paintMidtoneTint: [0, 0, 0], paintMidtoneAmount: [0, 0], paintHighlightTint: [0, 0, 0],
-    paintHighlightAmount: [0, 0], paintSaturation: [0], paintCurve: [0, 0], paintLift: [0, 0, 0],
+    paintHighlightAmount: [0, 0], paintSaturation: [0], paintCurve: [0, 0], paintLift: [0, 0, 0], paintKeepWarm: [0], paintWarmSaturation: [0],
     halationStrength: [0], stareShade: [0, 0, 0, 0], chaseTint: [0, 0, 0, 0], chaseLift: [0, 0, 0], shadeShape: [0, 0, 0, 0], shadeMonster: [0],
   };
 }
@@ -338,6 +338,8 @@ export function gradeUniforms(record: GradeRecord, width: number, height: number
   out.paintLift[0] = p.lift.r;
   out.paintLift[1] = p.lift.g;
   out.paintLift[2] = p.lift.b;
+  out.paintKeepWarm[0] = p.keepWarm ?? 0;
+  out.paintWarmSaturation[0] = p.warmSaturation ?? 0;
   out.halationStrength[0] = r.halationStrength;
   out.stareShade[0] = r.stare.x;
   out.stareShade[1] = r.stare.y;

@@ -77,6 +77,10 @@ export type WindSeaField<T> = {
    * shaders take the fetch's share of it near shore), then each field's slope variance (the loop's alone in
    * mode 1, the three cascades' in mode 2). */
   readonly stats: [number, number, number, number];
+  /** Whether the loop has been asked for and has neither landed nor failed: the sea is still the swell alone where it is to be drawn. */
+  readonly loopPending: boolean;
+  /** Lets the sea take the wind's own speed on its next frame (`SeaWindLag.settle`). */
+  settleWind(): void;
   /** The loop's time (s), run at the sea's rate and folded into [0, LOOP_SECONDS). */
   readonly loopTime: number;
   /** Per frame, before the scene renders: the wind sea's state for the wind as it blows now, the sea's
@@ -92,6 +96,10 @@ export type WindSeaField<T> = {
 export function needsRespectrum(lastU10: number | null, u10: number): boolean {
   return lastU10 === null || Math.abs(u10 - lastU10) >= WIND_SEA_RESPECTRUM_U;
 }
+
+/** How long the loop counts as pending at most (ms): a film waits for it (`WorldRenderer.baking`), and a bake that never answers (a
+ * worker that hangs) must not hold every frame's settle to its limit. The loop may still land after this; it is then drawn. */
+export const LOOP_PENDING_MAX_MS = 60_000;
 
 /** The FFT's stats at a wind: the three cascades' summed height variance, as a standard deviation, and each
  * cascade's slope variance, over the bands `windSeaH0` fills. */
@@ -124,6 +132,7 @@ export function createWindSeaField<T>(seed: number, tier: QualityTier, makers: W
   // OCEAN_GPU_FRAME_MAX: what its deadline is measured by.
   let gpuWaited = 0;
   let loopAsked = false;
+  let loopPending = false;
   let disposed = false;
   // Ends the loop's worker when the sea goes before it answers.
   const abort = new AbortController();
@@ -140,8 +149,14 @@ export function createWindSeaField<T>(seed: number, tier: QualityTier, makers: W
   function askLoop(): void {
     if (loopAsked) return;
     loopAsked = true;
+    loopPending = true;
+    const waited = setTimeout(() => {
+      loopPending = false;
+    }, LOOP_PENDING_MAX_MS);
     makers.loop(abort.signal)
       .then((made) => {
+        clearTimeout(waited);
+        loopPending = false;
         if (disposed) {
           makers.dropLoop(made.texture);
           return;
@@ -149,7 +164,10 @@ export function createWindSeaField<T>(seed: number, tier: QualityTier, makers: W
         loop = made;
         if (gpu === null) useLoop();
       })
-      .catch(() => undefined);
+      .catch(() => {
+        clearTimeout(waited);
+        loopPending = false;
+      });
   }
 
   // The FFT gone (failed, or still compiling past its deadline): the loop instead.
@@ -194,6 +212,12 @@ export function createWindSeaField<T>(seed: number, tier: QualityTier, makers: W
     get stats() {
       return stats;
     },
+    get loopPending() {
+      return loopPending;
+    },
+    settleWind() {
+      lag.settle();
+    },
     get loopTime() {
       return loopTime;
     },
@@ -237,6 +261,7 @@ export function createWindSeaField<T>(seed: number, tier: QualityTier, makers: W
     },
     dispose() {
       disposed = true;
+      loopPending = false;
       abort.abort();
       gpu?.dispose();
       gpu = null;

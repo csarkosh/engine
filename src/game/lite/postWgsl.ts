@@ -185,8 +185,8 @@ const COMPOSE_WGSL = wgsl(composeSource);
  * centre, which is the mean of the four composed texels round it; here
  * those four are composed in place (`texel` is the full frame's).
  */
-export function halationExtractWgsl(threshold: number, cap: number): string {
-  return fill(wgsl(halationExtractFragmentSource), { compose: COMPOSE_WGSL, threshold: wgslFloat(threshold), cap: wgslFloat(cap) });
+export function halationExtractWgsl(threshold: number, cap: number, warm = 0): string {
+  return fill(wgsl(halationExtractFragmentSource), { compose: COMPOSE_WGSL, threshold: wgslFloat(threshold), cap: wgslFloat(cap), warm: wgslFloat(warm) });
 }
 
 /** A number as a WGSL `f32` literal: a whole number with its `.0`. */

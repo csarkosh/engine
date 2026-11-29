@@ -64,5 +64,24 @@ describe("the halation's extract for a glow", () => {
     const glow = halationExtractWgsl(0.8, HALATION_CAP);
     expect(glow).toContain("const HALATION_THRESHOLD:f32=0.8;");
     expect(glow).toContain(`const HALATION_CAP:f32=${wgslFloat(HALATION_CAP)};`);
+    // A glow with no warmth measures by luminance alone, as the engine's own; with warmth a saturated red counts as bright.
+    expect(HALATION_EXTRACT_WGSL).toContain("const HALATION_WARM:f32=0.0;");
+    expect(halationExtractWgsl(0.8, HALATION_CAP, 0.9)).toContain("const HALATION_WARM:f32=0.9;");
+    expect(HALATION_EXTRACT_WGSL).toContain("let l=max(halationLuma(exposed),HALATION_WARM*max(exposed.r-max(exposed.g,exposed.b),0.0));");
+  });
+});
+
+describe("the grade's paint step keeps a warm colour out of the palette's pull", () => {
+  it("gates every paint band, the saturation drain and the contrast curve on paintKeepWarm by the colour's warmth", () => {
+    for (const grade of STAGES) {
+      expect(grade).toContain("let warm=smoothstep(0.08,0.45,c.r-max(c.g,c.b));");
+      expect(grade).toContain("let paintKept=1.0-u.paintKeepWarm*warm;");
+      for (const band of ["Shadow", "Midtone", "Highlight"]) expect(grade).toMatch(new RegExp(`Mask\\*paintKept,u\\.paint${band}Tint`));
+      expect(grade).toContain("u.paintSaturation*paintKept");
+      expect(grade).toContain("*paintLit*paintKept");
+      // A warm colour is made more saturated after the paint step by the same warmth; at 0 the frame is as it was.
+      // Written as an addition so that at 0 the colour is exactly what it was (c + x*0 is c on every GPU; a mix at 1 is not always).
+      expect(grade).toContain("c=max(c+(c-vec3<f32>(gradeLuma(c)))*(u.paintWarmSaturation*warm),vec3<f32>(0.0));");
+    }
   });
 });

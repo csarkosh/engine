@@ -35,4 +35,8 @@ describe("the billboards' cards joining the scene on Babylon Lite", () => {
     expect(bake).not.toContain('board.bake.state = "ready"');
     expect(source).toContain('      card.board.bake.state = "ready";');
   });
+
+  it("count the bakes still to settle as `baking()`, which is 0 once every one has settled", () => {
+    expect(source).toContain("    baking() {\n      return Math.max(0, baking);\n    },");
+  });
 });

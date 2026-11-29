@@ -50,6 +50,9 @@ export type FilmDefinition = {
   /** What the game's look is, as a stable string of its own (a hash, a version): a recorder refuses to resume frames
    * recorded under another (`EngineFilmDef.digest`). Absent, the look is not told apart. */
   lookDigest?: string;
+  /** The wind the film is held at, 0 to 1, in place of the one its weather gives (`WorldRenderer.setWindOverride`): what roughens the sea and
+   * sways the trees. Absent, the weather's own. */
+  wind?: number;
 };
 
 /** The height a film's camera must stay clear of at (x, z): the higher of the session's ground and the sea. */

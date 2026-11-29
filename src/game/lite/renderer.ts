@@ -392,7 +392,7 @@ import {
   NeutralToneMapping, addTask, addToScene, createBankedFreeCamera, createTexture2DFromPixels, createDirectionalLight, createEngine, createHemisphericLight, createPbrMaterial, createSpotLight,
   createPluginUniformBlock, createRenderTarget, createRenderTask, createSceneContext, disposeEngine, disposeScene, enableAsyncPbrPipelines, enableRenderTaskBreak, enableAsyncShaderMaterialPipelines,
   enableMaterialPlugins, enablePbrLinearOutput, enablePbrMaterialPluginVertexData, getGpuDevice, getProjectionMatrix,
-  markLightDirty, markMaterialUboDirty, onEngineDeviceLost, onEngineGpuError, registerScene, renderFrame, setPipelineAsksPerFrame, setSurfaceSize, vec3,
+  markLightDirty, markMaterialUboDirty, onEngineDeviceLost, onEngineGpuError, registerScene, renderFrame, setPipelineAsksPerFrame, setSurfaceSize, vec3, waitForGpuIdle,
   whenPbrPipelinesIdle, writePluginUniformBlock,
   type BankedFreeCamera, type DirectionalLight, type EngineContext, type HemisphericLight, type MaterialPlugin, type Mesh, type PbrMaterialProps,
   type PluginUniformBlock, type RenderTaskBreak, type SceneContext, type SpotLight,
@@ -1192,7 +1192,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     const cloudGround = forest === null && !chained ? null : cloudMapTexture(engine);
     const cloudMap = cloudGround?.texture ?? null;
     /** The air's plugin, one a material: with the cloud's march only where no chain has it, and with the material path's grade where no chain grades the frame. */
-    const air = (): MaterialPlugin => atmospherePlugin(airValues, cloudMap as NonNullable<typeof cloudMap>, shared, !chained && cloudSteps > 0, !chained, !chained && linearPage);
+    const air = (keep?: number): MaterialPlugin => atmospherePlugin(airValues, cloudMap as NonNullable<typeof cloudMap>, shared, !chained && cloudSteps > 0, !chained, !chained && linearPage, keep);
     // The mask the haunt's figures are drawn into, before the scene is registered: the chain's grade reads it, and
     // where there is no chain the veil does, one triangle multiplied into the frame last of all.
     const mask = forest !== null ? createLiteShadeMask(engine, scene, { shared, linear: chained, near: lens.near, far: lens.far, fov: lens.fov }) : null;
@@ -1400,7 +1400,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       sea = createLiteSea(engine, scene, forest.seed, tier, {
         start, waterLevel, bed, air, shared,
         rings: fittingWaterRings(prepared, forest.seed, start.x, start.z), ocean: fittingOcean(prepared, forest.seed, tier),
-        bump: fittingWaterBump(prepared, forest.seed), uploads, fft: seaFft, behind,
+        bump: fittingWaterBump(prepared, forest.seed), uploads, fft: seaFft, behind, water: look.water,
         cover: rainMap === null ? undefined : { add: (mesh, place) => rainMap.register(mesh, "water", place), remove: (mesh) => rainMap.unregister(mesh), show: (mesh, shown) => rainMap.show(mesh, shown) },
       });
       // The spray of the plunges, on the tier whose sea is the cascades': thrown along the swell's travel while the
@@ -1761,8 +1761,14 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     waitingItems() {
       return loading + (standing?.forest?.waiting() ?? 0) + (standing?.clutter?.waiting() ?? 0) + (standing?.cliffs?.waiting() ?? 0) + side.waiting();
     },
+    baking() {
+      return (standing?.forest?.baking() ?? 0) + (standing?.sea?.loopPending === true ? 1 : 0);
+    },
     streaming() {
       return uploads.last.streamed > 0 || uploads.last.held > 0 || jobs.busy();
+    },
+    gpuDone() {
+      return standing === null ? Promise.resolve() : waitForGpuIdle(standing.engine);
     },
     restartAntialiasing() {
       standing?.chain?.restartAntialiasing();
@@ -2244,7 +2250,10 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       return canopyRead?.value ?? 0;
     },
     setWindOverride(next) {
-      windOverride = next === null ? null : Math.min(1, Math.max(0, next));
+      const held = next === null ? null : Math.min(1, Math.max(0, next));
+      // A wind newly held is a sea that has long followed it: the sea takes its speed at once rather than a minute on.
+      if (held !== windOverride) standing?.sea?.settleWind();
+      windOverride = held;
     },
     async buildFirstClipmap(sliceMs, onRing) {
       await made;

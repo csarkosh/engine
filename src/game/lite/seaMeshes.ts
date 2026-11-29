@@ -48,12 +48,16 @@
  *   reaches its water, whatever the view holds.
  * - **Among the see-through draws it stands before the lakes**
  *   (`drawOrder.ts`), the rings laid outermost first.
+ * - **A game's look may make it catch the light** (`GameLook.water`): a
+ *   glossier surface, more of the wind sea's ripples on its normal and more
+ *   of the sky in it, written into its shader text when it is made.
  */
 import {
   addToScene, createMeshFromData, createPbrMaterial, createRenderTexture2D, createTexture2DArray, createTexture2DFromPixels, disposeMeshGpu,
   markMaterialUboDirty, rebuildMaterial, removeFromScene, setMeshDrawRange, setMeshVisible, updateTextureRegion,
   type EngineContext, type MaterialPlugin, type Mesh, type PluginUniformBlock, type SceneContext, type Texture2D, type Texture2DArray,
 } from "@babylonjs/lite";
+import { lookWater, type LookWater, type SeaWaterLook } from "../gameLook.js";
 import { boxInPlanes, cornersPastBox, type ViewPlane } from "../lakeSeen.js";
 import { createOceanFrame } from "../oceanFrame.js";
 import { OCEAN_ATLAS_ROWS, OCEAN_ROW_COAST, OCEAN_TABLE_SAMPLES } from "../oceanTables.js";
@@ -94,8 +98,8 @@ export function seaLookFor(tier: QualityTier): SeaLook {
 export type SeaOptions = {
   /** Where the rings are first centred: the hike's start. */
   start: { x: number; z: number };
-  /** The air's plugin, one a material. */
-  air: () => MaterialPlugin;
+  /** The air's plugin, one a material, with the share of it kept over the sea (all, absent). */
+  air: (keep?: number) => MaterialPlugin;
   /** The frame's block. */
   shared: PluginUniformBlock;
   /** The sea's level. */
@@ -114,6 +118,8 @@ export type SeaOptions = {
   fft?: LiteSeaFft | null;
   /** The frame behind the water, on the tier that reads through it: the sea and its lip's curl are then opaque, drawn after the scene's pass is broken. */
   behind?: WaterBehind;
+  /** A sea that catches the light (`GameLook.water`); absent, or every number the engine's own, the sea's text is the engine's. */
+  water?: LookWater;
   uploads?: FrameUploads;
 };
 
@@ -164,6 +170,10 @@ export type LiteSea = {
   readonly lip: LiteLip | null;
   /** Whether the curl is the lip drawn: it is made, and the cascades are the field drawn. */
   readonly curl: boolean;
+  /** Whether the wind sea's loop has been asked for and has neither landed nor failed (`WindSeaField.loopPending`). */
+  readonly loopPending: boolean;
+  /** Lets the wind sea take the wind's own speed on its next frame (`WindSeaField.settleWind`). */
+  settleWind(): void;
   /** The way the swell travels (x, z), a unit vector. */
   readonly travel: readonly [number, number];
   /** The frame the last `update` was for has been drawn. */
@@ -174,6 +184,11 @@ export type LiteSea = {
 /** A table of 32-bit floats, four a texel, read at a whole texel. */
 function floatTable(engine: EngineContext, width: number, height: number): Texture2D {
   return createRenderTexture2D(engine, width, height, { format: "rgba32float", minFilter: "nearest", magFilter: "nearest" });
+}
+
+/** The share of the air kept over a look's sea (`LookWater.haze`): undefined, all of it, where the look keeps it whole or has no sea of its own. */
+export function seaAirKeep(water: SeaWaterLook | null): number | undefined {
+  return water !== null && water.haze < 1 ? water.haze : undefined;
 }
 
 /**
@@ -187,7 +202,10 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
   const tierLook = seaLookFor(tier);
   const windLook: SeaLook = tierLook.fft === true && fft === null ? { bump: tierLook.bump, loop: tierLook.loop } : tierLook;
   const behind = options.behind ?? null;
-  const look: SeaLook = behind === null ? windLook : { ...windLook, through: true };
+  const readLook: SeaLook = behind === null ? windLook : { ...windLook, through: true };
+  // A game's sea of its own, where its look asks for one: the sea and its lip's curl are drawn with it.
+  const water = lookWater(options.water);
+  const look: SeaLook = water === null ? readLook : { ...readLook, water };
 
   // The swell and the wind sea, the edge on the cove, and the surface's numbers.
   const ocean = createOceanFrame(seed, tier, options.ocean);
@@ -266,10 +284,12 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
     // A loop's frames go with the engine.
     dropLoop: () => undefined,
   });
-  material.plugins = [seaPlugin(own, textures, options.shared, look), options.air()];
+  // The air over the sea, thinned where the look asks.
+  const air = (): MaterialPlugin => options.air(seaAirKeep(water));
+  material.plugins = [seaPlugin(own, textures, options.shared, look), air()];
   // The swept curl of the plunging lip, where the cascades are: it draws only while they do.
   const lip = fft === null ? null : createLiteLip(engine, scene, {
-    cove: edge.cove, waterLevel, tracker: edge.tracker, uniforms: own, textures, look, shared: options.shared, air: options.air, uploads,
+    cove: edge.cove, waterLevel, tracker: edge.tracker, uniforms: own, textures, look, shared: options.shared, air, uploads,
   });
 
   // The lattice, made once: the rings outermost first.
@@ -377,6 +397,12 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
     lip,
     get curl() {
       return lip !== null && ocean.numbers.coast[3] === 2;
+    },
+    get loopPending() {
+      return field.loopPending;
+    },
+    settleWind() {
+      field.settleWind();
     },
     get travel() {
       return ocean.field.travel;

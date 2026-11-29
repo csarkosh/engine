@@ -32,7 +32,7 @@ if(material.waterRain>0.0){
 }
 N=waterHorizonNormal(N,V);
 let wNdV=clamp(dot(N,V),0.0,1.0);
-let wF=WATER_F0+(1.0-WATER_F0)*pow(1.0-wNdV,5.0);${through}
+let wF=WATER_F0+(1.0-WATER_F0)*pow(1.0-wNdV,5.0);${through}${deep}
 let wOceanPixel=max(length(wOceanDx),length(wOceanDy));
 let wFoamAge=oceanFoamLookAge(wOceanFoam.z);
 let wOceanLace=oceanFoamCover(input.vOceanXZ,wOceanFoam.x,wOceanFoam.y,wOceanPixel);
@@ -45,4 +45,4 @@ let wFoamWhite=select(OCEAN_FOAM_ALBEDO,oceanFoamWhite(wFoamAge),wOceanLace>=wOc
 surfaceAlbedo=mix(surfaceAlbedo,vec3<f32>(wFoamWhite),wFoam);${transmit}
 alpha=mix(alpha,1.0,wFoam);
 N=normalize(mix(N,vec3<f32>(0.0,1.0,0.0),wFoam));
-roughness=min(sqrt(sqrt(2.0*wOceanVar)),1.0);
+roughness=min(sqrt(sqrt(2.0*wOceanVar)),1.0);${gloss}

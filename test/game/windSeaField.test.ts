@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { windSeaStateFor } from "../../src/game/oceanWindSea.js";
 import {
-  OCEAN_GPU_DEADLINE, OCEAN_GPU_FRAME_MAX, WIND_SEA_RESPECTRUM_U, cascadeStats, createWindSeaField, needsRespectrum,
+  LOOP_PENDING_MAX_MS, OCEAN_GPU_DEADLINE, OCEAN_GPU_FRAME_MAX, WIND_SEA_RESPECTRUM_U, cascadeStats, createWindSeaField, needsRespectrum,
   type WindSeaFftField, type WindSeaFieldMakers, type WindSeaLoopField,
 } from "../../src/game/windSeaField.js";
 
@@ -161,5 +161,46 @@ describe("which field draws the wind sea", () => {
     await settle();
     expect(late.dropped).toEqual(["loop"]);
     expect(gone.mode).toBe(0);
+  });
+
+  it("says the loop is pending from the ask until it lands, or fails, or the sea goes", async () => {
+    const landing = makers(null);
+    const field = createWindSeaField(SEED, "medium", landing.made);
+    expect(field.loopPending).toBe(true);
+    landing.land();
+    await settle();
+    expect(field.loopPending).toBe(false);
+
+    const failing = makers(null);
+    failing.made.loop = vi.fn(() => Promise.reject(new Error("no worker")));
+    const failed = createWindSeaField(SEED, "medium", failing.made);
+    expect(failed.loopPending).toBe(true);
+    await settle();
+    expect(failed.loopPending).toBe(false);
+
+    const gone = createWindSeaField(SEED, "medium", makers(null).made);
+    gone.dispose();
+    expect(gone.loopPending).toBe(false);
+    // Asked for nothing, nothing pending: the low tier, and the high tier's FFT.
+    expect(createWindSeaField(SEED, "low", makers(null).made).loopPending).toBe(false);
+    const high = createWindSeaField(SEED, "high", makers(fakeFft("running")).made);
+    await settle();
+    expect(high.loopPending).toBe(false);
+  });
+
+  it("stops counting a loop that never answers as pending after LOOP_PENDING_MAX_MS, so a film's settle is not held by it", () => {
+    vi.useFakeTimers();
+    try {
+      const hung = makers(null);
+      hung.made.loop = vi.fn(() => new Promise<never>(() => undefined));
+      const field = createWindSeaField(SEED, "medium", hung.made);
+      expect(field.loopPending).toBe(true);
+      vi.advanceTimersByTime(LOOP_PENDING_MAX_MS - 1);
+      expect(field.loopPending).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(field.loopPending).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -303,7 +303,7 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
     ask("taaSharpen", TAA_SHARPEN_WGSL, POST_FORMAT),
     ask("paint", PAINT_WGSL, POST_FORMAT),
     ask("grade", gradeWgsl(features.halation, finishDrawsInGrade(look.finish)), surface.format),
-    features.halation ? ask("halationExtract" as SectionName, look.glow === undefined ? HALATION_EXTRACT_WGSL : halationExtractWgsl(glowParams(look.glow, 0).threshold, glowParams(look.glow, 0).cap), POST_FORMAT) : none,
+    features.halation ? ask("halationExtract" as SectionName, look.glow === undefined ? HALATION_EXTRACT_WGSL : halationExtractWgsl(glowParams(look.glow, 0).threshold, glowParams(look.glow, 0).cap, glowParams(look.glow, 0).warm), POST_FORMAT) : none,
     features.halation ? ask("halationBlurX" as SectionName, blurWgsl(HALATION_KERNEL), POST_FORMAT) : none,
     features.halation ? ask("halationBlurY" as SectionName, blurWgsl(HALATION_KERNEL), POST_FORMAT) : none,
   ]).then(([depth, farSoft, taa, taaSharpen, paint, grade, halationExtract, halationBlurX, halationBlurY]) => {

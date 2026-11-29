@@ -9,7 +9,7 @@ export const SETTLE_FRAMES = SYNC_LATE_FRAMES_MAX + 2;
 
 /**
  * Draws until `SETTLE_FRAMES` draws in a row find `busy()` false, or `maxFrames` draws have been made.
- * `busy` is read after each draw: the film's is `renderer.waitingItems() > 0 || renderer.streaming()`.
+ * `busy` is read after each draw: the film's is `renderer.waitingItems() > 0 || renderer.baking() > 0 || renderer.streaming()`.
  */
 export async function settle(
   draw: () => Promise<void>,

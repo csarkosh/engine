@@ -195,6 +195,17 @@ describe("sharedSeconds", () => {
     expect(lag.dt).toBe(1);
   });
 
+  it("takes the wind's own speed on the frame after it is settled, as on its first, and lags again after", () => {
+    const lag = createSeaWindLag();
+    const calm = windSeaStateFor(0.1, [1, 0], 12);
+    const held = windSeaStateFor(0.9, [1, 0], 12);
+    lag.step(calm, 10);
+    expect(lag.step(held, 11).u10).toBeLessThan(held.u10);
+    lag.settle();
+    expect(lag.step(held, 12).u10).toBe(held.u10);
+    expect(lag.step(calm, 13).u10).toBeGreaterThan(calm.u10);
+  });
+
   it("runs the loop's time at the sea's rate and folds it into the loop's length", () => {
     const sea = windSeaStateFor(0.5, [1, 0], 12);
     expect(loopTimeAfter(3, 2, sea)).toBeCloseTo(3 + 2 * sea.loopRate, 12);

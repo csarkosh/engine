@@ -25,6 +25,9 @@
  * - **On the tier that reads through its water** it carries the frame kept
  *   behind it and that frame's depth (`waterBehind.ts`) and the read of
  *   them in the place of the alpha, as a lake's does (`lakePlugin.ts`).
+ * - **A game's look may ask for a sea that catches the light**
+ *   (`GameLook.water`): its numbers are constants in the fragment's text
+ *   (`seaWgsl.ts`) and in its defines, and no uniform is added.
  * - **Its vertex data is none**: a vertex is its place in the lattice.
  * - **The plunging lip's strip wears the same plugin with another vertex
  *   stage** (`lip`): its
@@ -39,8 +42,8 @@ import { frameReads } from "./frameBlock.js";
 import { WATER_PRIORITY } from "./lakePlugin.js";
 import { uniformFields, writeUniforms, type UniformField } from "./pluginUniforms.js";
 import {
-  SEA_ALBEDO_WGSL, SEA_BUMP_WGSL, SEA_COMPOSE_WGSL, SEA_LIP_SHAPE_WGSL, SEA_LIP_VERTEX_WGSL, SEA_RAIN_WGSL, SEA_VERTEX_WGSL, seaLightsWgsl, seaRestVertexWgsl,
-  seaShadeWgsl, seaSurfaceWgsl,
+  SEA_ALBEDO_WGSL, SEA_BUMP_WGSL, SEA_LIP_SHAPE_WGSL, SEA_LIP_VERTEX_WGSL, SEA_RAIN_WGSL, SEA_VERTEX_WGSL, seaComposeWgsl, seaLightsWgsl, seaLookDefsWgsl,
+  seaRestVertexWgsl, seaShadeWgsl, seaSurfaceWgsl,
   type SeaLook,
 } from "./seaWgsl.js";
 import type { WaterBehind } from "./waterBehind.js";
@@ -104,15 +107,18 @@ export function seaPlugin(uniforms: SeaUniforms, textures: SeaTextures, shared: 
   return {
     name: lip === null ? "SeaWater" : "SeaLip",
     priority: WATER_PRIORITY,
-    // A tier below the cascades' keeps the two it had.
-    defines: { loop: look.loop, bump: look.bump, ...(fft ? { fft } : {}), ...(lip !== null ? { lip: true } : {}), ...(behind !== null ? { through: true } : {}) },
+    // A tier below the cascades' keeps the two it had. A look's sea of its own is its numbers, so two seas' texts are never taken for one.
+    defines: {
+      loop: look.loop, bump: look.bump, ...(fft ? { fft } : {}), ...(lip !== null ? { lip: true } : {}), ...(behind !== null ? { through: true } : {}),
+      ...(look.water !== undefined ? { waterGloss: look.water.gloss, waterRipple: look.water.ripple, waterReflect: look.water.reflect, waterChop: look.water.chop, waterSkyline: look.water.skyline, waterDeep: look.water.deep, waterHaze: look.water.haze } : {}),
+    },
     getFragmentDirectives: () => wgsl(derivativeUniformitySource),
     getCustomCode: (stage) =>
       stage === "fragment"
         ? {
-          CUSTOM_FRAGMENT_DEFINITIONS: frameReads(WATER_DEFS_WGSL + SEA_RAIN_WGSL + (behind !== null ? WATER_THROUGH_DEFS_WGSL : "")) + surface + frameReads(seaShadeWgsl(look)),
+          CUSTOM_FRAGMENT_DEFINITIONS: frameReads(WATER_DEFS_WGSL + SEA_RAIN_WGSL + (behind !== null ? WATER_THROUGH_DEFS_WGSL : "")) + surface + frameReads(seaShadeWgsl(look)) + seaLookDefsWgsl(look),
           CUSTOM_FRAGMENT_BEFORE_LIGHTS: frameReads((look.bump ? SEA_BUMP_WGSL : SEA_ALBEDO_WGSL) + seaLightsWgsl(look) + WATER_SPLIT_WGSL),
-          CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: SEA_COMPOSE_WGSL,
+          CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: seaComposeWgsl(look),
           // After the air's fog, which is laid at the point before.
           ...(behind !== null ? { CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR: WATER_THROUGH_FINAL_WGSL } : {}),
         }

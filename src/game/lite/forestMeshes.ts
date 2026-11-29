@@ -150,6 +150,8 @@ export type ForestMeshes = {
   update(camX: number, camZ: number): void;
   /** Models and maps still being fetched or decoded. */
   waiting(): number;
+  /** Billboard bakes still to settle, landed or given up: 0 once every one has. */
+  baking(): number;
   /** Resolves once the models have landed, the first lists are drawn and every billboard's bake has settled, baked or
    * given up, or cannot be: a failure is said and costs the trees alone. */
   readonly ready: Promise<void>;
@@ -974,6 +976,9 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
     },
     waiting() {
       return Math.max(0, waiting);
+    },
+    baking() {
+      return Math.max(0, baking);
     },
     ready,
     drawn() {

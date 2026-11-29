@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PAINT_OILS, PAINT_PALETTES, gradeRecordUnder } from "../../src/game/gradeParams.js";
-import { FAR_SOFT_RADIUS, composeUniforms, createPaletteFade, createTaaFrame, farSoftUniforms, type PostView } from "../../src/game/postFrame.js";
+import { PAINT_OILS, PAINT_PALETTES, gradeRecordUnder, mixPalette, type PaintPalette } from "../../src/game/gradeParams.js";
+import { FAR_SOFT_RADIUS, composeUniforms, gradeUniforms, createPaletteFade, createTaaFrame, farSoftUniforms, type PostView } from "../../src/game/postFrame.js";
 import { PAINT_STRENGTH, TAA_SAMPLES, taaJitter } from "../../src/game/postParams.js";
 import { WEATHER_PRESETS } from "../../src/game/weather.js";
 import { sourceText } from "../helpers/source.js";
@@ -92,5 +92,31 @@ describe("the anti-aliasing restarted for a film's frame", () => {
     expect(run(reset, 4)).toEqual(played);
     // A still camera with a history blends at the still share, far below an even average's.
     expect(played[3]!.share).toBeLessThan(0.1);
+  });
+});
+
+describe("the palette's keepWarm in the grade's uniforms", () => {
+  const keep = (paint: PaintPalette): number =>
+    gradeUniforms(gradeRecordUnder(WEATHER_PRESETS.clear, 12, 0, 0, 0, undefined, 0, paint), 640, 360, 0, false).paintKeepWarm[0] as number;
+
+  it("is 0 for every palette the engine ships and for one without the field", () => {
+    for (const palette of Object.values(PAINT_PALETTES)) expect(keep(palette)).toBe(0);
+    expect(keep({ ...PAINT_OILS, keepWarm: undefined })).toBe(0);
+  });
+
+  it("carries the value a palette sets, and mixes between palettes", () => {
+    expect(keep({ ...PAINT_OILS, keepWarm: 0.7 })).toBe(0.7);
+    const warm = { ...PAINT_OILS, keepWarm: 1 };
+    expect(mixPalette(PAINT_OILS, warm, 0.25).keepWarm).toBeCloseTo(0.25);
+    expect(mixPalette(warm, PAINT_OILS, 0.25).keepWarm).toBeCloseTo(0.75);
+    expect(mixPalette(PAINT_OILS, PAINT_OILS, 0.5).keepWarm).toBe(0);
+  });
+
+  it("carries warmSaturation beside it: 0 for every palette the engine ships and one without the field, the value a palette sets, mixed", () => {
+    const sat = (paint: PaintPalette): number =>
+      gradeUniforms(gradeRecordUnder(WEATHER_PRESETS.clear, 12, 0, 0, 0, undefined, 0, paint), 640, 360, 0, false).paintWarmSaturation[0] as number;
+    for (const palette of Object.values(PAINT_PALETTES)) expect(sat(palette)).toBe(0);
+    expect(sat({ ...PAINT_OILS, warmSaturation: 1.5 })).toBe(1.5);
+    expect(mixPalette(PAINT_OILS, { ...PAINT_OILS, warmSaturation: 2 }, 0.25).warmSaturation).toBeCloseTo(0.5);
   });
 });

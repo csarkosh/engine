@@ -36,12 +36,13 @@ describe("the glow", () => {
   });
 
   it("hands back today's values for no glow, whatever the mist", () => {
-    expect(glowParams(undefined, 0.5)).toEqual({ threshold: HALATION_THRESHOLD, cap: HALATION_CAP, strength: HALATION_BASE, radius: 1 });
+    expect(glowParams(undefined, 0.5)).toEqual({ threshold: HALATION_THRESHOLD, cap: HALATION_CAP, strength: HALATION_BASE, radius: 1, warm: 0 });
     expect(glowParams(undefined, 1)).toEqual(glowParams(undefined, 0));
   });
 
   it("widens the radius by the weather's mist, and takes the look's threshold and strength", () => {
-    expect(glowParams(glow, 0.5)).toEqual({ threshold: 0.8, cap: HALATION_CAP, strength: 1.5, radius: 3 });
+    expect(glowParams(glow, 0.5)).toEqual({ threshold: 0.8, cap: HALATION_CAP, strength: 1.5, radius: 3, warm: 0 });
+    expect(glowParams({ ...glow, warm: 0.8 }, 0).warm).toBe(0.8);
     expect(glowParams(glow, 0).radius).toBe(2);
     expect(glowParams({ ...glow, mist: 0 }, 1).radius).toBe(2);
   });
