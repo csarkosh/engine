@@ -12,7 +12,7 @@ let wOceanChop=oceanShelter(input.vOceanXZ,SHELTER_CHOP);
 let wWindShare=oceanWindAmp(input.vOceanXZ);
 let wWindAmp=wWindShare*(1.0-wOceanFoam.y)*wOceanChop;
 ${wind}
-let wCoveShare=oceanCoveShare(input.vOceanXZ.y);
+let wCoveShare=oceanCoveShare(input.vOceanXZ.y)${mouthShare};
 let wDry=step(1.0e-6,wCoveShare)*step(0.0,-(wOceanFoam.w+wSurfaceHeight));
 let wBedRead=waterBedDepth(input.worldPos.xz,input.vBedDepth);
 let wBedLow=min(wBedRead,wOceanFoam.w);

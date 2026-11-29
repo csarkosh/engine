@@ -113,6 +113,7 @@ export function seaPlugin(uniforms: SeaUniforms, textures: SeaTextures, shared: 
       ...(look.water !== undefined ? { waterGloss: look.water.gloss, waterRipple: look.water.ripple, waterReflect: look.water.reflect, waterChop: look.water.chop, waterSkyline: look.water.skyline, waterDeep: look.water.deep, waterHaze: look.water.haze } : {}),
       ...(look.ripples !== undefined && look.ripples > 0 ? { rainRipples: look.ripples } : {}),
       ...(look.bed === true ? { bedHold: true } : {}),
+      ...(look.calm === true ? { seaCalm: true } : {}),
     },
     getFragmentDirectives: () => wgsl(derivativeUniformitySource),
     getCustomCode: (stage) =>

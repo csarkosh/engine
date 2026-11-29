@@ -14,6 +14,7 @@
  * toward +x (dir.x > 0) blows onshore.
  */
 import { TICK_DT } from "../sim/constants.js";
+import { calmChopAt } from "../sim/valleyCalm.js";
 import { OCEAN_G, whitecapCoverage } from "./oceanPhysics.js";
 import { LOOP_SECONDS, WIND_SEA_FP_COEFF, WIND_SEA_HS_COEFF } from "./oceanSpectrum.js";
 
@@ -177,11 +178,13 @@ export function fetchShare(u10: number, fetch: number): number {
 /**
  * The share of the wind sea's fully developed height at a point
  * `coastDistance` (m) from the coastline, negative at sea: the fetch's share
- * under a wind off the land, mixed toward 1 by how onshore the wind blows.
+ * under a wind off the land, mixed toward 1 by how onshore the wind blows. In a world with valleys (`calm`, `SeaLook.calm`) water inland
+ * of the coast line keeps only a light chop: a quarter of it by 50 m inland, the window `calmChopAt` is, as `oceanWindAmp` makes it.
  */
-export function windSeaShare(state: WindSeaState, coastDistance: number): number {
+export function windSeaShare(state: WindSeaState, coastDistance: number, calm: boolean = false): number {
   const share = fetchShare(state.u10, -coastDistance);
-  return share + (1 - share) * state.onshoreWeight;
+  const open = share + (1 - share) * state.onshoreWeight;
+  return calm ? open * calmChopAt(coastDistance) : open;
 }
 
 /**

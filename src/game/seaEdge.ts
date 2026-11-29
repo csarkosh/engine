@@ -12,6 +12,7 @@ import { LipTracker } from "./oceanBreaker.js";
 import { SWELL_COMPONENTS } from "./oceanSwell.js";
 import { coastProfilesFor } from "./oceanTables.js";
 import { swellPhases, type OceanField } from "./oceanWaves.js";
+import { valleyMouthOf } from "../sim/terrain.js";
 import { SwashTable, type SwashCove } from "./swashTable.js";
 
 /** The cove `seed`'s sea runs up: its centre and half-width along z, the face's toe and grade, and the coastline's x. */
@@ -24,6 +25,7 @@ export function swashCoveFor(seed: number): SwashCove {
     toeD: -COVE_TOE_DEPTH / COVE_FACE_GRADE,
     faceGrade: COVE_FACE_GRADE,
     coastX: (z) => profiles.coastlineX(z),
+    ...(valleyMouthOf(seed) === null ? {} : { channel: true as const }),
   };
 }
 

@@ -34,6 +34,7 @@
  * costs a few multiplies a component a column.
  */
 import { COVE_END_BLEND } from "../sim/olympic.js";
+import { mouthAt } from "../sim/valleyCalm.js";
 import { OCEAN_G } from "./oceanPhysics.js";
 import { SWELL_COMPONENTS, type SwellComponent } from "./oceanSwell.js";
 import { swellAtInto, swellBreakInto, swellScratch, type OceanField } from "./oceanWaves.js";
@@ -62,7 +63,15 @@ export const SWASH_REWET_M = 2;
  * A step back of up to this is a hold; a longer one back starts the table dry. */
 export const SWASH_STEP_MAX_S = 1;
 
-export type SwashCove = { z0: number; halfWidth: number; toeD: number; faceGrade: number; coastX: (z: number) => number };
+export type SwashCove = {
+  z0: number; halfWidth: number; toeD: number; faceGrade: number; coastX: (z: number) => number;
+  /**
+   * A valley's mouth stands at the cove (`TerrainVariant.valleyMouth`): the channel dredged through its beach holds water, so in the band of z
+   * about `z0` that `valleyCalm.ts` names, and inland of the beach where the estuary lies, the cove's share and the sheet's lift fall away
+   * (`sheetLiftAt`), as the sea's shader does with `SeaLook.calm`. Absent where there is none.
+   */
+  channel?: true;
+};
 
 const TWO_PI = 2 * Math.PI;
 const HALF = SWASH_COLUMNS / 2;
@@ -401,6 +410,9 @@ export function sheetLiftAt(
 ): number {
   const sheet = sheetAt(d, z, data, cove);
   const lift = sheet >= SWASH_SHEET_MIN ? Math.max(0, sheet - depth) : 0;
-  const rest = coveShareAt(z, cove) >= 1e-6 ? Math.max(0, -(depth + swell)) : 0;
-  return Math.max(lift, rest);
+  // Over a valley's channel (and inland of the beach, where the estuary lies) the cove's gate is let go: the sea's depth is the real bed's
+  // and a run-up would heap water over the dredge. `mouth` is 0 where the cove has no valley.
+  const mouth = cove.channel === true ? mouthAt(z, d, cove.z0) : 0;
+  const rest = coveShareAt(z, cove) * (1 - mouth) >= 1e-6 ? Math.max(0, -(depth + swell)) : 0;
+  return cove.channel === true ? Math.max(lift, rest) * (1 - mouth) : Math.max(lift, rest);
 }

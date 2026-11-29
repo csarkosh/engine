@@ -213,10 +213,12 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
   const rained: SeaLook = options.ripples === undefined || options.ripples <= 0 ? watered : { ...watered, ripples: options.ripples };
   // And the waves held to the real depth of water under them, where the look asks.
   const held = lookWaterBed(options.water);
-  const look: SeaLook = held ? { ...rained, bed: true } : rained;
+  const heldLook: SeaLook = held ? { ...rained, bed: true } : rained;
 
   // The swell and the wind sea, the edge on the cove, and the surface's numbers.
   const ocean = createOceanFrame(seed, tier, options.ocean);
+  // And calm inland of the coast line, where the world has valleys: the field's own word (`OceanField.calm`), so that the shader and its CPU twins never disagree.
+  const look: SeaLook = ocean.field.calm === true ? { ...heldLook, calm: true } : heldLook;
   // Held to the bed, the lip's tracker reads the same depth the rings do: the ground's elevation under the still level.
   const edge = createSeaEdgeStep(seed, ocean.field, held ? (x, z) => waterLevel - elevationAt(seed, x, z) : undefined);
   const surface = createWaterSurface(WATER_ROWS.sea);

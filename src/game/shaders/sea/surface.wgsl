@@ -85,7 +85,7 @@ fn oceanSwellSum(p:vec2<f32>,dpx:vec2<f32>,dpy:vec2<f32>${bedParam})->OceanSwell
   let h=bay.x+(cove.x-bay.x)*coast.z;
   let a=bay.y+(cove.y-bay.y)*coast.z;
   let b=bay.z+(cove.z-bay.z)*coast.z;
-  let shelter=oceanShelter(p,SHELTER_SWELL);
+  let shelter=oceanShelter(p,SHELTER_SWELL)${calmSwell};
   var theta:array<f32,12>;
   theta[0]=material.oceanPhase0.x;
   theta[1]=material.oceanPhase0.y;
@@ -203,7 +203,7 @@ fn oceanRingCell(p:vec2<f32>)->f32{
 fn oceanWindAmp(p:vec2<f32>)->f32{
   let fetch=max(oceanCoastAt(p.y).coast.x-p.x,0.0);
   let share=min(1.0,OCEAN_FETCH_RATIO*sqrt(OCEAN_G*fetch)/max(material.oceanWindDir.z,WIND_SEA_U_FLOOR));
-  return share+(1.0-share)*material.oceanWindDir.w;
+  return ${windOpen}share+(1.0-share)*material.oceanWindDir.w${windClose};
 }${loop}
 struct OceanDisplaced{disp:vec3<f32>,swell:vec4<f32>,env:vec2<f32>${displacedWind}}
 fn oceanDisplace(p:vec2<f32>${bedParam})->OceanDisplaced{
@@ -219,7 +219,7 @@ const SWASH_COLUMNS:f32=512.0;
 const SWASH_HALF:f32=256.0;
 const SWASH_SHEET_MIN:f32=0.001;
 const OCEAN_REST_EPS:f32=0.00001;
-const OCEAN_COVE_END:f32=30.0;
+const OCEAN_COVE_END:f32=30.0;${calmDefs}
 fn swashSheet(d:f32,z:f32)->f32{
   let col=textureLoad(oceanSwash,vec2<i32>(i32(floor(clamp(z-material.oceanCove.x+SWASH_HALF,0.0,SWASH_COLUMNS-1.0)+0.5)),0),0);
   let cover=step(material.oceanCove.z,d)*step(d,col.x);
@@ -231,8 +231,8 @@ fn oceanCoveShare(z:f32)->f32{
 fn swashLift(p:vec2<f32>,h:f32,swell:f32)->f32{
   let sheet=swashSheet(p.x-oceanCoastAt(p.y).coast.x,p.y);
   let lift=max(0.0,sheet-h)*step(SWASH_SHEET_MIN,sheet);
-  let rest=max(0.0,-(h+swell))*step(1.0e-6,oceanCoveShare(p.y));
-  return max(lift,rest);
+  let rest=max(0.0,-(h+swell))*step(1.0e-6,oceanCoveShare(p.y)${mouthShare});
+  return max(lift,rest)${liftKeep};
 }
 fn swashDepth(p:vec2<f32>)->f32{
   let coast=oceanCoastAt(p.y).coast;

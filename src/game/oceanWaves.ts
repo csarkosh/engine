@@ -41,6 +41,8 @@ import {
   buildOceanTables, coastProfilesFor, type OceanTables,
 } from "./oceanTables.js";
 import { coveFor } from "../sim/olympic.js";
+import { valleyMouthOf } from "../sim/terrain.js";
+import { calmKeepAt } from "../sim/valleyCalm.js";
 
 /** A broken wave's height over its depth. */
 export const OCEAN_BORE_RATIO = 0.42;
@@ -63,6 +65,12 @@ export const SHELTER_WIDTH = 40;
 export type OceanField = {
   tables: OceanTables; components: SwellComponent[]; count: number; tp: number; hs: number;
   travel: [number, number]; tips: [number, number][];
+  /**
+   * The world has valleys (`TerrainVariant.valleyMouth`): the swell's shelter is held to a window in the coast distance, 1 to 30 m inland
+   * and 0 from 50 m (`calmKeepAt`), as the sea's shader holds it (`SeaLook.calm`), and the sea's CPU twins read the channel's band. Set
+   * only where true: a field of a world with none is as it was.
+   */
+  calm?: true;
 };
 
 export type SwellSample = {
@@ -146,6 +154,7 @@ export function oceanFieldFromState(seed: number, state: SwellState, count: numb
     hs: state.hs,
     travel: swellTravelDirection(components.slice(0, n)),
     tips: profiles.headlandTips,
+    ...(valleyMouthOf(seed) === null ? {} : { calm: true as const }),
   };
 }
 
@@ -339,7 +348,7 @@ function evaluateInto(field: OceanField, phases: Float32Array, x: number, z: num
   const h = (BAY[0] as number) + ((COVE[0] as number) - (BAY[0] as number)) * wc;
   const a = (BAY[1] as number) + ((COVE[1] as number) - (BAY[1] as number)) * wc;
   const b = (BAY[2] as number) + ((COVE[2] as number) - (BAY[2] as number)) * wc;
-  const shelter = shelterAt(field, x, z, SHELTER_SWELL);
+  const shelter = field.calm === true ? shelterAt(field, x, z, SHELTER_SWELL) * calmKeepAt(d) : shelterAt(field, x, z, SHELTER_SWELL);
 
   const n = field.count;
   const phi = scratch.phase;

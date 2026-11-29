@@ -47,6 +47,7 @@ import {
   CHANNEL_REACH, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, makeValley, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
   type ResolvedValleys, type Valley, type ValleyOptions,
 } from "./valleys.js";
+import { MOUTH_HALF } from "./valleyCalm.js";
 
 // ---- Tunables ---------------------------------------------------------------
 export const SEA_LEVEL = 0;
@@ -1396,6 +1397,12 @@ export function valleyZAt(seed: number, k: number): number | null {
   return valleyZOf(seed, k, coveFor(seed).z0, valleyOptions);
 }
 
+/** `TerrainVariant.valleyMouth` where valleys are on: valley 0's z, which is the cove's, and the half-width of the channel's band. */
+function valleyMouthHook(seed: number): { z: number; half: number } | null {
+  const z = valleyZAt(seed, 0);
+  return z === null ? null : { z, half: MOUTH_HALF };
+}
+
 /**
  * Registers the coast as the terrain `olympic`, with the place a game lays over it or with
  * none. Once a thread, before a world is asked for: every thread that builds a world (a
@@ -1429,6 +1436,7 @@ export function registerOlympic(place: CoastOverlay | null): void {
     clutterStands: place?.clutterStands,
     beach: place?.beach,
     pavedGround: place?.pavedGround,
+    valleyMouth: valleys === null ? undefined : valleyMouthHook,
     sample: olympicSample,
   });
   overlay = place;

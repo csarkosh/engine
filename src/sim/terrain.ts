@@ -141,6 +141,13 @@ export type TerrainVariant = {
    * simulation never reads it, and it is no part of the tunables or the level id.
    */
   pavedGround?(seed: number, x: number, z: number): number;
+  /**
+   * Where a valley's mouth meets the sea of a world with valleys: its z (valley 0 stands at the cove's) and the half-width of the band
+   * of z the sea's depth is the real bed's alone in, so that the channel dredged through the beach holds water. Its presence is also what
+   * makes the sea calm inland of the coast line (`valleyCalm.ts`). Absent where the coast has no valleys, and the sea is as it was. A
+   * function, so no part of the level id.
+   */
+  valleyMouth?(seed: number): { z: number; half: number } | null;
   sample(worldSeed: number, x: number, z: number): TerrainSample;
 };
 
@@ -193,6 +200,11 @@ export function elevationAt(worldSeed: number, x: number, z: number): number {
 /** Height plus its exact gradient — for normals, colours and spawn margins. */
 export function elevationSampleAt(worldSeed: number, x: number, z: number): TerrainSample {
   return activeTerrainVariant().sample(worldSeed, x, z);
+}
+
+/** The valley's mouth the active terrain has at `seed` (its z and the half-width of its channel's band), or null where it has none or none is registered. */
+export function valleyMouthOf(seed: number): { z: number; half: number } | null {
+  return VARIANTS.get(activeName)?.valleyMouth?.(seed) ?? null;
 }
 
 /** The shore strip's weight at a place under the active terrain: 0 where it has no strip, or none is registered. */

@@ -74,6 +74,17 @@
  *   (`bedHold.wgsl`, `bedHeldScale`), and the wind sea takes what is left
  *   (`surfaceChopBed.wgsl`, `surfaceLoopBed.wgsl`, `windBedKeep`). With
  *   none, the default, the text is the game's, as above.
+ * - **A world with valleys has calm water inland** (`SeaLook.calm`, set from the
+ *   ocean's field, which takes it from `TerrainVariant.valleyMouth`): the swell's
+ *   shelter is held by a window in the coast distance, 1 to 30 m inland and 0
+ *   from 50 m, so water inland of that takes no swell, does not break and
+ *   carries no foam; the wind sea there is a quarter of what it was
+ *   (`oceanCalmChop`); and where a valley's mouth lets the sea's depth be the
+ *   real bed's alone (`oceanMouth`: a band of z about the cove, which holds the
+ *   channel dredged through the beach, and inland of the beach, which holds the
+ *   estuary) the cove's gate and the swash's run-up are let go. The numbers are
+ *   `valleyCalm.ts`'s, written into the text as constants. With none, the text
+ *   is the game's, as above.
  *
  * Loads nothing.
  */
@@ -118,8 +129,10 @@ import bedHoldSource from "../shaders/sea/bedHold.wgsl?raw";
 import surfaceChopBedSource from "../shaders/sea/surfaceChopBed.wgsl?raw";
 import surfaceLoopBedSource from "../shaders/sea/surfaceLoopBed.wgsl?raw";
 import vertexBedSource from "../shaders/sea/vertexBed.wgsl?raw";
+import calmDefsSource from "../shaders/sea/calmDefs.wgsl?raw";
 import type { SeaWaterLook } from "../gameLook.js";
 import { fill, wgsl } from "../shaders/shaderText.js";
+import { CALM_CHOP, CALM_HI, CALM_LO, MOUTH_FULL, MOUTH_HALF, MOUTH_IN_HI, MOUTH_IN_LO } from "../../sim/valleyCalm.js";
 
 /** What a tier's sea is drawn with beside its swell. */
 export type SeaLook = {
@@ -141,6 +154,13 @@ export type SeaLook = {
    * coast's profiles' alone.
    */
   bed?: boolean;
+  /**
+   * The sea calm inland of the coast line, and the channel dredged through the cove's beach holding water (a world with valleys:
+   * `TerrainVariant.valleyMouth`, `valleyCalm.ts`): the swell is kept by a window in the coast distance, 1 to 30 m inland and 0 from
+   * 50 m, so water inland of that takes no swell, does not break and carries no foam; the wind sea there is a light chop; and in a
+   * band of z about the cove the cove's gate and the swash's run-up leave the real bed alone. Absent or false, the game's own text.
+   */
+  calm?: boolean;
 };
 
 /**
@@ -168,6 +188,12 @@ function cascadesBranch(look: SeaLook): (body: string) => string {
   return (body) => (look.fft === true ? fill(wgsl(cascadesBranchSource), { body }) : "");
 }
 
+/** A float literal for WGSL: `50` is `50.0`. */
+const literal = (value: number): string => (Number.isInteger(value) ? value.toFixed(1) : String(value));
+
+/** The calm window's and the channel band's constants and their two functions, among the surface's definitions; the numbers are the sim's (`valleyCalm.ts`). */
+const CALM_DEFS_WGSL = `\n${fill(wgsl(calmDefsSource), { lo: literal(CALM_LO), hi: literal(CALM_HI), chop: literal(CALM_CHOP), full: literal(MOUTH_FULL), half: literal(MOUTH_HALF), inLo: literal(MOUTH_IN_LO), inHi: literal(MOUTH_IN_HI) })}`;
+
 /** `oceanSurface.glsl` and `oceanSwash.glsl`: the swell's sum, the wind sea's field and the swash's sheet, for both stages. */
 export function seaSurfaceWgsl(look: SeaLook): string {
   const cascades = cascadesBranch(look);
@@ -182,10 +208,16 @@ export function seaSurfaceWgsl(look: SeaLook): string {
   // Held to the bed: the depth is the sum's last argument, the room it leaves the wind sea its last field, and the share of the
   // wind sea kept the displacement's. Each is nothing without it.
   const on = (text: string): string => (bed ? text : "");
+  // Calm inland: each slot is nothing without it. The swell's shelter times the window in the coast distance; the wind sea's amplitude times
+  // the chop's share; the cove's share times what the channel's band leaves; and the sheet's lift and the surface's rest the same.
+  const calm = look.calm === true;
+  const when = (text: string): string => (calm ? text : "");
   return fill(wgsl(surfaceSource), {
     foamPhase: mod("(-crestPhase)", "OCEAN_TWO_PI"), rollPhase: mod("crestPhase", "OCEAN_TWO_PI"), loop, displace,
     sumRoom: on(",room:f32"), bedParam: on(",bed:f32"), bedHold: on(`${wgsl(bedHoldSource)}\n`), bedRoom: on("  o.room=max(bedRoom-unbroken*scale,0.0);\n"),
     displacedWind: on(",wind:f32"), bedArg: on(",bed"), windInit: on("  o.wind=1.0;\n"),
+    calmSwell: when("*(1.0-smoothstep(CALM_LO,CALM_HI,d))"), windOpen: when("("), windClose: when(")*oceanCalmChop(p)"),
+    calmDefs: when(CALM_DEFS_WGSL), mouthShare: when("*(1.0-oceanMouth(p))"), liftKeep: when("*(1.0-oceanMouth(p))"),
   });
 }
 
@@ -302,7 +334,7 @@ export function seaLightsWgsl(look: SeaLook): string {
     : `wOceanCap=oceanCapCells(input.vOceanXZ,wOceanPixel,wWindShare);`;
   const ripples = look.ripples ?? 0;
   const rain = ripples > 0 ? fill(wgsl(lookRainNormalSource), { rainTime: mod("material.seaTime", "3600.0") }) : wgsl(rainNormalSource);
-  return fill(wgsl(lightsSource), { rain, wind, steep, extra, variance, through: look.through === true ? waterThroughWgsl(false) : `
+  return fill(wgsl(lightsSource), { mouthShare: look.calm === true ? "*(1.0-oceanMouth(input.vOceanXZ))" : "", rain, wind, steep, extra, variance, through: look.through === true ? waterThroughWgsl(false) : `
 alpha=1.0-(1.0-wF)*exp(-2.0*wKdMean*wDepth);`, cap, transmit: look.through === true ? `
 wTransmit*=1.0-wFoam;` : "", deep, gloss: water === null ? "" : `\n${wgsl(lookGlossSource)}` });
 }
