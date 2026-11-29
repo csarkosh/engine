@@ -34,16 +34,16 @@ describe("a bridge's span, over 200 valleys", () => {
       // The raised line stands at the deck over the span, or at its own height where that is higher.
       expect(span.gradeA).toBeGreaterThanOrEqual(deck - 1e-9);
       expect(span.gradeB).toBeGreaterThanOrEqual(deck - 1e-9);
-      // The water under it: the channel through the beach, 82 to 90 m wide at the highway.
-      expect(span.waterHalfWidth).toBeGreaterThan(35);
-      expect(span.waterHalfWidth).toBeLessThan(50);
+      // The water under it: the channel through the beach, whose banks now wander by a quarter of their reach each (so 63 to 109 m wide over 200 valleys of eight seeds, where it was 82 to 90 m): never under 60 m.
+      expect(span.waterHalfWidth).toBeGreaterThanOrEqual(30);
+      expect(span.waterHalfWidth).toBeLessThan(58);
     }
   });
 
   it("is 130 to 380 m long, mostly under 230, and ends where the ground along the highway reaches the deck less half a metre, or where the valley's ground ends", () => {
     const lengths = spans.map(({ span }) => span.zB - span.zA).sort((a, b) => a - b);
-    // Measured over these 200: 136 to 370, the median 174, the 90th 225. (With the span ending only at the ground's crossing of the deck, the cove's would run the 620 m the scan allows: the backshore stands at 3 m.)
-    expect(lengths[0]).toBeGreaterThan(120);
+    // Measured over these 200: 136 to 370, the median 174, the 90th 225; with the banks' wander and the mouth's bar and spit the shortest is 118 (the same 200 valleys of eight seeds: 117 to 261 over 200 others). (With the span ending only at the ground's crossing of the deck, the cove's would run the 620 m the scan allows: the backshore stands at 3 m.)
+    expect(lengths[0]).toBeGreaterThan(110);
     expect(lengths[lengths.length - 1]).toBeLessThan(400);
     expect(lengths[Math.floor(0.5 * lengths.length)]).toBeLessThan(200);
     expect(lengths[Math.floor(0.9 * lengths.length)]).toBeLessThan(260);

@@ -6,11 +6,20 @@ import { loadValleyWorld, plain, rng } from "../helpers/valleyWorld.js";
  * What a ground sample pays for the valleys: gradient-noise evaluations (octaves), counted at the one function that makes the valleys' noise,
  * as the beach shape's cost is (`beachShapeCost.test.ts`): the engine has no timed tests, so the cost is counted here and measured on the rig
  * outside the suite. Far from every valley a sample pays nothing, and near one at most a few octaves.
+ *
+ * Two kinds of noise are counted. The gradient octaves (`fbm2dInto`: the axis's wobble, the floor's width and height beyond the head of tide, the floor's relief) are counted as
+ * they always were. The banks' and the river's noises are one-dimensional along the valley (`lineNoiseInto`: two hashes and a polynomial, no corners, no gradients),
+ * and are counted at the one thing they all call, the hash of a lattice value (called with its second and third arguments 0, as nothing else in the sample's path calls it).
  */
 const calls: number[] = [];
+let lineHashes = 0;
 vi.mock("../../src/sim/field.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../src/sim/field.js")>();
-  return { ...original, fbm2dInto: (x: number, z: number, seed: number, octaves: number): void => { calls.push(octaves); original.fbm2dInto(x, z, seed, octaves); } };
+  return {
+    ...original,
+    fbm2dInto: (x: number, z: number, seed: number, octaves: number): void => { calls.push(octaves); original.fbm2dInto(x, z, seed, octaves); },
+    hash3: (a: number, b: number, c: number, d: number): number => { if (b === 0 && c === 0) lineHashes++; return original.hash3(a, b, c, d); },
+  };
 });
 
 const SEED = 20261121;
@@ -21,15 +30,21 @@ const off = await loadValleyWorld(plain());
 for (const w of [on, off]) for (let i = 0; i < 3; i++) w.sample(SEED, -300 + i, 10 + i);
 
 const octaves = (): number => calls.reduce((a, b) => a + b, 0);
+/** The 1-D noises (two hashes each) the valleys add at the last point `extra` asked. */
+let lastLines = 0;
 /** The octaves the valleys add at a point: what the world with them costs over the world without, asked in the same state. */
 function extra(x: number, z: number): number {
   off.sample(SEED, x, z);
   calls.length = 0;
+  lineHashes = 0;
   off.sample(SEED, x, z);
   const without = octaves();
+  const withoutHashes = lineHashes;
   on.sample(SEED, x, z);
   calls.length = 0;
+  lineHashes = 0;
   on.sample(SEED, x, z);
+  lastLines = (lineHashes - withoutHashes) / 2;
   return octaves() - without;
 }
 
@@ -65,13 +80,41 @@ describe("the cost of valleys", () => {
       byStretch.set(stretch, Math.max(byStretch.get(stretch) ?? 0, cost));
       expect(cost).toBeGreaterThanOrEqual(0);
     }
-    // The axis's two octaves past the straight mouth, then the floor's width and its height beyond the head of tide (one each), the relief and the river's wander (one each):
-    // the mouth pays the relief, and the wander where a short estuary's head of tide is already near.
+    // The axis's two octaves past the straight mouth, then the floor's width and its height beyond the head of tide (one each) and the relief (one): five where six were,
+    // the river's wander having gone over to the 1-D noise (`lineNoiseInto`, whose cost the next test counts).
     expect(byStretch.get("mouth")).toBeLessThanOrEqual(2);
-    expect(byStretch.get("estuary")).toBeLessThanOrEqual(6);
-    expect(byStretch.get("floor")).toBeLessThanOrEqual(6);
-    expect(byStretch.get("plateau")).toBeLessThanOrEqual(6);
-    expect(worst).toBe(6);
+    expect(byStretch.get("estuary")).toBeLessThanOrEqual(5);
+    expect(byStretch.get("floor")).toBeLessThanOrEqual(5);
+    expect(byStretch.get("plateau")).toBeLessThanOrEqual(5);
+    expect(worst).toBe(5);
+  }, timeLimit(120_000));
+
+  it("counts the 1-D noises of the banks and the river: none outside every reach, four at most beside the axis, six where the river's cut meets the basin's banks, a few tenths over the land a camera sees", () => {
+    const rand2 = rng(21);
+    let n = 0;
+    while (n < 3000) {
+      const z = (rand2() - 0.5) * 100000;
+      const k = Math.round(z / 9000);
+      if (Math.abs(z - zOf(k)) < reach) continue;
+      extra(-400 + rand2() * 6000, z);
+      expect(lastLines).toBe(0);
+      n++;
+    }
+    let worstLines = 0;
+    let total = 0;
+    let count = 0;
+    for (let i = 0; i < 20000; i++) {
+      const z = (rand2() - 0.5) * 30000;
+      extra(-400 + rand2() * 3000, z);
+      worstLines = Math.max(worstLines, lastLines);
+      total += lastLines;
+      count++;
+    }
+    // The channel's and the basin's noise (two octaves), the floor's (two) and, within the river's reach, its wander and its bed (one each): at most six.
+    expect(worstLines).toBeLessThanOrEqual(6);
+    // Measured 0.65 a sample over this land, beside 1.03 gradient octaves (1.12 before the banks and the river's bends, the river's wander being one of them).
+    expect(total / count).toBeGreaterThan(0.4);
+    expect(total / count).toBeLessThan(1);
   }, timeLimit(120_000));
 
   it("averages a small fraction of an octave a sample down the highway, and about a fifth over the land a camera sees", () => {

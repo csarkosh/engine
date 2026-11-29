@@ -1418,8 +1418,9 @@ export type CoastOverlay = {
   featureMask?(seed: number, x: number, z: number, h: number): FeatureMask;
   /**
    * Valleys: where a river comes down to the sea every 9 km or so of coast, with a mouth the coast highway crosses on a bridge,
-   * an estuary inside it and a valley floor that climbs inland (`sim/valleys.ts`). `{}` turns them on with the design's numbers.
-   * Left out, the coast is the coast it always was, to the bit, and the level id is what it was.
+   * an estuary inside it and a valley floor that climbs inland (`sim/valleys.ts`). `{}` turns them on with the design's numbers: banks that wander, a bar and a spit at
+   * the mouth, a river with banks that follow its bends, and valley 0 (the cove's, where a game plans its port) a harbour, whose estuary has straight banks for a quay
+   * (`harbour: false` makes it as natural as the rest). Left out, the coast is the coast it always was, to the bit, and the level id is what it was.
    */
   valleys?: ValleyOptions;
 } & Pick<

@@ -9,7 +9,7 @@
  *
  * Pure arithmetic: `+ - * /`, `abs`, `min`, `max`.
  */
-import { CHANNEL_REACH } from "./valleys.js";
+import { BANK_CHANNEL, CHANNEL_REACH } from "./valleys.js";
 
 /** Water this far inland of the coast line (m) keeps all the swell until `CALM_LO`, and none from `CALM_HI`: a window between. */
 export const CALM_LO = 30;
@@ -18,21 +18,22 @@ export const CALM_HI = 50;
 export const CALM_CHOP = 0.25;
 /**
  * The mouth's channel, a band of z about the cove (valley 0 is pinned at the cove's z): inside `MOUTH_FULL` of it the sea's depth is the
- * real bed's alone and no run-up lifts the surface; the band fades out over `MOUTH_FADE` more. The dredged channel's water stands
- * within 45 m of its axis (the bank crosses the sea's level there), so the band holds all of it with a margin and ends where the
- * ground is dry.
+ * real bed's alone and no run-up lifts the surface; the band fades out over `MOUTH_FADE` more. The dredged channel's reach wanders by `BANK_CHANNEL` of
+ * its 60 m either way, bank by bank (`valleys.ts`), and its water stands within three quarters of the reach of its axis (the bank crosses the sea's level there:
+ * 56 m at the widest), so the band, full to the widest reach less 10 m, holds all of it with a margin and ends where the ground is dry.
  */
-export const MOUTH_FULL = CHANNEL_REACH - 10;
+export const MOUTH_FULL = CHANNEL_REACH * (1 + BANK_CHANNEL) - 10;
 export const MOUTH_FADE = 20;
 export const MOUTH_HALF = MOUTH_FULL + MOUTH_FADE;
 /**
  * And inland of the beach, where the estuary opens (its water, up to 170 m of half-width, outgrows the band and stands in the cove's own
  * span of z, where the cove's profile is dry): from `MOUTH_IN_LO` to `MOUTH_IN_HI` m of coast distance the gate leaves the real bed alone
- * whatever z is. The estuary's water begins 440 m inland at the least (measured on the ground of six seeds), and the swash's run-up
- * and the cove's profile have nothing to say there.
+ * whatever z is. A natural estuary's water outgrows the band 440 m inland at the least (measured on the ground of six seeds); a harbour's, which opens over 450 m
+ * instead of 600 (`valleys.ts`), 325 m inland (on seed 20261121; it was held to the band by a window that opened at 250 to 350 m, and a point of its water at 325 m
+ * was outside it by 1.7 m), so the window now stands at 200 to 300 m. The swash's run-up and the cove's profile have nothing to say there.
  */
-export const MOUTH_IN_LO = 250;
-export const MOUTH_IN_HI = 350;
+export const MOUTH_IN_LO = 200;
+export const MOUTH_IN_HI = 300;
 
 function smoothstep(lo: number, hi: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo)));

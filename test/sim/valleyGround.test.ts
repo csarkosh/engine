@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "../../testing/timeLimit.js";
 import {
-  AXIS, PRO, RIVER_HALF, RIVER_RUN, VALLEYED, WF_MAX, WS_MAX, axisInto, makeValley, profileInto, resolveValleys, valleyInto, valleyZOf, type Valley,
+  AXIS, PRO, RIVER_BANK_BAR, RIVER_BED_MID, RIVER_BED_VAR, RIVER_DEPTH, RIVER_PEAK, VALLEYED, WF_MAX, WS_MAX, axisInto, makeValley, profileInto, resolveValleys, valleyInto, valleyZOf, type Valley,
 } from "../../src/sim/valleys.js";
 import { bayPlace, loadValleyWorld, plain, rng, valleyOfWorld, type ValleyWorld } from "../helpers/valleyWorld.js";
 
@@ -184,8 +184,8 @@ describe("the valley's stage, on a ground of its own", () => {
     }
     expect(lowered).toBeGreaterThan(200);
     expect(raised).toBeGreaterThanOrEqual(0);
-    // The river's bed is cut as the design says: its half-width and its banks.
-    expect(RIVER_HALF + RIVER_RUN).toBeCloseTo(17.8, 12);
+    // The river's cut as the design says: the widest bed and the longest bank's run (the inside of a bend, 1 in 12) are the farthest it reaches from its centre line.
+    expect(RIVER_BED_MID + RIVER_BED_VAR + RIVER_DEPTH * RIVER_BANK_BAR * RIVER_PEAK).toBeCloseTo(64.5, 12);
   });
 });
 
@@ -454,9 +454,10 @@ describe("the estuary and the valley, measured", () => {
     for (const seed of [20261121, 7]) {
       const c = census(bay, bayOff, seed);
       // The prototype (its estuary 1.2 to 1.4 km, its water 219 to 265 m on average and 286 to 334 at most, 36 to 48 ha of flats a bank) with the
-      // length now 800 to 1100 m and the flats given their fall and relief.
-      expect(c.lenFromNarrows).toBeGreaterThan(900);
-      expect(c.lenFromNarrows).toBeLessThan(1200);
+      // length now 800 to 1100 m and the flats given their fall and relief. Valley 0 is a harbour: its estuary 250 m longer (1050 to 1350 m, 1.1 to 1.5 km from the
+      // narrows to the head of tide, which was 0.9 to 1.2 before the harbour), so that a quay's 450 m of straight bank stands between its opening and the head.
+      expect(c.lenFromNarrows).toBeGreaterThan(1100);
+      expect(c.lenFromNarrows).toBeLessThan(1500);
       expect(c.minBed).toBeLessThan(-6.9);
       expect(c.minBed).toBeGreaterThan(-7.1);
       expect(c.waterMean).toBeGreaterThan(170);

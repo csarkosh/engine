@@ -4,7 +4,7 @@ import { seaLightsWgsl, seaLipShapeWgsl, seaShadeWgsl, seaSurfaceWgsl, seaVertex
 import {
   CALM_CHOP, CALM_HI, CALM_LO, MOUTH_FULL, MOUTH_HALF, MOUTH_IN_HI, MOUTH_IN_LO, calmChopAt, calmKeepAt, channelAt, mouthAt,
 } from "../../src/sim/valleyCalm.js";
-import { CHANNEL_REACH } from "../../src/sim/valleys.js";
+import { BANK_CHANNEL, CHANNEL_REACH } from "../../src/sim/valleys.js";
 import { windSeaShare, windSeaStateFor, type WindSeaState } from "../../src/game/oceanWindSea.js";
 import { bayPlace, loadValleyWorld, plain } from "../helpers/valleyWorld.js";
 
@@ -56,16 +56,21 @@ const OFF_DIGESTS: Record<string, string> = {
   "through+bed:surface": "b50466fa302b61b1550db9988844b09a551e7cdfe53d63234bbfa96d28ebc1d5",
 };
 
-/** The same with `calm` on, pinned from the first correct text (the surface's and the lights' alone: the only two texts it moves). */
+/**
+ * The same with `calm` on, pinned from the first correct text (the surface's and the lights' alone: the only two texts it moves). Re-pinned for the look of round 1,
+ * for the two numbers of the sim it writes into the text: `MOUTH_FULL` (50 -> 65 m: the channel's reach wanders a quarter either way, bank by bank) and the estuary's window
+ * `MOUTH_IN_LO`/`MOUTH_IN_HI` (250/350 -> 200/300 m: a harbour's basin opens faster). Before, in this order (low, low+bed, medium, medium+bed, high, high+bed, through,
+ * through+bed): 404249431c5b, 3c97a3823aa0, 1bc65e9bc3e9, 25e708247470, 32b80d25adf7, 7a79d36f5326, ae7337c81c45, f917afdf445b (their first twelve hexadecimal digits).
+ */
 const CALM_DIGESTS: Record<string, string> = {
-  "low": "404249431c5bf590104db709a10d8d53e138402de0b823fadc88e2a6cdd82a7a",
-  "low+bed": "3c97a3823aa023e8bd82cf2b511d381c31817b6e5f6ca33eae34a7c34b38684a",
-  "medium": "1bc65e9bc3e9a33dab95503e6bf5f0e865984743f8bc1f078aa31b7ff4649442",
-  "medium+bed": "25e70824747066925055df5cc22dbd619e3735d676602de8948d68ab4fd25c61",
-  "high": "32b80d25adf72b34ffa0fb46b861ce86232505299a2e00c18f9d61a367e62adc",
-  "high+bed": "7a79d36f5326347d30dc3d375125364483bce6fa4103c00e2bbceae5f25d8c41",
-  "through": "ae7337c81c4582a0d9e40ae26ac49f4fbda06eec2a84ca09e0f459c0134777bf",
-  "through+bed": "f917afdf445b726f38b423e19189b54df0a32d3e969641dcb7f29f7114c0215b",
+  "low": "3e695ce9f12aa69de83d8b3e3139da3ff3c99c843730fdbe36b41d2b1e3a5f8d",
+  "low+bed": "1452b5bf09fa05bb451bb0180839ce334911f8d8056e708a9b9b2220dcda41fe",
+  "medium": "0213c1cffdd15219debf349cac2b1c1202aec0d789f9a36eae9651bfa25da1a7",
+  "medium+bed": "8d158c7ee9cf2ebf5a8b5be662cfbeebf0b73fba31ae1cca069531d7d2f17fa8",
+  "high": "ea5e22ac2a0b9d75a8c271864b67dbbe5c157544cc689839cb96fda9870266a3",
+  "high+bed": "0ff5159ed217335092e8edf57f235acfff310cb2e9ceda562b45af0f7532bc3b",
+  "through": "97172581d3545ad540f478d14f65160e360af9dbf4b893799f7bc774cf7677a8",
+  "through+bed": "fd357f28a634a61591c0ca6eb9bc041533d9fb4fe031f6991d6203d220ac065f",
 };
 
 function keyOf(name: string, bed: boolean): string {
@@ -125,9 +130,10 @@ describe("a sea with calm water", () => {
     expect(constants.MOUTH_HALF).toBe(MOUTH_HALF);
     expect(constants.MOUTH_IN_LO).toBe(MOUTH_IN_LO);
     expect(constants.MOUTH_IN_HI).toBe(MOUTH_IN_HI);
-    // The band holds the dredge's water, whose bank crosses the sea's level 44 m from its axis, and ends before the narrows' 60.
-    expect(MOUTH_FULL).toBeGreaterThanOrEqual(45);
-    expect(MOUTH_HALF).toBeLessThanOrEqual(CHANNEL_REACH + 10);
+    // The band holds the dredge's water, whose bank crosses the sea's level three quarters of the reach from its axis (44 m where the reach is 60, and up to 56 m where a
+    // bank's wander widens it a quarter), and ends before the widest reach's 75 m.
+    expect(MOUTH_FULL).toBeGreaterThanOrEqual(56);
+    expect(MOUTH_HALF).toBeLessThanOrEqual(CHANNEL_REACH * (1 + BANK_CHANNEL) + 10);
   });
 
   it("leaves the foam and the lip to the envelope they are handed: the swell's window zeroes the envelope, and those two functions are as they were", () => {
@@ -229,7 +235,7 @@ describe("the shader's arithmetic and its CPU twins", () => {
     for (const dz of DZ) {
       for (const d of D) near(mouth(d, Z0 + dz, Z0), mouthAt(Z0 + dz, d, Z0), `dz ${dz} d ${d}`);
     }
-    // 1 over the whole channel (to 50 m of its axis) and from 350 m inland; 0 on the beach beside it.
+    // 1 over the whole channel (to 65 m of its axis, the widest reach's) and from 300 m inland; 0 on the beach beside it.
     for (const d of D) expect(mouthAt(Z0 + MOUTH_FULL, d, Z0)).toBeGreaterThanOrEqual(1 - 1e-12);
     for (const dz of DZ) expect(mouthAt(Z0 + dz, MOUTH_IN_HI, Z0)).toBe(1);
     expect(mouthAt(Z0 + MOUTH_HALF, MOUTH_IN_LO, Z0)).toBe(0);

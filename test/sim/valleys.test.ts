@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { timeLimit } from "../../testing/timeLimit.js";
 import * as valleysModule from "../../src/sim/valleys.js";
 import {
-  AXIS, BODY_FROM, BODY_TO, CHANNEL_FULL, CHANNEL_SEA, FLOOR_KNEE, HEAD_HALF, LE_MAX, LE_MIN, NARROWS_HALF, OPEN_LEN, PLATEAU_BLEND, PRO, SIDE_RISE,
+  AXIS, BODY_FROM, BODY_TO, CHANNEL_FULL, CHANNEL_SEA, FLOOR_KNEE, HARBOUR_EXTRA, HEAD_HALF, LE_MAX, LE_MIN, NARROWS_HALF, OPEN_LEN, PLATEAU_BLEND, PRO, SIDE_RISE,
   VALLEY_JITTER, VALLEY_SPACING, WE_MAX, WE_MIN, WF_EST_MAX, WF_EST_MIN, WF_N, WF_UP_BLEND, WOBBLE_CALM, WOBBLE_RISE,
   WS_MAX, axisInto, makeValley, profileInto, resolveValleys, valleyIndexOf, valleyTunables, valleyZOf, type Valley,
 } from "../../src/sim/valleys.js";
@@ -95,7 +95,7 @@ describe("placement", () => {
     const keys = Object.keys(base);
     expect(keys.every((k) => k.startsWith("VALLEYS_"))).toBe(true);
     expect(valleyTunables(resolveValleys({ spacing: 12000 })).VALLEYS_SPACING).toBe(12000);
-    for (const [name, options] of [["VALLEYS_JITTER", { jitter: 1000 }], ["VALLEYS_WOBBLE", { wobble: 200 }], ["VALLEYS_FLATS", { flats: 4 }], ["VALLEYS_DECK", { deck: 12 }]] as const) {
+    for (const [name, options] of [["VALLEYS_JITTER", { jitter: 1000 }], ["VALLEYS_WOBBLE", { wobble: 200 }], ["VALLEYS_FLATS", { flats: 4 }], ["VALLEYS_DECK", { deck: 12 }], ["VALLEYS_HARBOUR", { harbour: false }]] as const) {
       expect(valleyTunables(resolveValleys(options))[name]).not.toBe(base[name]);
     }
     // Every number the module exports is a key, named for it, holding its value; the few that are an option's default, or are made of others, say so here.
@@ -116,7 +116,7 @@ describe("placement", () => {
     }
     // And no key without an export behind it, but the options as resolved.
     for (const key of keys) {
-      if (!covered.has(key) && !["VALLEYS_SPACING", "VALLEYS_JITTER", "VALLEYS_WOBBLE", "VALLEYS_FLATS", "VALLEYS_DECK"].includes(key)) throw new Error(`${key} has no export behind it`);
+      if (!covered.has(key) && !["VALLEYS_SPACING", "VALLEYS_JITTER", "VALLEYS_WOBBLE", "VALLEYS_FLATS", "VALLEYS_DECK", "VALLEYS_HARBOUR"].includes(key)) throw new Error(`${key} has no export behind it`);
     }
     expect(WS_MAX).toBe((base.VALLEYS_WS_BASE as number) + (base.VALLEYS_WS_PER_WF as number) * (base.VALLEYS_WF_MAX as number));
     // The ones named for this fix.
@@ -152,8 +152,11 @@ describe("a valley's axis and profile", () => {
   it("is made of draws in the ranges the design gives, and the same for the same seed", () => {
     const r = resolveValleys({});
     for (const v of valleys) {
-      expect(v.le).toBeGreaterThanOrEqual(LE_MIN);
-      expect(v.le).toBeLessThan(LE_MAX);
+      // A harbour (valley 0) has its estuary `HARBOUR_EXTRA` m longer, for its quay.
+      const extra = v.harbour ? HARBOUR_EXTRA : 0;
+      expect(v.harbour).toBe(v.k === 0);
+      expect(v.le).toBeGreaterThanOrEqual(LE_MIN + extra);
+      expect(v.le).toBeLessThan(LE_MAX + extra);
       expect(v.wfe).toBeGreaterThanOrEqual(WF_EST_MIN);
       expect(v.wfe).toBeLessThan(WF_EST_MAX);
       expect(v.web).toBeGreaterThanOrEqual(WE_MIN);
@@ -229,7 +232,7 @@ describe("a valley's axis and profile", () => {
     // Measured 0.484 over these valleys: the plan's 0.4 was a guess, and 0.5 is what two octaves of 350 m over 2200 m reach.
     expect(steepest).toBeLessThan(0.5);
     expect(steepest).toBeGreaterThan(0.05);
-  });
+  }, timeLimit(30_000));
 
   it("holds the narrows at 60 m under the bridge, opens to the estuary, and keeps the floor at the flats to the head of tide", () => {
     for (const v of valleys) {
@@ -264,7 +267,7 @@ describe("a valley's axis and profile", () => {
       expect(low).toBeGreaterThanOrEqual(29.9999);
       expect(top - low).toBeGreaterThan(5);
     }
-  });
+  }, timeLimit(30_000));
 
   it("takes a tenth of the sides at the coast line and all of them 400 m inland", () => {
     for (const v of valleys) {

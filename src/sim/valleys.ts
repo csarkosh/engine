@@ -87,12 +87,73 @@ export const CHANNEL_REACH = 60;
 /** The estuary's basin: its bed `BASIN_DEPTH` m under the sea, the banks rising over `BASIN_RUN` m beyond its water's half-width. */
 export const BASIN_DEPTH = -5;
 export const BASIN_RUN = 32;
-/** The river's channel above the head of tide: `RIVER_HALF` m of half-width at the bed, banks `RIVER_RUN` m, `RIVER_DEPTH` m under the floor, wandering by `RIVER_WANDER` of the floor's half-width across it with a noise of this wavelength. */
-export const RIVER_HALF = 9;
-export const RIVER_RUN = 8.8;
+/**
+ * The river's channel above the head of tide: a cut `RIVER_DEPTH` m under the floor's own ground, wandering by `RIVER_WANDER` of the floor's half-width
+ * across it with a noise of this wavelength. Its bed's half-width is `RIVER_BED_MID` plus or minus `RIVER_BED_VAR` m by a noise of `RIVER_BED_WAVELENGTH` m,
+ * and its banks rise 1 in `RIVER_BANK_MID` (plus or minus `RIVER_BANK_VAR`, the wider bed the steeper): the outside of a bend, where the wander's curvature
+ * (a bend of `RIVER_BEND` per metre is a full one) turns that bank's side, is cut to 1 in `RIVER_BANK_CUT`, and the inside lies back to 1 in
+ * `RIVER_BANK_BAR` with a gravel bar `RIVER_BAR_HEIGHT` m high, whose crest stands `RIVER_BAR_AT` of a bank's run out from the bed's edge and whose half-width is
+ * `RIVER_BAR_HALF` of the run. The run of a bank is its depth times its 1 in k times `RIVER_PEAK` (the steepest slope of a smootherstep over its mean).
+ * Every slope is under the one at which the engine paints rock (0.55), which is 1 in 1.8.
+ */
 export const RIVER_DEPTH = 2.2;
 export const RIVER_WANDER = 0.2;
 export const RIVER_WAVELENGTH = 900;
+export const RIVER_BED_MID = 11;
+export const RIVER_BED_VAR = 4;
+export const RIVER_BED_WAVELENGTH = 300;
+export const RIVER_BANK_MID = 8;
+export const RIVER_BANK_VAR = 2;
+export const RIVER_BANK_CUT = 3;
+export const RIVER_BANK_BAR = 12;
+export const RIVER_BEND = 0.0005;
+export const RIVER_BAR_HEIGHT = 1;
+export const RIVER_BAR_AT = 0.35;
+export const RIVER_BAR_HALF = 0.45;
+export const RIVER_PEAK = 1.875;
+/** The farthest a river's cut reaches from its own centre line (m): the widest bed and the longest bank's run. */
+/** The wander's second derivative in `s` per unit of `t`, over a full bend's: the factor `kap` is scaled by. */
+const BEND_K = 1 / (RIVER_WAVELENGTH * RIVER_WAVELENGTH * RIVER_BEND);
+const RIVER_REACH_MAX = RIVER_BED_MID + RIVER_BED_VAR + RIVER_DEPTH * RIVER_BANK_BAR * RIVER_PEAK;
+/**
+ * The banks: each bank of the valley wanders by its own noise along the valley (one-dimensional: a value noise of `lineNoiseInto`, cheap, with exact derivatives). The
+ * dredged channel's reach and flat, and the estuary basin's half-width, take a noise whose lattice is `BANK_CHANNEL_WAVELENGTH` m (its waves 300 and 150 m long, two octaves) of
+ * `BANK_CHANNEL` and `BANK_BASIN` of their value; the floor's half-width takes one of lattice `BANK_FLOOR_WAVELENGTH` m (waves of 400 and 200 m) of `BANK_FLOOR` of its value, never more than it was.
+ * The channel's reach stays within `BANK_CHANNEL` of 60 m either way, and the channel's flat bed with it: never under 30 m wide.
+ */
+export const BANK_CHANNEL_WAVELENGTH = 150;
+export const BANK_FLOOR_WAVELENGTH = 200;
+export const BANK_OCTAVES = 2;
+export const BANK_CHANNEL = 0.25;
+export const BANK_BASIN = 0.25;
+export const BANK_FLOOR = 0.25;
+/** The gain the 1-D noise is given before it is held to [-1, 1] (`bankShareInto`): its values seldom leave a third of their range. */
+export const BANK_GAIN = 2.2;
+/**
+ * A harbour (valley 0, where a game plans a port: the option `harbour`, true by default): the estuary's banks run straight where its basin is open, for the quay. Its basin
+ * opens its width over `HARBOUR_OPEN` m instead of `OPEN_LEN` (and its depth over `HARBOUR_DEEP`; its floor still over `OPEN_LEN`), the wander of its basin's banks is shut from where it is open (over `HARBOUR_BLEND`), and the
+ * estuary is `HARBOUR_EXTRA` m longer, and its axis stays straight to the head of tide (`Valley.calm`), so that a straight bank of 450 m stands between the opening and the head of tide's narrowing in every draw.
+ */
+export const HARBOUR_OPEN = 450;
+export const HARBOUR_BLEND = 60;
+export const HARBOUR_DEEP = 120;
+export const HARBOUR_EXTRA = 250;
+/**
+ * The mouth's low forms, additive on the ground and under the point's own coast distance window: a bar (a shoal, `BAR_HEIGHT` m) inside the narrows, from `BAR_FROM` m
+ * inland of the highway's centre line for `BAR_LEN` m, whose crest is `BAR_ACROSS` m from the axis with a half-width of `BAR_ACROSS_HALF`, off one bank; and a spit (`SPIT_HEIGHT` m)
+ * on the other, at the beach, `SPIT_AT` m inland of the coast line, `SPIT_HALF` m either way, its crest `SPIT_ACROSS` m from the axis with a half-width of `SPIT_ACROSS_HALF`.
+ * Neither comes within 14 m of the axis, so the channel's flat bed is whole.
+ */
+export const BAR_FROM = 15;
+export const BAR_LEN = 200;
+export const BAR_ACROSS = 36;
+export const BAR_ACROSS_HALF = 22;
+export const BAR_HEIGHT = 2.8;
+export const SPIT_AT = 35;
+export const SPIT_HALF = 30;
+export const SPIT_ACROSS = 42;
+export const SPIT_ACROSS_HALF = 24;
+export const SPIT_HEIGHT = 2.2;
 /** The floor keeps a share of the ground it replaces, `RELIEF_CAP` m at most either way (a soft cap, reached over `RELIEF_SCALE` m of ground above or under it), and has relief of its own: `RELIEF_AMP` m at `RELIEF_WAVELENGTH`. Both come back from `RELIEF_RETURN` m outside the estuary's water. */
 export const RELIEF_CAP = 3;
 export const RELIEF_SCALE = 60;
@@ -104,6 +165,8 @@ export const CROSSFALL = 0.006;
 export const CROSSFALL_SOFT = 10;
 /** The margin (m) over which a carve takes the ground down to its bed. */
 export const CARVE_SOFT = 0.5;
+/** How far a point of the valley can be from its axis and still feel the channel's or the basin's noise: the channel's longest reach, or the basin's widest half-width and the relief's return. */
+const BANK_NEAR = Math.max(CHANNEL_REACH * (1 + BANK_CHANNEL), WE_MAX * (1 + BANK_BASIN) + BASIN_RUN + RELIEF_RETURN);
 /**
  * The coast highway's bridge. The deck stands at the option's `deck` over the narrows; the grade line is raised to it by a bump that reaches
  * `GRADE_BUMP_REACH` m beyond each end of the span (so its steepest part stays under 3 percent), and the span's ends are where the ground along
@@ -129,6 +192,9 @@ export const SALT_WF = 0x7a14;
 export const SALT_PLATEAU = 0x7a15;
 export const SALT_WANDER = 0x7a16;
 export const SALT_RELIEF = 0x7a17;
+export const SALT_BANK = 0x7a18;
+export const SALT_BANK_FLOOR = 0x7a19;
+export const SALT_BED = 0x7a1a;
 /** Fixed first coordinate for the 1-D use of the noise: off-lattice on purpose, as the coast's and the road's. */
 export const LINE_X = 0.318;
 
@@ -144,6 +210,8 @@ export type ValleyOptions = {
   flats?: number;
   /** The coast highway's deck over the narrows (m over the sea). */
   deck?: number;
+  /** Whether valley 0, where a game plans its port, has straight banks where its estuary is open, for a quay (default true). The others are natural whatever this is. */
+  harbour?: boolean;
 };
 
 /** A place's valleys as the numbers they come to. */
@@ -153,6 +221,7 @@ export type ResolvedValleys = {
   wobble: number;
   flats: number;
   deck: number;
+  harbour: boolean;
   /** How far from `Z_k` a valley's ground reaches (m): the wobble, and the widest floor and sides. */
   reach: number;
 };
@@ -178,7 +247,7 @@ export function resolveValleys(options: ValleyOptions): ResolvedValleys {
   if (2 * jitter + 2 * reach >= spacing) {
     throw new Error(`valleys: spacing ${spacing} is too tight for a jitter of ${jitter} and a reach of ${reach}: a point could lie in two valleys`);
   }
-  return { spacing, jitter, wobble, flats, deck, reach };
+  return { spacing, jitter, wobble, flats, deck, harbour: options.harbour !== false, reach };
 }
 
 /** The constants of the valleys that are not options: in the level id with the options, so a retune moves it. */
@@ -226,11 +295,42 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_CHANNEL_REACH: CHANNEL_REACH,
   VALLEYS_BASIN_DEPTH: BASIN_DEPTH,
   VALLEYS_BASIN_RUN: BASIN_RUN,
-  VALLEYS_RIVER_HALF: RIVER_HALF,
-  VALLEYS_RIVER_RUN: RIVER_RUN,
   VALLEYS_RIVER_DEPTH: RIVER_DEPTH,
   VALLEYS_RIVER_WANDER: RIVER_WANDER,
   VALLEYS_RIVER_WAVELENGTH: RIVER_WAVELENGTH,
+  VALLEYS_RIVER_BED_MID: RIVER_BED_MID,
+  VALLEYS_RIVER_BED_VAR: RIVER_BED_VAR,
+  VALLEYS_RIVER_BED_WAVELENGTH: RIVER_BED_WAVELENGTH,
+  VALLEYS_RIVER_BANK_MID: RIVER_BANK_MID,
+  VALLEYS_RIVER_BANK_VAR: RIVER_BANK_VAR,
+  VALLEYS_RIVER_BANK_CUT: RIVER_BANK_CUT,
+  VALLEYS_RIVER_BANK_BAR: RIVER_BANK_BAR,
+  VALLEYS_RIVER_BEND: RIVER_BEND,
+  VALLEYS_RIVER_BAR_HEIGHT: RIVER_BAR_HEIGHT,
+  VALLEYS_RIVER_BAR_AT: RIVER_BAR_AT,
+  VALLEYS_RIVER_BAR_HALF: RIVER_BAR_HALF,
+  VALLEYS_RIVER_PEAK: RIVER_PEAK,
+  VALLEYS_BANK_CHANNEL_WAVELENGTH: BANK_CHANNEL_WAVELENGTH,
+  VALLEYS_BANK_FLOOR_WAVELENGTH: BANK_FLOOR_WAVELENGTH,
+  VALLEYS_BANK_OCTAVES: BANK_OCTAVES,
+  VALLEYS_BANK_CHANNEL: BANK_CHANNEL,
+  VALLEYS_BANK_BASIN: BANK_BASIN,
+  VALLEYS_BANK_FLOOR: BANK_FLOOR,
+  VALLEYS_BANK_GAIN: BANK_GAIN,
+  VALLEYS_HARBOUR_OPEN: HARBOUR_OPEN,
+  VALLEYS_HARBOUR_BLEND: HARBOUR_BLEND,
+  VALLEYS_HARBOUR_DEEP: HARBOUR_DEEP,
+  VALLEYS_HARBOUR_EXTRA: HARBOUR_EXTRA,
+  VALLEYS_BAR_FROM: BAR_FROM,
+  VALLEYS_BAR_LEN: BAR_LEN,
+  VALLEYS_BAR_ACROSS: BAR_ACROSS,
+  VALLEYS_BAR_ACROSS_HALF: BAR_ACROSS_HALF,
+  VALLEYS_BAR_HEIGHT: BAR_HEIGHT,
+  VALLEYS_SPIT_AT: SPIT_AT,
+  VALLEYS_SPIT_HALF: SPIT_HALF,
+  VALLEYS_SPIT_ACROSS: SPIT_ACROSS,
+  VALLEYS_SPIT_ACROSS_HALF: SPIT_ACROSS_HALF,
+  VALLEYS_SPIT_HEIGHT: SPIT_HEIGHT,
   VALLEYS_RELIEF_CAP: RELIEF_CAP,
   VALLEYS_RELIEF_SCALE: RELIEF_SCALE,
   VALLEYS_RELIEF_AMP: RELIEF_AMP,
@@ -251,6 +351,9 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_SALT_PLATEAU: SALT_PLATEAU,
   VALLEYS_SALT_WANDER: SALT_WANDER,
   VALLEYS_SALT_RELIEF: SALT_RELIEF,
+  VALLEYS_SALT_BANK: SALT_BANK,
+  VALLEYS_SALT_BANK_FLOOR: SALT_BANK_FLOOR,
+  VALLEYS_SALT_BED: SALT_BED,
   VALLEYS_LINE_X: LINE_X,
   VALLEYS_WF_UP_OCTAVES: WF_UP_OCTAVES,
   VALLEYS_PLATEAU_OCTAVES: PLATEAU_OCTAVES,
@@ -271,6 +374,7 @@ export function valleyTunables(r: ResolvedValleys): Record<string, number> {
     VALLEYS_WOBBLE: r.wobble,
     VALLEYS_FLATS: r.flats,
     VALLEYS_DECK: r.deck,
+    VALLEYS_HARBOUR: r.harbour ? 1 : 0,
   };
 }
 
@@ -309,6 +413,12 @@ export type Valley = {
   readonly web: number;
   /** Which bank the road inland keeps to (+1 or -1). */
   readonly side: number;
+  /** Which bank the mouth's bar lies off (+1 or -1): the spit is on the other. */
+  readonly bar: number;
+  /** Whether this is a harbour: valley 0 of a place that did not turn `harbour` off. */
+  readonly harbour: boolean;
+  /** How far inland of the coast line the axis is held straight (m): `WOBBLE_CALM`, or for a harbour to the head of tide, so that its estuary runs straight. */
+  readonly calm: number;
   /** The salt of this valley's noises. */
   readonly salt: number;
   /** The place's options this valley was made with. */
@@ -329,12 +439,16 @@ export type Span = { zA: number; zB: number; wetA: number; wetB: number };
 export function makeValley(seed: number, k: number, z: number, cx: number, sb: number, r: ResolvedValleys): Valley {
   // The index is the hash's second coordinate: in the first, (seed 1, valley 7) and (seed 7, valley 1) would be the same draw.
   const salted = seed ^ SALT_VALLEY;
+  const harbour = k === 0 && r.harbour;
+  const le = LE_MIN + (LE_MAX - LE_MIN) * hash3(1, k, 0, salted) + (harbour ? HARBOUR_EXTRA : 0);
   return {
-    k, Z: z, cx, sb,
-    le: LE_MIN + (LE_MAX - LE_MIN) * hash3(1, k, 0, salted),
+    k, Z: z, cx, sb, le,
     wfe: WF_EST_MIN + (WF_EST_MAX - WF_EST_MIN) * hash3(2, k, 0, salted),
     web: WE_MIN + (WE_MAX - WE_MIN) * hash3(3, k, 0, salted),
     side: hash3(4, k, 0, salted) < 0.5 ? 1 : -1,
+    bar: hash3(5, k, 0, salted) < 0.5 ? 1 : -1,
+    harbour,
+    calm: harbour ? sb + le + HEAD_HALF : WOBBLE_CALM,
     salt: (seed ^ SALT_AXIS ^ Math.imul(k, 0x9e3779b1)) | 0,
     wobble: r.wobble,
     flats: r.flats,
@@ -377,17 +491,119 @@ export const AXIS = { a: 0, aD: 0 };
  * `AXIS`, with its exact slope. A function of x alone, so `v = z - a` has `dv/dx = -aD`, `dv/dz = 1`.
  */
 export function axisInto(v: Valley, s: number): void {
-  if (s <= WOBBLE_CALM || v.wobble === 0) {
+  if (s <= v.calm || v.wobble === 0) {
     AXIS.a = v.Z;
     AXIS.aD = 0;
     return;
   }
-  smootherstepInto(WOBBLE_CALM, WOBBLE_CALM + WOBBLE_RISE, s);
+  smootherstepInto(v.calm, v.calm + WOBBLE_RISE, s);
   const win = STEP.v;
   const winD = STEP.d;
   fbm2dInto(LINE_X, s / WOBBLE_WAVELENGTH, v.salt, WOBBLE_OCTAVES);
   AXIS.a = v.Z + v.wobble * win * NOISE.v;
   AXIS.aD = v.wobble * (winD * NOISE.v + (win * NOISE.dz) / WOBBLE_WAVELENGTH);
+}
+
+/** Where `lineNoiseInto` and `lineFbmInto` leave their answer: the noise and its first three derivatives in its argument. */
+export const LINE = { v: 0, d: 0, dd: 0, ddd: 0 };
+
+/**
+ * One-dimensional value noise, a smooth random function of `t` with its first three derivatives, exact: a hashed value at each whole number, between them the septic
+ * smootherstep (`35t^4 - 84t^5 + 70t^6 - 20t^7`, C3: its slope, curvature and the curvature's slope are all 0 at both ends). In [-1, 1]. Two hashes and a polynomial: the
+ * valley's banks and the river's bends are drawn from it, and nothing of the valley that is 1-D along its axis needs a gradient noise's four corners. Left in `LINE`.
+ */
+export function lineNoiseInto(t: number, salt: number): void {
+  const i = Math.floor(t);
+  const u = t - i;
+  const w = 1 - u;
+  const a = 2 * hash3(i, 0, 0, salt) - 1;
+  const b = 2 * hash3(i + 1, 0, 0, salt) - 1;
+  const k = b - a;
+  const u2 = u * u;
+  LINE.v = a + k * (u2 * u2 * (35 + u * (-84 + u * (70 - 20 * u))));
+  LINE.d = k * 140 * u2 * u * w * w * w;
+  LINE.dd = k * 420 * u2 * w * w * (1 - 2 * u);
+  LINE.ddd = k * 840 * u * w * (1 + u * (-5 + 5 * u));
+}
+
+/** `octaves` of `lineNoiseInto`, each at twice the frequency and half the weight of the last, normalised to [-1, 1]; derivatives in `t`. Left in `LINE`. */
+export function lineFbmInto(t: number, salt: number, octaves: number): void {
+  let v = 0;
+  let d = 0;
+  let dd = 0;
+  let ddd = 0;
+  let amp = 1;
+  let freq = 1;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    lineNoiseInto(t * freq, salt + i * 0x9e37);
+    v += amp * LINE.v;
+    d += amp * freq * LINE.d;
+    dd += amp * freq * freq * LINE.dd;
+    ddd += amp * freq * freq * freq * LINE.ddd;
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2;
+  }
+  LINE.v = v / norm;
+  LINE.d = d / norm;
+  LINE.dd = dd / norm;
+  LINE.ddd = ddd / norm;
+}
+
+/**
+ * Where `channelBankInto` and `floorBankInto` leave a bank's wander, with its slope along the valley: `kc` the dredged channel's reach and flat are scaled by, `kb` the
+ * basin's half-width (shut where a harbour holds its banks straight), `kf` the floor's half-width (1 less up to `BANK_FLOOR` of it).
+ */
+export const BANK = { kc: 1, kcD: 0, kb: 1, kbD: 0, kf: 1, kfD: 0 };
+
+/**
+ * A bank's wander as a share in [-1, 1] and its slope in `s`: the 1-D noise (which seldom leaves a third of its range) pushed through a quintic that is C2, flat at both ends,
+ * so that a bank is often at a quarter's more or less of its width and never beyond it. `n` and `nD` are the noise and its slope; left in `SHARE`.
+ */
+const SHARE = { v: 0, d: 0 };
+function bankShareInto(n: number, nD: number): void {
+  const u = BANK_GAIN * n;
+  if (u >= 1 || u <= -1) {
+    SHARE.v = u < 0 ? -1 : 1;
+    SHARE.d = 0;
+    return;
+  }
+  const u2 = u * u;
+  SHARE.v = (u * (15 + u2 * (-10 + 3 * u2))) / 8;
+  SHARE.d = ((15 * (1 - u2) * (1 - u2)) / 8) * BANK_GAIN * nD;
+}
+
+/** The wander of the dredged channel's and the basin's bank on side `sg` of valley `v`, `s` metres inland, with `hw` and `hwD` the harbour's hold (`PRO.hw`). Left in `BANK`. */
+function channelBankInto(v: Valley, s: number, sg: number, hw: number, hwD: number): void {
+  lineFbmInto(s / BANK_CHANNEL_WAVELENGTH, v.salt ^ SALT_BANK ^ (sg > 0 ? 0x5a5a : 0xa5a5), BANK_OCTAVES);
+  bankShareInto(LINE.v, LINE.d / BANK_CHANNEL_WAVELENGTH);
+  const n = SHARE.v;
+  const nD = SHARE.d;
+  BANK.kc = 1 + BANK_CHANNEL * n;
+  BANK.kcD = BANK_CHANNEL * nD;
+  BANK.kb = 1 + BANK_BASIN * n * (1 - hw);
+  BANK.kbD = BANK_BASIN * (nD * (1 - hw) - n * hwD);
+}
+
+/** The wander of the floor's half-width on side `sg` of valley `v`, `s` metres inland: `kf` in [1 - BANK_FLOOR, 1]. Left in `BANK`. */
+function floorBankInto(v: Valley, s: number, sg: number): void {
+  lineFbmInto(s / BANK_FLOOR_WAVELENGTH, v.salt ^ SALT_BANK_FLOOR ^ (sg > 0 ? 0x5a5a : 0xa5a5), BANK_OCTAVES);
+  bankShareInto(LINE.v, LINE.d / BANK_FLOOR_WAVELENGTH);
+  BANK.kf = 1 - BANK_FLOOR * (0.5 + 0.5 * SHARE.v);
+  BANK.kfD = -BANK_FLOOR * 0.5 * SHARE.d;
+}
+
+/** Where `bumpInto` leaves its answer. */
+const BUMP = { v: 0, d: 0 };
+
+/** A bump of half-width `half` about `c`: 1 at `c`, 0 from `half` either side, C2 (a smootherstep of the distance); its slope in `x`. Left in `BUMP`. */
+function bumpInto(x: number, c: number, half: number): void {
+  const off = x - c;
+  const a = off < 0 ? -off : off;
+  smootherstepInto(0, half, a);
+  BUMP.v = 1 - STEP.v;
+  BUMP.d = off < 0 ? STEP.d : -STEP.d;
 }
 
 /**
@@ -400,12 +616,13 @@ export function axisInto(v: Valley, s: number): void {
  * - `wS`: the window of the valley's body along the axis: 0 seaward of the narrows, 1 from just before them.
  * - `wEst`: the opening of the estuary, 0 in the narrows and 1 from `NARROWS_HALF + OPEN_LEN` beyond the highway.
  * - `wRiver`: 0 below the head of tide and 1 above it, over `HEAD_HALF` either side.
- * - `wBasin`: the estuary's basin, `wEst` until the head of tide. `wb`: the basin's half-width, which narrows with it to a point at the head of tide.
+ * - `wBasin`: the estuary's basin's depth, `wEst` until the head of tide (a harbour's deepens over `HARBOUR_DEEP` m). `wb`: the basin's half-width, which narrows to a point at the head of tide (a harbour's widens over `HARBOUR_OPEN` m, the others' over `OPEN_LEN`).
+ * - `hw`: how far a harbour's basin banks are held straight, 0 where they are open to the wander and 1 from where its basin is open (always 0 for a valley that is no harbour).
  * - `wChan`: the dredged channel's window: 0 seaward of its fade, 1 from `CHANNEL_FULL` seaward of the coast line to the head of tide.
  */
 export const PRO = {
   wf: 0, wfD: 0, ws: 0, wsD: 0, fl: 0, flD: 0,
-  wS: 0, wSD: 0, wEst: 0, wEstD: 0, wRiver: 0, wRiverD: 0, wBasin: 0, wBasinD: 0, wb: 0, wbD: 0, wChan: 0, wChanD: 0,
+  wS: 0, wSD: 0, wEst: 0, wEstD: 0, wRiver: 0, wRiverD: 0, wBasin: 0, wBasinD: 0, wb: 0, wbD: 0, wChan: 0, wChanD: 0, hw: 0, hwD: 0,
 };
 
 /** The valley's cross-section and windows at `s` metres inland of the coast line, left in `PRO`. */
@@ -426,11 +643,32 @@ export function profileInto(v: Valley, s: number): void {
   PRO.wEstD = estD;
   PRO.wRiver = river;
   PRO.wRiverD = riverD;
-  PRO.wBasin = est * (1 - river);
-  PRO.wBasinD = estD * (1 - river) - est * riverD;
+  // The basin's own opening: the floor's (`est`), or a harbour's shorter one. `estB` opens its half-width, `estW` its depth and the relief's closing (the same for a valley
+  // that is no harbour, where the basin deepens as it widens; a harbour's deepens at once, so that its bank does not pop out where a part-deep basin first comes up to the sea's level).
+  let estB = est;
+  let estBD = estD;
+  let estW = est;
+  let estWD = estD;
+  let hw = 0;
+  let hwD = 0;
+  if (v.harbour) {
+    smootherstepInto(NARROWS_HALF, NARROWS_HALF + HARBOUR_OPEN, sigma);
+    estB = STEP.v;
+    estBD = STEP.d;
+    smootherstepInto(NARROWS_HALF + HARBOUR_OPEN - HARBOUR_BLEND, NARROWS_HALF + HARBOUR_OPEN, sigma);
+    hw = STEP.v;
+    hwD = STEP.d;
+    smootherstepInto(NARROWS_HALF, NARROWS_HALF + HARBOUR_DEEP, sigma);
+    estW = STEP.v;
+    estWD = STEP.d;
+  }
+  PRO.hw = hw;
+  PRO.hwD = hwD;
+  PRO.wBasin = estW * (1 - river);
+  PRO.wBasinD = estWD * (1 - river) - estW * riverD;
   // The basin narrows to a point at the head of tide as it shoals: its half-width follows its own window.
-  PRO.wb = v.web * PRO.wBasin;
-  PRO.wbD = v.web * PRO.wBasinD;
+  PRO.wb = v.web * (estB * (1 - river));
+  PRO.wbD = v.web * (estBD * (1 - river) - estB * riverD);
   smootherstepInto(-CHANNEL_SEA, -CHANNEL_FULL, s);
   const seaV = STEP.v;
   const seaD = STEP.d;
@@ -515,7 +753,8 @@ function carve(m: number, mx: number, mz: number, bed: number, bedDx: number, be
  * floor never raises the sea bed, whatever the coast's warp does to the real coast line). The floor is the profile's height, a twentieth
  * of the ground it replaces (soft-capped at 3 m), a fall toward the river, and relief of its own that is shut where the estuary's water
  * is. Then three carves: the dredged channel through the beach and the estuary, the basin of the estuary, and above the head of tide the
- * river's own bed. Every derivative is exact.
+ * river's own cut; then the mouth's low forms, a bar and a spit. Each bank wanders by its own noise along the valley (`BANK`): the floor's half-width, the
+ * channel's reach and flat and the basin's half-width are scaled by the noise of the side the point is on, which is all a point needs of it. Every derivative is exact.
  */
 export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: number, bh: number, bdx: number, bdz: number): boolean {
   const s = x - v.cx;
@@ -530,8 +769,6 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
   const avDx = -sg * aD;
 
   profileInto(v, s);
-  const wf = PRO.wf;
-  const wfD = PRO.wfD;
   const ws = PRO.ws;
   const wsD = PRO.wsD;
   const fl = PRO.fl;
@@ -540,12 +777,31 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
   const wSD = PRO.wSD;
   const basin = PRO.wBasin;
   const basinD = PRO.wBasinD;
-  const wb = PRO.wb;
-  const wbD = PRO.wbD;
   const chan = PRO.wChan;
   const chanD = PRO.wChanD;
   const river = PRO.wRiver;
   const riverD = PRO.wRiverD;
+
+  // The banks' wander on this side, each noise made once and only where something reads it: the channel's and the basin's within `BANK_NEAR` of the axis (beyond it
+  // the basin's relief has returned whatever its half-width), the floor's wherever the floor can be.
+  let kc = 1;
+  let kcD = 0;
+  let wb = PRO.wb;
+  let wbD = PRO.wbD;
+  if ((chan > 0 || basin > 0) && av < BANK_NEAR) {
+    channelBankInto(v, s, sg, PRO.hw, PRO.hwD);
+    kc = BANK.kc;
+    kcD = BANK.kcD;
+    wbD = PRO.wbD * BANK.kb + PRO.wb * BANK.kbD;
+    wb = PRO.wb * BANK.kb;
+  }
+  let wf = PRO.wf;
+  let wfD = PRO.wfD;
+  if (wS > 0) {
+    floorBankInto(v, s, sg);
+    wfD = PRO.wfD * BANK.kf + PRO.wf * BANK.kfD;
+    wf = PRO.wf * BANK.kf;
+  }
 
   RUN.h = bh;
   RUN.dx = bdx;
@@ -609,12 +865,15 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
     touched = true;
   }
 
-  // ---- The dredged channel: through the beach and the estuary, 7 m under the sea.
-  if (chan > 0 && av < CHANNEL_REACH) {
-    smootherstepInto(CHANNEL_FLAT, CHANNEL_REACH, av);
+  // ---- The dredged channel: through the beach and the estuary, 7 m under the sea, the reach and the flat bed scaled by the bank's wander (`kc`): scaling `av` by it
+  // instead keeps the window's edges where they were in the scaled coordinate, `q`.
+  if (chan > 0 && av < CHANNEL_REACH * kc) {
+    const q = av / kc;
+    const qDx = (avDx - q * kcD) / kc;
+    smootherstepInto(CHANNEL_FLAT, CHANNEL_REACH, q);
     const m = (1 - STEP.v) * chan;
     if (m > 0) {
-      carve(m, -STEP.d * chan * avDx + (1 - STEP.v) * chanD, -STEP.d * chan * sg, CHANNEL_DEPTH, 0, 0);
+      carve(m, -STEP.d * qDx * chan + (1 - STEP.v) * chanD, (-STEP.d * sg * chan) / kc, CHANNEL_DEPTH, 0, 0);
       touched = true;
     }
   }
@@ -636,20 +895,100 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
     }
   }
 
-  // ---- The river above the head of tide: its bed 2.2 m under the floor, wandering across it.
-  if (river > 0 && av < RIVER_WANDER * wf + RIVER_HALF + RIVER_RUN) {
-    fbm2dInto(LINE_X, s / RIVER_WAVELENGTH, v.salt ^ SALT_WANDER, RIVER_OCTAVES);
-    const vc = RIVER_WANDER * wf * NOISE.v;
-    const vcD = RIVER_WANDER * (wfD * NOISE.v + (wf * NOISE.dz) / RIVER_WAVELENGTH);
+  // ---- The river above the head of tide: a cut `RIVER_DEPTH` m under the floor's own ground, wandering across it, its bed and banks drawn by the bend. The cut is
+  // subtracted from the ground the floor made, not from a level of its own, so that its depth is the same wherever the floor's relief stands.
+  if (river > 0 && av < RIVER_WANDER * PRO.wf + RIVER_REACH_MAX) {
+    lineFbmInto(s / RIVER_WAVELENGTH, v.salt ^ SALT_WANDER, RIVER_OCTAVES);
+    const nw = LINE.v;
+    const nw1 = LINE.d / RIVER_WAVELENGTH;
+    const nw2 = LINE.dd;
+    const nw3 = LINE.ddd / RIVER_WAVELENGTH;
+    // The wander's amplitude is the profile's nominal half-width, the same on both sides of the axis (the floor's wander is each side's own, and would break the line at the axis).
+    const ac = RIVER_WANDER * PRO.wf;
+    const acD = RIVER_WANDER * PRO.wfD;
+    const vc = ac * nw;
+    const vcD = acD * nw + ac * nw1;
     const off = vv - vc;
     const ao = off < 0 ? -off : off;
-    if (ao < RIVER_HALF + RIVER_RUN) {
-      const so = off < 0 ? -1 : 1;
-      smootherstepInto(RIVER_HALF, RIVER_HALF + RIVER_RUN, ao);
-      const m = (1 - STEP.v) * river;
-      const mx = -STEP.d * river * so * (-aD - vcD) + (1 - STEP.v) * riverD;
-      const mz = -STEP.d * river * so;
-      carve(m, mx, mz, fl - RIVER_DEPTH, flD, 0);
+    const so = off < 0 ? -1 : 1;
+    // The bend: the wander's curvature at the point's s, as a share of a full bend; positive where the line turns toward +z, so that +z is the inside.
+    const kap = ac * nw2 * BEND_K;
+    const kapD = (acD * nw2 + ac * nw3) * BEND_K;
+    lineFbmInto(s / RIVER_BED_WAVELENGTH, v.salt ^ SALT_BED, 1);
+    const nb = LINE.v;
+    const nbD = LINE.d / RIVER_BED_WAVELENGTH;
+    const bed = RIVER_BED_MID + RIVER_BED_VAR * nb;
+    const bedD = RIVER_BED_VAR * nbD;
+    const kmid = RIVER_BANK_MID - RIVER_BANK_VAR * nb;
+    const kmidD = -RIVER_BANK_VAR * nbD;
+    smootherstepInto(0, 1, -so * kap);
+    const outer = STEP.v;
+    const outerD = STEP.d * -so * kapD;
+    smootherstepInto(0, 1, so * kap);
+    const inner = STEP.v;
+    const innerD = STEP.d * so * kapD;
+    const kb = kmid + (RIVER_BANK_CUT - kmid) * outer + (RIVER_BANK_BAR - kmid) * inner;
+    const kbD = kmidD * (1 - outer - inner) + (RIVER_BANK_CUT - kmid) * outerD + (RIVER_BANK_BAR - kmid) * innerD;
+    const run = RIVER_DEPTH * RIVER_PEAK * kb;
+    const runD = RIVER_DEPTH * RIVER_PEAK * kbD;
+    // The bank's coordinate: 0 at the bed's edge, 1 where the bank has met the floor.
+    const tau = (ao - bed) / run;
+    if (tau < 1) {
+      const aoDx = so * (-aD - vcD);
+      const tauDx = (aoDx - bedD) / run - (tau * runD) / run;
+      const tauDz = so / run;
+      smootherstepInto(0, 1, tau);
+      const cut = river * RIVER_DEPTH * (1 - STEP.v);
+      const cutX = riverD * RIVER_DEPTH * (1 - STEP.v) - river * RIVER_DEPTH * STEP.d * tauDx;
+      const cutZ = -river * RIVER_DEPTH * STEP.d * tauDz;
+      // The gravel bar on the inside of a bend: a bump across the bank's run, as high as the bend is full.
+      const p = (tau - RIVER_BAR_AT) / RIVER_BAR_HALF;
+      const ap = p < 0 ? -p : p;
+      smootherstepInto(0, 1, ap);
+      const g = 1 - STEP.v;
+      const gT = ((p < 0 ? STEP.d : -STEP.d) / RIVER_BAR_HALF);
+      const amp = river * RIVER_BAR_HEIGHT * inner;
+      const ampD = RIVER_BAR_HEIGHT * (riverD * inner + river * innerD);
+      RUN.dx = RUN.dx - cutX + ampD * g + amp * gT * tauDx;
+      RUN.dz = RUN.dz - cutZ + amp * gT * tauDz;
+      RUN.h = RUN.h - cut + amp * g;
+      touched = true;
+    }
+  }
+
+  // ---- The mouth's low forms, additive on the ground and under the coast distance's window (so that none raises the sea bed): on the bar's side a shoal inside the
+  // narrows, on the other a spit at the beach. A point is on one side only, so it is asked for one of them.
+  if (wd > 0) {
+    let amp = 0;
+    let sAt = 0;
+    let sHalf = 0;
+    let aAt = 0;
+    let aHalf = 0;
+    if (sg === v.bar) {
+      sAt = v.sb + BAR_FROM + 0.5 * BAR_LEN;
+      sHalf = 0.5 * BAR_LEN;
+      aAt = BAR_ACROSS;
+      aHalf = BAR_ACROSS_HALF;
+      amp = BAR_HEIGHT;
+    } else {
+      sAt = SPIT_AT;
+      sHalf = SPIT_HALF;
+      aAt = SPIT_ACROSS;
+      aHalf = SPIT_ACROSS_HALF;
+      amp = SPIT_HEIGHT;
+    }
+    const sOff = s - sAt;
+    if ((sOff < 0 ? -sOff : sOff) < sHalf && av < aAt + aHalf && av > aAt - aHalf) {
+      bumpInto(s, sAt, sHalf);
+      const bs = BUMP.v;
+      const bsD = BUMP.d;
+      bumpInto(av, aAt, aHalf);
+      const ba = BUMP.v;
+      const baD = BUMP.d;
+      const form = amp * bs * ba;
+      RUN.h = RUN.h + form * wd;
+      RUN.dx = RUN.dx + amp * (bsD * ba + bs * baD * avDx) * wd + form * wdD;
+      RUN.dz = RUN.dz + amp * bs * baD * sg * wd + form * wdD * dDz;
       touched = true;
     }
   }
