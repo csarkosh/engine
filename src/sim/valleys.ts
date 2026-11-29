@@ -10,7 +10,7 @@
  * there is no cycle. It follows the simulation's rules: `+ - * /`, `floor`, `round`, `abs`, `min`, `max`, `sqrt`, `imul`; no
  * trigonometry, `pow`, `exp`, `hypot` or `**`; no collection walked; answers left in registers, read by number at once.
  */
-import { hash3 } from "./field.js";
+import { fbm2dInto, hash3, NOISE } from "./field.js";
 
 // ---- Placement ---------------------------------------------------------------
 /** Metres between one valley's mouth and the next, along the coast, and how far (m, either way) a mouth may stand off its place. */
@@ -26,10 +26,60 @@ export const WS_MAX = WS_BASE + WS_PER_WF * WF_MAX;
 /** Floor height of the flats (m over the sea) and the coast highway's deck over the narrows (m). */
 export const VALLEY_FLATS = 3;
 export const VALLEY_DECK = 9;
-/** How far seaward of the coast line the dredged channel reaches before it fades out (m). */
+/** How far seaward of the coast line the dredged channel reaches before it fades out (m): full from `CHANNEL_FULL`. */
 export const CHANNEL_SEA = 450;
+export const CHANNEL_FULL = 300;
+
+// ---- The axis ----------------------------------------------------------------
+/** The axis's wobble: its wavelength (m) and octaves, and the straight stretch inland of the coast line (m) and the run over which the wobble comes in. */
+export const WOBBLE_WAVELENGTH = 2200;
+export const WOBBLE_OCTAVES = 2;
+export const WOBBLE_CALM = 800;
+export const WOBBLE_RISE = 600;
+
+// ---- Along the valley: the floor's half-width, its sides, its height ------------------
+/** The floor's half-width at the narrows under the bridges (m), how far inland of the highway's centre line the narrows hold (m: the highway's x moves across a span), and the run over which the floor opens to the estuary's. */
+export const WF_N = 60;
+export const NARROWS_HALF = 75;
+export const OPEN_LEN = 600;
+/** The estuary's length from the highway to the head of tide (m), its floor's half-width and its water's half-width: each a draw between these. */
+export const LE_MIN = 800;
+export const LE_MAX = 1100;
+export const WF_EST_MIN = 420;
+export const WF_EST_MAX = 520;
+export const WE_MIN = 110;
+export const WE_MAX = 150;
+/** Beyond the head of tide the floor's half-width is a slow noise between `WF_UP_MIN` and `WF_UP_MIN + WF_UP_SPAN`, of this wavelength, coming in over `WF_UP_BLEND`. */
+export const WF_UP_MIN = 90;
+export const WF_UP_SPAN = 510;
+export const WF_UP_WAVELENGTH = 2600;
+export const WF_UP_BLEND = 500;
+/** The sides' width is `WS_BASE + WS_PER_WF * Wf`, a tenth of it at the coast line and the whole of it from `SIDE_RISE` inland: a headland and a sea stack beside the mouth are not planed down. */
+export const SIDE_SEA = 0.1;
+export const SIDE_RISE = 400;
+/** The floor stands at the flats' height to the head of tide, climbs at `FLOOR_GRADE` from it (its corner rounded over `FLOOR_KNEE` m), and eases over `PLATEAU_BLEND` m into a plateau of a slow noise, `PLATEAU_MID` plus or minus `PLATEAU_AMP`, of this wavelength. */
+export const FLOOR_GRADE = 0.005;
+export const FLOOR_KNEE = 100;
+export const PLATEAU_MID = 55;
+export const PLATEAU_AMP = 25;
+export const PLATEAU_WAVELENGTH = 7000;
+export const PLATEAU_BLEND = 8000;
+/** Where the body of the valley begins along its axis, as a window rising from `sb - BODY_FROM` to `sb - BODY_TO` (m from the coast line, `sb` the highway's offset). */
+export const BODY_FROM = 100;
+export const BODY_TO = 60;
+/** The body's window in the sample's own coast distance (m): the coast's warp puts the real coast line up to 250 m off the valley's. */
+export const BODY_D_LO = 10;
+export const BODY_D_HI = 40;
+/** The head of tide's window: the estuary's basin and the dredged channel end, and the river's own channel begins, over this half-width (m) about it. */
+export const HEAD_HALF = 100;
 
 const SALT_PLACE = 0x7a11;
+const SALT_VALLEY = 0x7a12;
+const SALT_AXIS = 0x7a13;
+const SALT_WF = 0x7a14;
+const SALT_PLATEAU = 0x7a15;
+/** Fixed first coordinate for the 1-D use of the noise: off-lattice on purpose, as the coast's and the road's. */
+const LINE_X = 0.318;
 
 /** What a place may set of its valleys: plain numbers, each left out is the design's. `valleys: {}` turns them on. */
 export type ValleyOptions = {
@@ -87,7 +137,42 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_WS_BASE: WS_BASE,
   VALLEYS_WS_PER_WF: WS_PER_WF,
   VALLEYS_CHANNEL_SEA: CHANNEL_SEA,
+  VALLEYS_CHANNEL_FULL: CHANNEL_FULL,
+  VALLEYS_WOBBLE_WAVELENGTH: WOBBLE_WAVELENGTH,
+  VALLEYS_WOBBLE_OCTAVES: WOBBLE_OCTAVES,
+  VALLEYS_WOBBLE_CALM: WOBBLE_CALM,
+  VALLEYS_WOBBLE_RISE: WOBBLE_RISE,
+  VALLEYS_WF_N: WF_N,
+  VALLEYS_NARROWS_HALF: NARROWS_HALF,
+  VALLEYS_OPEN_LEN: OPEN_LEN,
+  VALLEYS_LE_MIN: LE_MIN,
+  VALLEYS_LE_MAX: LE_MAX,
+  VALLEYS_WF_EST_MIN: WF_EST_MIN,
+  VALLEYS_WF_EST_MAX: WF_EST_MAX,
+  VALLEYS_WE_MIN: WE_MIN,
+  VALLEYS_WE_MAX: WE_MAX,
+  VALLEYS_WF_UP_MIN: WF_UP_MIN,
+  VALLEYS_WF_UP_SPAN: WF_UP_SPAN,
+  VALLEYS_WF_UP_WAVELENGTH: WF_UP_WAVELENGTH,
+  VALLEYS_WF_UP_BLEND: WF_UP_BLEND,
+  VALLEYS_SIDE_SEA: SIDE_SEA,
+  VALLEYS_SIDE_RISE: SIDE_RISE,
+  VALLEYS_FLOOR_GRADE: FLOOR_GRADE,
+  VALLEYS_FLOOR_KNEE: FLOOR_KNEE,
+  VALLEYS_PLATEAU_MID: PLATEAU_MID,
+  VALLEYS_PLATEAU_AMP: PLATEAU_AMP,
+  VALLEYS_PLATEAU_WAVELENGTH: PLATEAU_WAVELENGTH,
+  VALLEYS_PLATEAU_BLEND: PLATEAU_BLEND,
+  VALLEYS_BODY_FROM: BODY_FROM,
+  VALLEYS_BODY_TO: BODY_TO,
+  VALLEYS_BODY_D_LO: BODY_D_LO,
+  VALLEYS_BODY_D_HI: BODY_D_HI,
+  VALLEYS_HEAD_HALF: HEAD_HALF,
   VALLEYS_SALT_PLACE: SALT_PLACE,
+  VALLEYS_SALT_VALLEY: SALT_VALLEY,
+  VALLEYS_SALT_AXIS: SALT_AXIS,
+  VALLEYS_SALT_WF: SALT_WF,
+  VALLEYS_SALT_PLATEAU: SALT_PLATEAU,
 };
 
 /**
@@ -116,5 +201,190 @@ export function valleyIndexOf(z: number, spacing: number): number {
  */
 export function valleyZOf(seed: number, k: number, coveZ: number, r: ResolvedValleys): number {
   if (k === 0) return coveZ;
-  return k * r.spacing + (2 * hash3(k, 0, 0, seed ^ SALT_PLACE) - 1) * r.jitter;
+  return k * r.spacing + (2 * hash3(0, k, 0, seed ^ SALT_PLACE) - 1) * r.jitter;
+}
+
+
+// ---- One valley --------------------------------------------------------------
+/**
+ * A valley, as a seed makes it: where its mouth is and the draws that give it its length and its widths. Built once per
+ * (seed, k) by `olympic.ts`, which hands it the coast's numbers at the mouth.
+ */
+export type Valley = {
+  readonly k: number;
+  /** Where the mouth meets the coast along z. */
+  readonly Z: number;
+  /** The coast line's x at `Z`: `s` is `x - cx`. */
+  readonly cx: number;
+  /** The coast highway's offset from the coast line at `Z` (m): where the narrows are. */
+  readonly sb: number;
+  /** The head of tide's distance inland of the highway (m): the estuary's length. */
+  readonly le: number;
+  /** The estuary floor's half-width and its water's (m). */
+  readonly wfe: number;
+  readonly web: number;
+  /** Which bank the road inland keeps to (+1 or -1). */
+  readonly side: number;
+  /** The salt of this valley's noises. */
+  readonly salt: number;
+  /** The place's options this valley was made with. */
+  readonly wobble: number;
+  readonly flats: number;
+  readonly deck: number;
+};
+
+/** A valley of `seed`: its index, where its mouth stands along z and the coast's line and the highway's offset there. */
+export function makeValley(seed: number, k: number, z: number, cx: number, sb: number, r: ResolvedValleys): Valley {
+  // The index is the hash's second coordinate: in the first, (seed 1, valley 7) and (seed 7, valley 1) would be the same draw.
+  const salted = seed ^ SALT_VALLEY;
+  return {
+    k, Z: z, cx, sb,
+    le: LE_MIN + (LE_MAX - LE_MIN) * hash3(1, k, 0, salted),
+    wfe: WF_EST_MIN + (WF_EST_MAX - WF_EST_MIN) * hash3(2, k, 0, salted),
+    web: WE_MIN + (WE_MAX - WE_MIN) * hash3(3, k, 0, salted),
+    side: hash3(4, k, 0, salted) < 0.5 ? 1 : -1,
+    salt: (seed ^ SALT_AXIS ^ Math.imul(k, 0x9e3779b1)) | 0,
+    wobble: r.wobble,
+    flats: r.flats,
+    deck: r.deck,
+  };
+}
+
+/** Where `smootherstepInto` leaves its answer; read it by number, at once. */
+const STEP = { v: 0, d: 0 };
+
+/** Quintic smootherstep with derivative, C² at both edges. Left in `STEP`. */
+export function smootherstepInto(edge0: number, edge1: number, x: number): void {
+  if (x <= edge0) { STEP.v = 0; STEP.d = 0; return; }
+  if (x >= edge1) { STEP.v = 1; STEP.d = 0; return; }
+  const span = edge1 - edge0;
+  const t = (x - edge0) / span;
+  STEP.v = t * t * t * (t * (t * 6 - 15) + 10);
+  STEP.d = (30 * t * t * (t - 1) * (t - 1)) / span;
+}
+
+/** Where `smoothPosInto` leaves its answer; read by number, at once. */
+export const POS = { v: 0, d: 0 };
+
+/** C² softened max(0, d): 0 below -m, exactly d above +m, the derivative a cubic smoothstep between. Left in `POS`. */
+export function smoothPosInto(d: number, m: number): void {
+  if (d <= -m) { POS.v = 0; POS.d = 0; return; }
+  if (d >= m) { POS.v = d; POS.d = 1; return; }
+  const t = (d + m) / (2 * m);
+  POS.v = m * t * t * t * (2 - t);
+  POS.d = t * t * (3 - 2 * t);
+}
+
+/** Where `axisInto` leaves its answer: the axis's z at x and its slope `da/dx`. */
+export const AXIS = { a: 0, aD: 0 };
+
+/**
+ * The valley's axis at `s` metres inland of the coast line: `z = Z + wobble * window(s) * noise(s)`, the window 0 for the first
+ * `WOBBLE_CALM` metres (the mouth and the estuary run square to the coast and straight) and 1 from `WOBBLE_CALM + WOBBLE_RISE`. Left in
+ * `AXIS`, with its exact slope. A function of x alone, so `v = z - a` has `dv/dx = -aD`, `dv/dz = 1`.
+ */
+export function axisInto(v: Valley, s: number): void {
+  if (s <= WOBBLE_CALM || v.wobble === 0) {
+    AXIS.a = v.Z;
+    AXIS.aD = 0;
+    return;
+  }
+  smootherstepInto(WOBBLE_CALM, WOBBLE_CALM + WOBBLE_RISE, s);
+  const win = STEP.v;
+  const winD = STEP.d;
+  fbm2dInto(LINE_X, s / WOBBLE_WAVELENGTH, v.salt, WOBBLE_OCTAVES);
+  AXIS.a = v.Z + v.wobble * win * NOISE.v;
+  AXIS.aD = v.wobble * (winD * NOISE.v + (win * NOISE.dz) / WOBBLE_WAVELENGTH);
+}
+
+/**
+ * Where `profileInto` leaves its answer: the valley's cross-section and its windows at one `s`, each with its derivative along
+ * the valley (`...D`, which is also its derivative in x: none depends on z).
+ *
+ * - `wf`: the floor's half-width (m): 60 at the narrows, opening to the estuary's, then a slow noise beyond the head of tide.
+ * - `ws`: the sides' width beyond it (m).
+ * - `fl`: the floor's height (m): the flats, then the climb, then the plateau.
+ * - `wS`: the window of the valley's body along the axis: 0 seaward of the narrows, 1 from just before them.
+ * - `wEst`: the opening of the estuary, 0 in the narrows and 1 from `NARROWS_HALF + OPEN_LEN` beyond the highway.
+ * - `wRiver`: 0 below the head of tide and 1 above it, over `HEAD_HALF` either side.
+ * - `wBasin`: the estuary's basin, `wEst` until the head of tide. `wb`: the basin's half-width.
+ * - `wChan`: the dredged channel's window: 0 seaward of its fade, 1 from `CHANNEL_FULL` seaward of the coast line to the head of tide.
+ */
+export const PRO = {
+  wf: 0, wfD: 0, ws: 0, wsD: 0, fl: 0, flD: 0,
+  wS: 0, wSD: 0, wEst: 0, wEstD: 0, wRiver: 0, wRiverD: 0, wBasin: 0, wBasinD: 0, wb: 0, wbD: 0, wChan: 0, wChanD: 0,
+};
+
+/** The valley's cross-section and windows at `s` metres inland of the coast line, left in `PRO`. */
+export function profileInto(v: Valley, s: number): void {
+  const sigma = s - v.sb;
+  const head = v.le;
+  // The estuary's opening, the head of tide, and the body's window.
+  smootherstepInto(NARROWS_HALF, NARROWS_HALF + OPEN_LEN, sigma);
+  const est = STEP.v;
+  const estD = STEP.d;
+  smootherstepInto(head - HEAD_HALF, head + HEAD_HALF, sigma);
+  const river = STEP.v;
+  const riverD = STEP.d;
+  smootherstepInto(v.sb - BODY_FROM, v.sb - BODY_TO, s);
+  PRO.wS = STEP.v;
+  PRO.wSD = STEP.d;
+  PRO.wEst = est;
+  PRO.wEstD = estD;
+  PRO.wRiver = river;
+  PRO.wRiverD = riverD;
+  PRO.wBasin = est * (1 - river);
+  PRO.wBasinD = estD * (1 - river) - est * riverD;
+  PRO.wb = v.web * est;
+  PRO.wbD = v.web * estD;
+  smootherstepInto(-CHANNEL_SEA, -CHANNEL_FULL, s);
+  const seaV = STEP.v;
+  const seaD = STEP.d;
+  PRO.wChan = seaV * (1 - river);
+  PRO.wChanD = seaD * (1 - river) - seaV * riverD;
+
+  // The floor's half-width: the narrows' to the estuary's by the opening, then beyond the head of tide to a noise.
+  const wfa = WF_N + (v.wfe - WF_N) * est;
+  const wfaD = (v.wfe - WF_N) * estD;
+  smootherstepInto(head, head + WF_UP_BLEND, sigma);
+  const up = STEP.v;
+  const upD = STEP.d;
+  let wf = wfa;
+  let wfD = wfaD;
+  if (up > 0) {
+    fbm2dInto(LINE_X, s / WF_UP_WAVELENGTH, v.salt ^ SALT_WF, 1);
+    const wr = WF_UP_MIN + WF_UP_SPAN * (0.5 + 0.5 * NOISE.v);
+    const wrD = (WF_UP_SPAN * 0.5 * NOISE.dz) / WF_UP_WAVELENGTH;
+    wf = wfa + up * (wr - wfa);
+    wfD = wfaD * (1 - up) + upD * (wr - wfa) + up * wrD;
+  }
+  PRO.wf = wf;
+  PRO.wfD = wfD;
+
+  // The sides: a tenth of their width at the coast line, the whole from SIDE_RISE inland.
+  smootherstepInto(0, SIDE_RISE, s);
+  const sideK = SIDE_SEA + (1 - SIDE_SEA) * STEP.v;
+  const sideKD = (1 - SIDE_SEA) * STEP.d;
+  const sideBase = WS_BASE + WS_PER_WF * wf;
+  PRO.ws = sideBase * sideK;
+  PRO.wsD = WS_PER_WF * wfD * sideK + sideBase * sideKD;
+
+  // The floor's height: the flats to the head of tide, the climb from it (its corner rounded), the plateau over it.
+  smoothPosInto(sigma - head, FLOOR_KNEE);
+  const clim = v.flats + FLOOR_GRADE * POS.v;
+  const climD = FLOOR_GRADE * POS.d;
+  smootherstepInto(head, head + PLATEAU_BLEND, sigma);
+  const toPlateau = STEP.v;
+  const toPlateauD = STEP.d;
+  let fl = clim;
+  let flD = climD;
+  if (toPlateau > 0) {
+    fbm2dInto(LINE_X, s / PLATEAU_WAVELENGTH, v.salt ^ SALT_PLATEAU, 1);
+    const plateau = PLATEAU_MID + PLATEAU_AMP * NOISE.v;
+    const plateauD = (PLATEAU_AMP * NOISE.dz) / PLATEAU_WAVELENGTH;
+    fl = clim + toPlateau * (plateau - clim);
+    flD = climD * (1 - toPlateau) + toPlateauD * (plateau - clim) + toPlateau * plateauD;
+  }
+  PRO.fl = fl;
+  PRO.flD = flD;
 }
