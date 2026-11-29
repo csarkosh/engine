@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import type { PluginUniformBlock, Texture2D, Texture2DArray } from "@babylonjs/lite";
 import { ENGINE_LOOK, WATER_GLOSS_MAX, gameLook, lookWater, type SeaWaterLook } from "../../src/game/gameLook.js";
 import { seaPlugin, type SeaTextures } from "../../src/game/lite/seaPlugin.js";
+import { atmospherePlugin } from "../../src/game/lite/atmospherePlugin.js";
+import { emptyAtmosphereUniforms } from "../../src/game/atmosphereParams.js";
 import { seaComposeWgsl, seaLightsWgsl, seaLookDefsWgsl, type SeaLook } from "../../src/game/lite/seaWgsl.js";
+import { seaAirKeep } from "../../src/game/lite/seaMeshes.js";
 import type { WaterBehind } from "../../src/game/lite/waterBehind.js";
 import { emptySeaUniforms } from "../../src/game/seaUniforms.js";
 
@@ -54,7 +57,7 @@ function pluginText(look: SeaLook): string {
   });
 }
 
-const FILM: SeaWaterLook = { gloss: 0.5, ripple: 1, reflect: 2.5, chop: 0, skyline: 0 };
+const FILM: SeaWaterLook = { gloss: 0.5, ripple: 1, reflect: 2.5, chop: 0, skyline: 0, deep: 0, haze: 1 };
 
 describe("a look with no sea of its own", () => {
   it("has none, and the engine's look gives none", () => {
@@ -63,7 +66,7 @@ describe("a look with no sea of its own", () => {
     expect(lookWater(undefined)).toBeNull();
     expect(lookWater({})).toBeNull();
     expect(lookWater({ gloss: 0, ripple: 0, reflect: 1 })).toBeNull();
-    expect(lookWater({ gloss: 0, ripple: 0, reflect: 1, chop: 0, skyline: 0 })).toBeNull();
+    expect(lookWater({ gloss: 0, ripple: 0, reflect: 1, chop: 0, skyline: 0, deep: 0, haze: 1 })).toBeNull();
   });
 
   it("leaves the sea's plugin exactly as it was, on every tier", () => {
@@ -80,14 +83,40 @@ describe("a look with no sea of its own", () => {
   });
 });
 
+/** The air's plugin as each tier makes it (cloud, grade, curve), pinned by digest from the code before a sea's air could be thinned. */
+const AIR_DIGESTS: Record<string, string> = {
+  "cloud-grade-curve": "32a5b0805bed41db12b515da07a44a8c3a3b2cdf160f8e04f285d1a40a3d6983",
+  "cloud-grade": "36a01791021b0eee6827acbdac3c3bcaf8f57750484ac6c3d0c7990ea16147d6",
+  "grade": "7d87e72ac1ebc13f51e8065b2efebd139fbc1c391d0852d858264800c07a7d77",
+  "none": "06ab1c0ef08c96b825f96a80079c27906cdbedcbc512a89426fbc8334f96690a",
+};
+const AIR_FLAGS: Record<string, [boolean, boolean, boolean]> = {
+  "cloud-grade-curve": [true, true, true], "cloud-grade": [true, true, false], "grade": [false, true, false], "none": [false, false, false],
+};
+
+function airText(flags: [boolean, boolean, boolean], keep?: number): string {
+  const plugin = atmospherePlugin(emptyAtmosphereUniforms(), picture, shared, ...flags, keep);
+  return JSON.stringify({ name: plugin.name, defines: plugin.defines, fragment: plugin.getCustomCode?.("fragment"), vertex: plugin.getCustomCode?.("vertex") });
+}
+
+describe("the air over a sea with no look of its own", () => {
+  it("is the air's plugin exactly as it was, with every tier's flags", () => {
+    for (const [name, flags] of Object.entries(AIR_FLAGS)) expect(sha(airText(flags)), name).toBe(AIR_DIGESTS[name]);
+  });
+});
+
 describe("a look's sea of its own", () => {
   it("holds its numbers to their ranges, the ones not said the engine's own", () => {
-    expect(lookWater({ gloss: 0.5 })).toEqual({ gloss: 0.5, ripple: 0, reflect: 1, chop: 0, skyline: 0 });
-    expect(lookWater({ ripple: 1.5, reflect: 3 })).toEqual({ gloss: 0, ripple: 1.5, reflect: 3, chop: 0, skyline: 0 });
-    expect(lookWater({ gloss: 2, ripple: -1, reflect: -1, chop: 2, skyline: 2 })).toEqual({ gloss: WATER_GLOSS_MAX, ripple: 0, reflect: 0, chop: 1, skyline: 1 });
-    expect(lookWater({ gloss: Number.NaN, reflect: 2, chop: -1, skyline: -1 })).toEqual({ gloss: 0, ripple: 0, reflect: 2, chop: 0, skyline: 0 });
-    expect(lookWater({ chop: 0.75 })).toEqual({ gloss: 0, ripple: 0, reflect: 1, chop: 0.75, skyline: 0 });
-    expect(lookWater({ skyline: 0.5 })).toEqual({ gloss: 0, ripple: 0, reflect: 1, chop: 0, skyline: 0.5 });
+    const plain = { gloss: 0, ripple: 0, reflect: 1, chop: 0, skyline: 0, deep: 0, haze: 1 };
+    expect(lookWater({ gloss: 0.5 })).toEqual({ ...plain, gloss: 0.5 });
+    expect(lookWater({ ripple: 1.5, reflect: 3 })).toEqual({ ...plain, ripple: 1.5, reflect: 3 });
+    expect(lookWater({ gloss: 2, ripple: -1, reflect: -1, chop: 2, skyline: 2, deep: 2, haze: 2 })).toEqual({ gloss: WATER_GLOSS_MAX, ripple: 0, reflect: 0, chop: 1, skyline: 1, deep: 1, haze: 1 });
+    expect(lookWater({ gloss: Number.NaN, reflect: 2, chop: -1, skyline: -1, deep: -1, haze: -1 })).toEqual({ ...plain, reflect: 2, haze: 0 });
+    expect(lookWater({ chop: 0.75 })).toEqual({ ...plain, chop: 0.75 });
+    expect(lookWater({ skyline: 0.5 })).toEqual({ ...plain, skyline: 0.5 });
+    expect(lookWater({ deep: 0.8 })).toEqual({ ...plain, deep: 0.8 });
+    expect(lookWater({ haze: 0.3 })).toEqual({ ...plain, haze: 0.3 });
+    expect(lookWater({ haze: Number.NaN })).toBeNull();
     expect(gameLook({ water: { gloss: 0.4 } }).water).toEqual({ gloss: 0.4 });
   });
 
@@ -162,6 +191,37 @@ describe("a look's sea of its own", () => {
     expect(seaLookDefsWgsl({ ...LOOKS.high!, water: { ...FILM, skyline: 0.5 } })).toContain("const SEA_LOOK_SKYLINE:f32=0.5000;");
   });
 
+  it("darkens the water's own colour by its depth, before the white water, only where the look has one", () => {
+    for (const [name, look] of Object.entries(LOOKS)) {
+      const deep = seaLightsWgsl({ ...look, water: { ...FILM, deep: 0.8 } });
+      expect(seaLightsWgsl({ ...look, water: FILM }), name).not.toContain("SEA_LOOK_DEEP");
+      expect(deep, name).toContain("surfaceAlbedo*=1.0-SEA_LOOK_DEEP;");
+      // Read through, the bed's light is cut; blended, the water hides more of what lies under it.
+      if (look.through === true) {
+        expect(deep, name).toContain("wTransmit*=1.0-SEA_LOOK_DEEP;");
+        expect(deep, name).not.toContain("alpha=mix(alpha,1.0,SEA_LOOK_DEEP);");
+      } else {
+        expect(deep, name).toContain("alpha=mix(alpha,1.0,SEA_LOOK_DEEP);");
+        expect(deep, name).not.toContain("wTransmit*=1.0-SEA_LOOK_DEEP;");
+      }
+      expect(deep.indexOf("SEA_LOOK_DEEP"), name).toBeLessThan(deep.indexOf("surfaceAlbedo=mix(surfaceAlbedo,vec3<f32>(wFoamWhite),wFoam);"));
+    }
+    expect(seaLookDefsWgsl({ ...LOOKS.high!, water: { ...FILM, deep: 0.8 } })).toContain("const SEA_LOOK_DEEP:f32=0.8000;");
+  });
+
+  it("thins the air over the sea alone, by its haze", () => {
+    const flags = AIR_FLAGS["cloud-grade"]!;
+    expect(airText(flags, 1)).toBe(airText(flags));
+    const thin = atmospherePlugin(emptyAtmosphereUniforms(), picture, shared, ...flags, 0.3);
+    expect(thin.getCustomCode?.("fragment")?.CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION).toBe(
+      "color=mix(color,atmosphereFog(color,input.worldPos,scene.vEyePosition.xyz),0.3000);color=gradeVignette(color,input.clipPos.xy);",
+    );
+    expect(thin.defines).toEqual({ cloud: true, grade: true, curve: false, airKeep: 0.3 });
+    expect(seaAirKeep({ ...FILM, haze: 0.3 })).toBe(0.3);
+    expect(seaAirKeep(FILM)).toBeUndefined();
+    expect(seaAirKeep(null)).toBeUndefined();
+  });
+
   it("is in the plugin's fragment and defines on every tier, with no uniform and no vertex code added", () => {
     for (const [name, look] of Object.entries(LOOKS)) {
       const plain = pluginOf(look);
@@ -170,7 +230,7 @@ describe("a look's sea of its own", () => {
       expect(fragment?.CUSTOM_FRAGMENT_DEFINITIONS, name).toContain("const SEA_LOOK_REFLECT:f32=2.5000;");
       expect(fragment?.CUSTOM_FRAGMENT_BEFORE_LIGHTS, name).toContain("roughness*=1.0-SEA_LOOK_GLOSS;");
       expect(fragment?.CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION, name).toContain("color+=wRadianceScaled*(SEA_LOOK_REFLECT-1.0);");
-      expect(lit.defines, name).toEqual({ ...plain.defines, waterGloss: 0.5, waterRipple: 1, waterReflect: 2.5, waterChop: 0, waterSkyline: 0 });
+      expect(lit.defines, name).toEqual({ ...plain.defines, waterGloss: 0.5, waterRipple: 1, waterReflect: 2.5, waterChop: 0, waterSkyline: 0, waterDeep: 0, waterHaze: 1 });
       expect(JSON.stringify(lit.getUniforms?.()), name).toBe(JSON.stringify(plain.getUniforms?.()));
       expect(lit.getCustomCode?.("vertex"), name).toEqual(plain.getCustomCode?.("vertex"));
     }

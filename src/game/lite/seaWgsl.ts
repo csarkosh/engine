@@ -101,6 +101,9 @@ import lookSteepSource from "../shaders/sea/lookSteep.wgsl?raw";
 import lookGlossSource from "../shaders/sea/lookGloss.wgsl?raw";
 import lookReflectSource from "../shaders/sea/lookReflect.wgsl?raw";
 import lookSkylineSource from "../shaders/sea/lookSkyline.wgsl?raw";
+import lookDeepSource from "../shaders/sea/lookDeep.wgsl?raw";
+import lookDeepThroughSource from "../shaders/sea/lookDeepThrough.wgsl?raw";
+import lookDeepBlendSource from "../shaders/sea/lookDeepBlend.wgsl?raw";
 import type { SeaWaterLook } from "../gameLook.js";
 import { fill, wgsl } from "../shaders/shaderText.js";
 
@@ -212,8 +215,8 @@ export const SEA_ALBEDO_WGSL = wgsl(albedoSource);
 /**
  * The sea's half of `waterLights.fragment.glsl`, its water blended or read through as the look says, then the roughness of the slope
  * variance its normal leaves undrawn. A look's sea of its own (`SeaLook.water`) draws the wind sea's slopes from its ripples' share
- * (`lookSteep.wgsl`, on the tiers with a field), fades them by a pixel its chop makes smaller (`SEA_LOOK_KEEP`), and cuts the
- * roughness after (`lookGloss.wgsl`).
+ * (`lookSteep.wgsl`, on the tiers with a field), fades them by a pixel its chop makes smaller (`SEA_LOOK_KEEP`), takes the water's
+ * own colour toward black (`lookDeep*.wgsl`) and cuts the roughness after (`lookGloss.wgsl`).
  */
 export function seaLightsWgsl(look: SeaLook): string {
   const water = look.water ?? null;
@@ -228,12 +231,14 @@ export function seaLightsWgsl(look: SeaLook): string {
     ...(look.loop ? ["wWindSlope*wWindSteep"] : []),
   ].join("+") || "vec2<f32>(0.0)";
   const variance = look.loop ? "wOceanDrawn+wWindDrawn*wWindSteep*wWindSteep" : "wOceanDrawn";
+  // The water's own colour taken toward black, where the look asks: the bed's light read through it, or what it lies over.
+  const deep = water === null || water.deep === 0 ? "" : `\n${wgsl(lookDeepSource)}\n${wgsl(look.through === true ? lookDeepThroughSource : lookDeepBlendSource)}`;
   const cap = look.loop
     ? wgsl(lightsCapSource)
     : `wOceanCap=oceanCapCells(input.vOceanXZ,wOceanPixel,wWindShare);`;
   return fill(wgsl(lightsSource), { wind, steep, extra, variance, through: look.through === true ? waterThroughWgsl(false) : `
 alpha=1.0-(1.0-wF)*exp(-2.0*wKdMean*wDepth);`, cap, transmit: look.through === true ? `
-wTransmit*=1.0-wFoam;` : "", gloss: water === null ? "" : `\n${wgsl(lookGlossSource)}` });
+wTransmit*=1.0-wFoam;` : "", deep, gloss: water === null ? "" : `\n${wgsl(lookGlossSource)}` });
 }
 
 /**
@@ -260,5 +265,5 @@ export function seaLookDefsWgsl(look: SeaLook): string {
   const water = look.water;
   if (water === undefined) return "";
   const f = (value: number): string => value.toFixed(4);
-  return fill(wgsl(lookSource), { gloss: f(water.gloss), lift: f(Math.min(water.ripple, 1)), steeper: f(Math.max(water.ripple, 1)), reflect: f(water.reflect), keep: f(1 - water.chop), skyline: f(water.skyline) });
+  return fill(wgsl(lookSource), { gloss: f(water.gloss), lift: f(Math.min(water.ripple, 1)), steeper: f(Math.max(water.ripple, 1)), reflect: f(water.reflect), keep: f(1 - water.chop), skyline: f(water.skyline), deep: f(water.deep) });
 }

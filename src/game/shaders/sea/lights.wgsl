@@ -32,7 +32,7 @@ if(material.waterRain>0.0){
 }
 N=waterHorizonNormal(N,V);
 let wNdV=clamp(dot(N,V),0.0,1.0);
-let wF=WATER_F0+(1.0-WATER_F0)*pow(1.0-wNdV,5.0);${through}
+let wF=WATER_F0+(1.0-WATER_F0)*pow(1.0-wNdV,5.0);${through}${deep}
 let wOceanPixel=max(length(wOceanDx),length(wOceanDy));
 let wFoamAge=oceanFoamLookAge(wOceanFoam.z);
 let wOceanLace=oceanFoamCover(input.vOceanXZ,wOceanFoam.x,wOceanFoam.y,wOceanPixel);

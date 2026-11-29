@@ -1192,7 +1192,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     const cloudGround = forest === null && !chained ? null : cloudMapTexture(engine);
     const cloudMap = cloudGround?.texture ?? null;
     /** The air's plugin, one a material: with the cloud's march only where no chain has it, and with the material path's grade where no chain grades the frame. */
-    const air = (): MaterialPlugin => atmospherePlugin(airValues, cloudMap as NonNullable<typeof cloudMap>, shared, !chained && cloudSteps > 0, !chained, !chained && linearPage);
+    const air = (keep?: number): MaterialPlugin => atmospherePlugin(airValues, cloudMap as NonNullable<typeof cloudMap>, shared, !chained && cloudSteps > 0, !chained, !chained && linearPage, keep);
     // The mask the haunt's figures are drawn into, before the scene is registered: the chain's grade reads it, and
     // where there is no chain the veil does, one triangle multiplied into the frame last of all.
     const mask = forest !== null ? createLiteShadeMask(engine, scene, { shared, linear: chained, near: lens.near, far: lens.far, fov: lens.fov }) : null;

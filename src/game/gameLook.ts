@@ -202,10 +202,22 @@ export type LookWater = {
    * sky. 0.5 is a roofline 30 degrees up.
    */
   readonly skyline?: number;
+  /**
+   * How far the water's own colour is taken toward black, 0 to 1 (0: the engine's): the light it scatters back from under its
+   * surface, and the bed seen through it (or, on a tier that blends its water, what lies under it), which in a shallow harbour is
+   * most of what a dark sea shows. The reflection, its ripples and the white water are not touched.
+   */
+  readonly deep?: number;
+  /**
+   * The share of the air laid over the sea that is kept, 0 to 1 (1: the engine's). The haze and the fog between the eye and the
+   * water are what a dark sea shows when its own colour is gone; with less of them the water goes toward black. The sea's alone:
+   * the air over everything else is the engine's.
+   */
+  readonly haze?: number;
 };
 
 /** A look's sea as the sea's shader reads it: every number said and held to its range. */
-export type SeaWaterLook = { readonly gloss: number; readonly ripple: number; readonly reflect: number; readonly chop: number; readonly skyline: number };
+export type SeaWaterLook = { readonly gloss: number; readonly ripple: number; readonly reflect: number; readonly chop: number; readonly skyline: number; readonly deep: number; readonly haze: number };
 
 /** The most roughness `LookWater.gloss` takes off: a sea with none would have highlights of no size. */
 export const WATER_GLOSS_MAX = 0.95;
@@ -219,7 +231,11 @@ export function lookWater(water: LookWater | undefined): SeaWaterLook | null {
   const reflect = Math.max(finite(water.reflect, 1), 0);
   const chop = Math.min(Math.max(finite(water.chop, 0), 0), 1);
   const skyline = Math.min(Math.max(finite(water.skyline, 0), 0), 1);
-  return gloss === 0 && ripple === 0 && reflect === 1 && chop === 0 && skyline === 0 ? null : { gloss, ripple, reflect, chop, skyline };
+  const deep = Math.min(Math.max(finite(water.deep, 0), 0), 1);
+  const haze = Math.min(Math.max(finite(water.haze, 1), 0), 1);
+  return gloss === 0 && ripple === 0 && reflect === 1 && chop === 0 && skyline === 0 && deep === 0 && haze === 1
+    ? null
+    : { gloss, ripple, reflect, chop, skyline, deep, haze };
 }
 
 /** What a game asks of the glow: the halation's numbers, which the engine's constants give when the look has none. */

@@ -57,7 +57,7 @@ import {
   markMaterialUboDirty, rebuildMaterial, removeFromScene, setMeshDrawRange, setMeshVisible, updateTextureRegion,
   type EngineContext, type MaterialPlugin, type Mesh, type PluginUniformBlock, type SceneContext, type Texture2D, type Texture2DArray,
 } from "@babylonjs/lite";
-import { lookWater, type LookWater } from "../gameLook.js";
+import { lookWater, type LookWater, type SeaWaterLook } from "../gameLook.js";
 import { boxInPlanes, cornersPastBox, type ViewPlane } from "../lakeSeen.js";
 import { createOceanFrame } from "../oceanFrame.js";
 import { OCEAN_ATLAS_ROWS, OCEAN_ROW_COAST, OCEAN_TABLE_SAMPLES } from "../oceanTables.js";
@@ -98,8 +98,8 @@ export function seaLookFor(tier: QualityTier): SeaLook {
 export type SeaOptions = {
   /** Where the rings are first centred: the hike's start. */
   start: { x: number; z: number };
-  /** The air's plugin, one a material. */
-  air: () => MaterialPlugin;
+  /** The air's plugin, one a material, with the share of it kept over the sea (all, absent). */
+  air: (keep?: number) => MaterialPlugin;
   /** The frame's block. */
   shared: PluginUniformBlock;
   /** The sea's level. */
@@ -184,6 +184,11 @@ export type LiteSea = {
 /** A table of 32-bit floats, four a texel, read at a whole texel. */
 function floatTable(engine: EngineContext, width: number, height: number): Texture2D {
   return createRenderTexture2D(engine, width, height, { format: "rgba32float", minFilter: "nearest", magFilter: "nearest" });
+}
+
+/** The share of the air kept over a look's sea (`LookWater.haze`): undefined, all of it, where the look keeps it whole or has no sea of its own. */
+export function seaAirKeep(water: SeaWaterLook | null): number | undefined {
+  return water !== null && water.haze < 1 ? water.haze : undefined;
 }
 
 /**
@@ -279,10 +284,12 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
     // A loop's frames go with the engine.
     dropLoop: () => undefined,
   });
-  material.plugins = [seaPlugin(own, textures, options.shared, look), options.air()];
+  // The air over the sea, thinned where the look asks.
+  const air = (): MaterialPlugin => options.air(seaAirKeep(water));
+  material.plugins = [seaPlugin(own, textures, options.shared, look), air()];
   // The swept curl of the plunging lip, where the cascades are: it draws only while they do.
   const lip = fft === null ? null : createLiteLip(engine, scene, {
-    cove: edge.cove, waterLevel, tracker: edge.tracker, uniforms: own, textures, look, shared: options.shared, air: options.air, uploads,
+    cove: edge.cove, waterLevel, tracker: edge.tracker, uniforms: own, textures, look, shared: options.shared, air, uploads,
   });
 
   // The lattice, made once: the rings outermost first.

@@ -62,13 +62,18 @@ export const ATMOSPHERE_PRIORITY = 900;
  * `curve`: Lite's materials do not end with that curve (the page has
  * drawn a tier with a chain, and Lite's linear output is the whole page's
  * from then), so the plugin encodes the colour for the display itself,
- * ahead of the curves.
+ * ahead of the curves. `keep`: the share of the air laid over the
+ * surface, 0 to 1 (a game's look thins the air over its sea alone:
+ * `LookWater.haze`); absent or 1, all of it, and the text is as it was.
  */
 export function atmospherePlugin(
-  uniforms: AtmosphereUniforms, cloudMap: Texture2D, shared?: PluginUniformBlock, cloud = true, grade = false, curve = false,
+  uniforms: AtmosphereUniforms, cloudMap: Texture2D, shared?: PluginUniformBlock, cloud = true, grade = false, curve = false, keep?: number,
 ): MaterialPlugin {
   if (grade && shared === undefined) throw new Error("the material path's grade is read from the frame's block");
   if (curve && !grade) throw new Error("the display curve is laid on by the material path's grade");
+  const fog = "atmosphereFog(color,input.worldPos,scene.vEyePosition.xyz)";
+  const thinned = keep !== undefined && keep !== 1;
+  const fogged = thinned ? `mix(color,${fog},${keep.toFixed(4)})` : fog;
   const definitions = `${shared === undefined ? atmWgsl(cloud) : frameReads(atmWgsl(cloud))}${grade ? MATERIAL_GRADE_WGSL : ""}${curve ? DISPLAY_ENCODE_WGSL : ""}`;
   return {
     name: "Atmosphere",
@@ -77,7 +82,7 @@ export function atmospherePlugin(
       stage === "fragment"
         ? {
           CUSTOM_FRAGMENT_DEFINITIONS: definitions,
-          CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: fill(wgsl(foggedColourSource), { vignette: grade ? "color=gradeVignette(color,input.clipPos.xy);" : "" }),
+          CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: fill(wgsl(foggedColourSource), { fogged, vignette: grade ? "color=gradeVignette(color,input.clipPos.xy);" : "" }),
           // After Lite's own display curve, last in the fragment.
           ...(grade ? { CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR: fill(wgsl(gradeSource), { encode: curve ? `color=displayEncoded(color,${GRADE_BLOCK}.frameContrast);` : "" }) } : {}),
         }
@@ -102,6 +107,6 @@ export function atmospherePlugin(
       }
       : {}),
     // A material that marches no cloud is another program: the two are told apart.
-    defines: { cloud, grade, curve },
+    defines: { cloud, grade, curve, ...(thinned ? { airKeep: keep } : {}) },
   };
 }
