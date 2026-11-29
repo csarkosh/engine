@@ -13,6 +13,8 @@ import { MessageType, decodeWireEvent, encodeInput, encodeWireEvent, messageType
 
 const SNAPSHOT_BUFFER_MS = 1500;
 const PING_INTERVAL_MS = 1000;
+/** A round trip the host has not repeated for this long is unknown, not the last value. */
+export const PARTY_RTT_STALE_MS = 5000;
 
 export type NetStats = {
   rttMs: number;
@@ -106,6 +108,12 @@ export type ClientSession<W, P, V, E> = {
   /** Hears an event of the game's own that the host said to this client. */
   onGameEvent(handler: (event: E) => void): void;
   onNamed(handler: NamedHandler): void;
+  /**
+   * Every player's round trip to the host in whole ms, by peer id, as of now: the host's latest word, with this
+   * client's own entry from its own measurement. A player who left, or whose entry the host has not repeated for
+   * 5 s, is not in it.
+   */
+  partyRtt(): ReadonlyMap<string, number>;
   dispose(): void;
 };
 
@@ -142,6 +150,10 @@ export function createClientSession<W extends SimWorld<P>, P extends PlayerCore,
   // already connected, well after the host announced every pairing that
   // existed at join time — so those are kept and replayed to a late
   // subscriber rather than lost.
+  // The host's latest PartyRtt, as received, and when each entry came (the session's clock).
+  const party = new Map<string, { rttMs: number; at: number }>();
+  // When a Pong last set `stats.rttMs`; null before the first, so a placeholder 0 is not reported.
+  let pongAt: number | null = null;
   const namedSoFar: Array<{ entityId: number; peerId: string }> = [];
 
   transport.onEvent((data) => {
@@ -206,7 +218,19 @@ export function createClientSession<W extends SimWorld<P>, P extends PlayerCore,
         }
         case MessageType.Pong:
           stats.rttMs = clock() - event.stamp;
+          pongAt = clock();
           break;
+        case MessageType.PartyRtt: {
+          // Each message is the whole party, so it replaces the last: whoever it leaves out has left.
+          const at = clock();
+          party.clear();
+          for (const entry of event.entries) party.set(entry.peerId, { rttMs: entry.rttMs, at });
+          break;
+        }
+        case MessageType.PlayerLeft: {
+          for (const named of namedSoFar) if (named.entityId === event.entityId) party.delete(named.peerId);
+          break;
+        }
         case MessageType.Ping:
           // The host measures RTT too, for its own connection-quality tracking.
           transport.sendEvent(
@@ -363,6 +387,21 @@ export function createClientSession<W extends SimWorld<P>, P extends PlayerCore,
     },
     onGameEvent(handler) {
       gameEventHandler = handler;
+    },
+    partyRtt() {
+      const now = clock();
+      const rtts = new Map<string, number>();
+      for (const [peerId, entry] of party) {
+        if (now - entry.at <= PARTY_RTT_STALE_MS) rtts.set(peerId, entry.rttMs);
+      }
+      // This client's own entry is its own measurement, not the host's echo of it. Its peer id is the one the
+      // host paired with its entity (the host names a newcomer to itself too).
+      const own = namedSoFar.find((n) => n.entityId === localId);
+      if (own !== undefined) rtts.delete(own.peerId); // the host's echo of it is never used, measured or not yet
+      if (own !== undefined && pongAt !== null && now - pongAt <= PARTY_RTT_STALE_MS) {
+        rtts.set(own.peerId, Math.min(65535, Math.max(0, Math.round(stats.rttMs))));
+      }
+      return rtts;
     },
     onNamed(handler) {
       namedHandler = handler;

@@ -142,6 +142,11 @@ export type Roster = {
    * the bar through here in between. A no-op when nothing is pending.
    */
   setPendingProgress(progress: number): void;
+  /**
+   * Moves each row's `data-rtt-ms` without rebuilding the panel, by row id (null removes the attribute). The
+   * rows' ids are in `data-peer-id`. Called about once a second in a session, between paints.
+   */
+  setRtts(rtts: ReadonlyMap<string, number | null>): void;
   dispose(): void;
 };
 
@@ -154,8 +159,15 @@ export const NO_ROSTER: Roster = {
   // The landing's panels reserve the roster's height at their foot (see `paint`): none here.
   setView: () => document.documentElement.style.setProperty("--roster-height", "0px"),
   setPendingProgress: () => undefined,
+  setRtts: () => undefined,
   dispose: () => undefined,
 };
+
+/** A row's round trip for a game to read: `data-rtt-ms`, whole ms, absent while it is not known. */
+function writeRtt(item: HTMLElement, rttMs: number | null): void {
+  if (rttMs === null) item.removeAttribute("data-rtt-ms");
+  else item.setAttribute("data-rtt-ms", String(rttMs));
+}
 
 export function createRoster(handlers: {
   onInvite(): void;
@@ -289,6 +301,8 @@ export function createRoster(handlers: {
     const list = document.createElement("ul");
     for (const r of view.rows) {
       const item = document.createElement("li");
+      item.dataset.peerId = r.id;
+      writeRtt(item, r.rttMs);
       item.classList.toggle("self", r.isSelf);
       item.classList.toggle("editable", r.isSelf && view.editable);
       const name = document.createElement("span");
@@ -365,6 +379,15 @@ export function createRoster(handlers: {
     setView: paint,
     setPendingProgress(progress) {
       if (barFill !== null) barFill.style.width = `${(progress * 100).toFixed(1)}%`;
+    },
+    setRtts(rtts) {
+      for (const item of root.querySelectorAll<HTMLElement>("li[data-peer-id]")) {
+        const id = item.dataset.peerId;
+        if (id === undefined) continue;
+        const next = rtts.get(id) ?? null;
+        // Written only on a change, so a game's observer sees a change and not a tick.
+        if (item.getAttribute("data-rtt-ms") !== (next === null ? null : String(next))) writeRtt(item, next);
+      }
     },
     dispose() {
       clearTimeout(copyReset);

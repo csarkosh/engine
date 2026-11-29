@@ -3,7 +3,33 @@ import type { LobbyState } from "../net/lobby.js";
 /** Mirrors the server's MAX_PEERS; the count shows "n / 5". */
 export const ROSTER_MAX = 5;
 
-export type RosterRow = { id: string; name: string; isHost: boolean; isSelf: boolean };
+export type RosterRow = {
+  id: string;
+  name: string;
+  isHost: boolean;
+  isSelf: boolean;
+  /**
+   * This player's round trip to the host in whole ms, or null when it is not known: alone, not yet heard, or
+   * not refreshed for 5 s. The host's own is 0. The row's element carries it as `data-rtt-ms` (absent when null).
+   */
+  rttMs: number | null;
+};
+
+/**
+ * The round trips of a lobby's members, by id: null for each when the player is alone, and for whoever `rtts`
+ * (a session's `partyRtt()`) has no entry. A row's id is the lobby's member id, which is the peer id the host
+ * pairs with the player (`addPeer`, `hostPeerId`), so the keys meet.
+ */
+export function rosterRtts(
+  lobby: LobbyState | null,
+  rtts: ReadonlyMap<string, number> | undefined,
+): Map<string, number | null> {
+  const out = new Map<string, number | null>();
+  if (lobby === null) return out;
+  const alone = lobby.members.length < 2;
+  for (const m of lobby.members) out.set(m.id, alone ? null : (rtts?.get(m.id) ?? null));
+  return out;
+}
 
 /**
  * Below this an attempt is not worth reporting: a bar that appears and
@@ -165,6 +191,8 @@ export function rosterModel(input: {
   touch?: boolean;
   /** Gone entirely: a route with no party to show (a staged scene). */
   hidden?: boolean;
+  /** The running session's `partyRtt()`, where there is one. */
+  rtts?: ReadonlyMap<string, number>;
   error?: string;
 }): RosterView {
   const view: RosterView = {
@@ -181,16 +209,18 @@ export function rosterModel(input: {
 
   const lobby = input.lobby;
   if (lobby === null) {
-    view.rows = [{ id: input.selfId, name: input.selfName, isHost: false, isSelf: true }];
+    view.rows = [{ id: input.selfId, name: input.selfName, isHost: false, isSelf: true, rttMs: null }];
     return view;
   }
 
   const ordered = [...lobby.members].sort((a, b) => Number(b.id === lobby.hostId) - Number(a.id === lobby.hostId));
+  const rtts = rosterRtts(lobby, input.rtts);
   view.rows = ordered.map((m) => ({
     id: m.id,
     name: m.name,
     isHost: m.id === lobby.hostId,
     isSelf: m.id === input.selfId,
+    rttMs: rtts.get(m.id) ?? null,
   }));
   view.count = { members: ordered.length, max: ROSTER_MAX };
   view.invite = { url: input.inviteUrl(lobby.id) };

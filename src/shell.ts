@@ -40,7 +40,7 @@ import type { PreparedScene } from "./game/preparedScene.js";
 import { isDesktop, isTouchDevice, hostPlatform, desktopVersion } from "./game/platform.js";
 import { inviteLink, parseJoinLink } from "./game/joinLink.js";
 import { NO_ROSTER, createRoster } from "./game/roster.js";
-import { rosterModel, attemptPending } from "./game/rosterModel.js";
+import { rosterModel, rosterRtts, attemptPending } from "./game/rosterModel.js";
 import { startAttemptClock, type AttemptClock } from "./game/attemptClock.js";
 import { parseLatest, type DesktopRelease } from "./net/desktopRelease.js";
 import { createSignalingClient, type SignalingClient } from "./net/signaling.js";
@@ -503,10 +503,17 @@ export function startShell<
         paused,
         attempt: clock?.attempt ?? null,
         touch,
+        rtts: game?.partyRtt(),
         error: lobbyError,
       }),
     );
   }
+
+  // The round trips move every second and nothing else about the roster does with them: the rows' `data-rtt-ms`
+  // are written in place, never through a repaint.
+  const rttTimer = setInterval(() => {
+    if (lobby !== null && game !== null) roster.setRtts(rosterRtts(lobby.state, game.partyRtt()));
+  }, 1000);
 
   function newSignaling() {
     return createSignalingClient(signalingUrl(import.meta.env, location));
@@ -916,6 +923,7 @@ export function startShell<
     // Nothing here makes a sound or starts a party: the page's mute goes, and its key with it, and the roster, which
     // hidden would still take the keyboard's focus and a screen reader's.
     mute.dispose();
+    clearInterval(rttTimer);
     roster.dispose();
     if (veil.down) veil.lift();
     // The navigation's row, where no route's own render sent it first: a visitor turned away as the page loads.

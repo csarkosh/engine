@@ -53,6 +53,15 @@ says among other things whether the build can reach a signaling server (`signali
 build given `VITE_SIGNALING_URL`). A game can be published before it has a server: a production build
 given no address shows no party box and joins no party, and its own landing page says what it will.
 
+Every player in a session knows every other's connection round trip to the host: the host sends each peer
+its measurements once a second (the `PartyRtt` wire event), and a session says them as `partyRtt()`, whole
+milliseconds by lobby peer id (the host's own is 0; a client's own is its own measurement). A party row
+(`RosterRow` in `src/game/rosterModel.ts`) carries `rttMs: number | null`, null while alone, not yet
+heard, or not refreshed for 5 s. The roster writes it on the row's element as `data-rtt-ms` (absent when
+null) beside `data-peer-id`, refreshed about once a second in place, so a game's own party rows, or a style
+reading `[data-rtt-ms]`, can show real connection bars. The engine's own roster does not draw it. It adds
+no protocol version: an older peer ignores the event, and `NetGame.protocolVersion` stays the game's to raise.
+
 A game's session definition (`SessionGame`) can give a `look`, the part of the engine's look it changes:
 the paint filter's strength (`paint`, 0 to 1; at 0 the paint pass is not drawn), the far softening's
 radius (`farSoft`), a gain on the weather's exposure (`exposure`), the palette the grade starts in
