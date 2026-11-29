@@ -114,6 +114,8 @@ function lastAnswers(
       }
     }
     compute(x, z, fresh);
+    // A key that is not a number never hits: it takes no slot, so it drops no answer that can.
+    if (x !== x || z !== z) return fresh;
     kx[next] = x;
     kz[next] = z;
     for (let k = 0; k < width; k++) kept[next * width + k] = fresh[k] as number;

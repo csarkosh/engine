@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import "../../src/sim/montane.js";
 import { registerOlympic } from "../../src/sim/olympic.js";
-import { activeTerrainVariant } from "../../src/sim/terrain.js";
+import { activeTerrainVariant, activeTerrainVariantName, setActiveTerrainVariant } from "../../src/sim/terrain.js";
 import { GROUND_KEPT, createGroundField, type GroundField } from "../../src/sim/ground.js";
 import type { Vec3 } from "../../src/sim/core.js";
 import { timeLimit } from "../../testing/timeLimit.js";
@@ -142,6 +142,65 @@ describe("the ground field's store", () => {
     expect(cost(() => field.heightAt(Number.NaN, 5))).toBe(nan);
   });
 
+  it("a key that is not a number takes no slot: the eight answers held stay held through any number of such asks", () => {
+    const field = createGroundField(SEED);
+    const o: Vec3 = { x: 0, y: 0, z: 0 };
+    const held = points(GROUND_KEPT, 3000, 31);
+    for (const [x, z] of held) {
+      field.heightAt(x, z);
+      field.normalAt(x, z, o);
+      field.standNormalY?.(x, z);
+    }
+    for (let i = 0; i < 40; i++) {
+      field.heightAt(Number.NaN, 5 + i);
+      field.heightAt(7, Number.NaN);
+      field.normalAt(Number.NaN, Number.NaN, o);
+      field.standNormalY?.(Number.NaN, i);
+    }
+    for (const [x, z] of held) {
+      expect(counted(() => field.heightAt(x, z)).samples).toBe(0);
+      expect(counted(() => field.normalAt(x, z, o)).samples).toBe(0);
+      expect(counted(() => field.standNormalY?.(x, z)).samples).toBe(0);
+    }
+  });
+
+  it("forgets its answers when another terrain variant is active, and agrees with a field with no store under each", () => {
+    const names = ["olympic", "montane"];
+    const kept = createGroundField(SEED);
+    const bare = createGroundField(SEED, null, true, false);
+    const pts = points(300, 3000, 8);
+    const a: Vec3 = { x: 0, y: 0, z: 0 };
+    const b: Vec3 = { x: 0, y: 0, z: 0 };
+    const was = activeTerrainVariantName();
+    let differs = 0;
+    try {
+      let first: Answers[] = [];
+      // Each pass begins at the points the store held when the last one ended (the order turns about each time).
+      let pass = 0;
+      for (const name of [...names, "olympic"]) {
+        setActiveTerrainVariant(name);
+        const forward = pass++ % 2 === 0;
+        const at = forward ? pts : [...pts].reverse();
+        const put = (rows: Answers[]): Answers[] => (forward ? rows : [...rows].reverse());
+        const got = put(at.map(([x, z]) => ask(kept, x, z, a)));
+        const want = put(at.map(([x, z]) => ask(bare, x, z, b)));
+        // The asks again, as a hit.
+        const again = put(at.map(([x, z]) => ask(kept, x, z, a)));
+        for (let i = 0; i < pts.length; i++) {
+          expect(same(got[i] as Answers, want[i] as Answers)).toBe(true);
+          expect(same(again[i] as Answers, want[i] as Answers)).toBe(true);
+        }
+        if (name === "olympic" && first.length === 0) first = got;
+        else if (name === "montane") differs = got.filter((g, i) => !same(g, first[i] as Answers)).length;
+        else expect(got.every((g, i) => same(g, first[i] as Answers))).toBe(true);
+      }
+    } finally {
+      setActiveTerrainVariant(was);
+    }
+    // The two variants give different ground, so a store not forgotten would have shown it.
+    expect(differs).toBeGreaterThan(100);
+  });
+
   it("does not hand out its stored normal: a caller's change of the answer it was given changes no later answer", () => {
     const field = createGroundField(SEED);
     const o: Vec3 = { x: 0, y: 0, z: 0 };
@@ -245,4 +304,48 @@ describe("the ground field's store", () => {
       expect(counted(() => b.standNormalY?.(x, z)).samples).toBe(scost);
     }
   });
+
+  it("with a place laid over the coast, whose ground changes and which has a trail, a field with the store answers as one without", async () => {
+    vi.resetModules();
+    await import("../../src/sim/montane.js");
+    const olympic = await import("../../src/sim/olympic.js");
+    const ground = await import("../../src/sim/ground.js");
+    // A strongly bent ground (slopes past the rock's threshold), and a trail across it.
+    olympic.registerOlympic({
+      tunables: {},
+      shapeD: (_seed, x, z, _u, _uDz, base) => ({
+        h: base.h + 30 * Math.sin(x / 25) * Math.cos(z / 21),
+        dx: base.dx + (30 * Math.cos(x / 25) * Math.cos(z / 21)) / 25,
+        dz: base.dz - (30 * Math.sin(x / 25) * Math.sin(z / 21)) / 21,
+      }),
+    });
+    const nodes = [{ x: -400, z: -300, h: 0, u: 0 }, { x: 0, z: 100, h: 0, u: 0 }, { x: 400, z: -200, h: 0, u: 0 }];
+    const trail = { nodes, edges: [{ a: 0, b: 1 }, { a: 1, b: 2 }] } as unknown as Parameters<typeof ground.createGroundField>[1];
+    const kept = ground.createGroundField(SEED, trail);
+    const bare = ground.createGroundField(SEED, trail, true, false);
+    const a: Vec3 = { x: 0, y: 0, z: 0 };
+    const b: Vec3 = { x: 0, y: 0, z: 0 };
+    const terrain = await import("../../src/sim/terrain.js");
+    const pool = points(2400, 900, 2718);
+    let risen = 0;
+    const stands = new Set<number>();
+    const askBoth = (x: number, z: number): void => {
+      const got = ask(kept, x, z, a);
+      const want = ask(bare, x, z, b);
+      if (!same(got, want)) throw new Error(`differs at (${x}, ${z})`);
+      if (got.h !== terrain.elevationSampleAt(SEED, x, z).h) risen++;
+      stands.add(got.stand);
+    };
+    // Each point at once, after seven others, and with fresh ones between.
+    for (let i = 0; i < pool.length; i++) {
+      const [x, z] = pool[i] as [number, number];
+      askBoth(x, z);
+      askBoth(x, z);
+      for (let k = 1; k <= 7; k++) askBoth(...(pool[(i + k) % pool.length] as [number, number]));
+      askBoth(x, z);
+    }
+    // The rock layer stands somewhere (the ground is raised) and both stand values occur.
+    expect(risen).toBeGreaterThan(0);
+    expect(stands.size).toBe(2);
+  }, timeLimit(120_000));
 });
