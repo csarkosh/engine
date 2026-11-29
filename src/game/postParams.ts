@@ -164,7 +164,7 @@ export const HALATION_CAP = 4.0;
  * radius 1), else the look's, the blur's radius widened by the weather's `mist` (0 to 1) as `radius * (1 + glow.mist * mist)`.
  * `radius` scales the blur's step between taps, so the cost of the passes does not change.
  */
-export function glowParams(glow: LookGlow | undefined, mist: number): { threshold: number; cap: number; strength: number; radius: number } {
-  if (glow === undefined) return { threshold: HALATION_THRESHOLD, cap: HALATION_CAP, strength: HALATION_BASE, radius: 1 };
-  return { threshold: glow.threshold, cap: HALATION_CAP, strength: glow.strength, radius: glow.radius * (1 + glow.mist * mist) };
+export function glowParams(glow: LookGlow | undefined, mist: number): { threshold: number; cap: number; strength: number; radius: number; warm: number } {
+  if (glow === undefined) return { threshold: HALATION_THRESHOLD, cap: HALATION_CAP, strength: HALATION_BASE, radius: 1, warm: 0 };
+  return { threshold: glow.threshold, cap: HALATION_CAP, strength: glow.strength, radius: glow.radius * (1 + glow.mist * mist), warm: glow.warm ?? 0 };
 }

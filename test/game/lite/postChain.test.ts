@@ -30,7 +30,7 @@ describe("the post chain's targets on Babylon Lite", () => {
 describe("the post chain's glow", () => {
   it("takes the halation's threshold, gain and reach from the look's glow, and the engine's own where it has none", () => {
     // The extract's text is the engine's own constants with no glow; with one, the look's threshold.
-    expect(src).toContain("look.glow === undefined ? HALATION_EXTRACT_WGSL : halationExtractWgsl(glowParams(look.glow, 0).threshold, glowParams(look.glow, 0).cap)");
+    expect(src).toContain("look.glow === undefined ? HALATION_EXTRACT_WGSL : halationExtractWgsl(glowParams(look.glow, 0).threshold, glowParams(look.glow, 0).cap, glowParams(look.glow, 0).warm)");
     // The gain is changed only for a look that has a glow, from the weather's mist of the frame.
     expect(src).toContain("mist = weather.mist;\n      if (look.glow !== undefined) record = {");
     // The reach is the blur's step, not a tap more: the same kernel, a longer delta.

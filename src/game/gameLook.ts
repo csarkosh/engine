@@ -211,6 +211,12 @@ export type LookGlow = {
   readonly radius: number;
   /** How far the weather's mist (0 to 1) widens the reach: the radius is `radius * (1 + mist * weather.mist)`. */
   readonly mist: number;
+  /**
+   * How far a saturated warm colour counts as bright for the halo, 0 to 1, absent 0: the measure the threshold reads is the larger of the
+   * luminance and `warm` times the colour's warmth (its red over its green and blue). Luminance weighs red at a fifth, so a lit red window
+   * glows only once a far paler sky would; with `warm` the window glows and the sky does not.
+   */
+  readonly warm?: number;
 };
 
 /**

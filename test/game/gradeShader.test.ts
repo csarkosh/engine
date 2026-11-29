@@ -64,6 +64,10 @@ describe("the halation's extract for a glow", () => {
     const glow = halationExtractWgsl(0.8, HALATION_CAP);
     expect(glow).toContain("const HALATION_THRESHOLD:f32=0.8;");
     expect(glow).toContain(`const HALATION_CAP:f32=${wgslFloat(HALATION_CAP)};`);
+    // A glow with no warmth measures by luminance alone, as the engine's own; with warmth a saturated red counts as bright.
+    expect(HALATION_EXTRACT_WGSL).toContain("const HALATION_WARM:f32=0.0;");
+    expect(halationExtractWgsl(0.8, HALATION_CAP, 0.9)).toContain("const HALATION_WARM:f32=0.9;");
+    expect(HALATION_EXTRACT_WGSL).toContain("let l=max(halationLuma(exposed),HALATION_WARM*max(exposed.r-max(exposed.g,exposed.b),0.0));");
   });
 });
 
