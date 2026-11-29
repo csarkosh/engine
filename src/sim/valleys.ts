@@ -54,6 +54,11 @@ export const WF_UP_MIN = 90;
 export const WF_UP_SPAN = 510;
 export const WF_UP_WAVELENGTH = 2600;
 export const WF_UP_BLEND = 500;
+/** The octaves of the noises of the width (`WF_UP_OCTAVES`), the floor's height (`PLATEAU_OCTAVES`), the river's wander (`RIVER_OCTAVES`) and the floor's relief (`RELIEF_OCTAVES`). */
+export const WF_UP_OCTAVES = 1;
+export const PLATEAU_OCTAVES = 1;
+export const RIVER_OCTAVES = 1;
+export const RELIEF_OCTAVES = 1;
 /** The sides' width is `WS_BASE + WS_PER_WF * Wf`, a tenth of it at the coast line and the whole of it from `SIDE_RISE` inland: a headland and a sea stack beside the mouth are not planed down. */
 export const SIDE_SEA = 0.1;
 export const SIDE_RISE = 400;
@@ -109,19 +114,21 @@ export const GRADE_BUMP_REACH = 440;
 export const SPAN_BELOW = 0.5;
 export const SPAN_SCAN = 310;
 export const SPAN_STEP = 2;
+/** The halvings with which a span's end is found between two steps of the walk. */
+export const SPAN_BISECT = 40;
 export const FILL_EDGE = 40;
 /** The head of tide's window: the estuary's basin and the dredged channel end, and the river's own channel begins, over this half-width (m) about it. */
 export const HEAD_HALF = 100;
 
-const SALT_PLACE = 0x7a11;
-const SALT_VALLEY = 0x7a12;
-const SALT_AXIS = 0x7a13;
-const SALT_WF = 0x7a14;
-const SALT_PLATEAU = 0x7a15;
-const SALT_WANDER = 0x7a16;
-const SALT_RELIEF = 0x7a17;
+export const SALT_PLACE = 0x7a11;
+export const SALT_VALLEY = 0x7a12;
+export const SALT_AXIS = 0x7a13;
+export const SALT_WF = 0x7a14;
+export const SALT_PLATEAU = 0x7a15;
+export const SALT_WANDER = 0x7a16;
+export const SALT_RELIEF = 0x7a17;
 /** Fixed first coordinate for the 1-D use of the noise: off-lattice on purpose, as the coast's and the road's. */
-const LINE_X = 0.318;
+export const LINE_X = 0.318;
 
 /** What a place may set of its valleys: plain numbers, each left out is the design's. `valleys: {}` turns them on. */
 export type ValleyOptions = {
@@ -240,6 +247,12 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_SALT_PLATEAU: SALT_PLATEAU,
   VALLEYS_SALT_WANDER: SALT_WANDER,
   VALLEYS_SALT_RELIEF: SALT_RELIEF,
+  VALLEYS_LINE_X: LINE_X,
+  VALLEYS_WF_UP_OCTAVES: WF_UP_OCTAVES,
+  VALLEYS_PLATEAU_OCTAVES: PLATEAU_OCTAVES,
+  VALLEYS_RIVER_OCTAVES: RIVER_OCTAVES,
+  VALLEYS_RELIEF_OCTAVES: RELIEF_OCTAVES,
+  VALLEYS_SPAN_BISECT: SPAN_BISECT,
 };
 
 /**
@@ -429,7 +442,7 @@ export function profileInto(v: Valley, s: number): void {
   let wf = wfa;
   let wfD = wfaD;
   if (up > 0) {
-    fbm2dInto(LINE_X, s / WF_UP_WAVELENGTH, v.salt ^ SALT_WF, 1);
+    fbm2dInto(LINE_X, s / WF_UP_WAVELENGTH, v.salt ^ SALT_WF, WF_UP_OCTAVES);
     const wr = WF_UP_MIN + WF_UP_SPAN * (0.5 + 0.5 * NOISE.v);
     const wrD = (WF_UP_SPAN * 0.5 * NOISE.dz) / WF_UP_WAVELENGTH;
     wf = wfa + up * (wr - wfa);
@@ -456,7 +469,7 @@ export function profileInto(v: Valley, s: number): void {
   let fl = clim;
   let flD = climD;
   if (toPlateau > 0) {
-    fbm2dInto(LINE_X, s / PLATEAU_WAVELENGTH, v.salt ^ SALT_PLATEAU, 1);
+    fbm2dInto(LINE_X, s / PLATEAU_WAVELENGTH, v.salt ^ SALT_PLATEAU, PLATEAU_OCTAVES);
     const plateau = PLATEAU_MID + PLATEAU_AMP * NOISE.v;
     const plateauD = (PLATEAU_AMP * NOISE.dz) / PLATEAU_WAVELENGTH;
     fl = clim + toPlateau * (plateau - clim);
@@ -572,7 +585,7 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
     let ownX = 0;
     let ownZ = 0;
     if (keep > 0) {
-      fbm2dInto(x / RELIEF_WAVELENGTH, z / RELIEF_WAVELENGTH, v.salt ^ SALT_RELIEF, 1);
+      fbm2dInto(x / RELIEF_WAVELENGTH, z / RELIEF_WAVELENGTH, v.salt ^ SALT_RELIEF, RELIEF_OCTAVES);
       own = RELIEF_AMP * NOISE.v;
       ownX = (RELIEF_AMP * NOISE.dx) / RELIEF_WAVELENGTH;
       ownZ = (RELIEF_AMP * NOISE.dz) / RELIEF_WAVELENGTH;
@@ -621,7 +634,7 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
 
   // ---- The river above the head of tide: its bed 2.2 m under the floor, wandering across it.
   if (river > 0 && av < RIVER_WANDER * wf + RIVER_HALF + RIVER_RUN) {
-    fbm2dInto(LINE_X, s / RIVER_WAVELENGTH, v.salt ^ SALT_WANDER, 1);
+    fbm2dInto(LINE_X, s / RIVER_WAVELENGTH, v.salt ^ SALT_WANDER, RIVER_OCTAVES);
     const vc = RIVER_WANDER * wf * NOISE.v;
     const vcD = RIVER_WANDER * (wfD * NOISE.v + (wf * NOISE.dz) / RIVER_WAVELENGTH);
     const off = vv - vc;
@@ -659,7 +672,7 @@ export function findSpan(v: Valley, heightAt: (z: number) => number): Span {
     for (let t = SPAN_STEP; t <= SPAN_SCAN; t += SPAN_STEP) {
       if (heightAt(v.Z + dir * t) >= over) {
         let hi = t;
-        for (let i = 0; i < 40; i++) {
+        for (let i = 0; i < SPAN_BISECT; i++) {
           const mid = 0.5 * (lo + hi);
           if (heightAt(v.Z + dir * mid) >= over) hi = mid;
           else lo = mid;

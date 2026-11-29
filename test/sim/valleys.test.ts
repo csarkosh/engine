@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "../../testing/timeLimit.js";
+import * as valleysModule from "../../src/sim/valleys.js";
 import {
   AXIS, BODY_FROM, BODY_TO, CHANNEL_FULL, CHANNEL_SEA, FLOOR_KNEE, HEAD_HALF, LE_MAX, LE_MIN, NARROWS_HALF, OPEN_LEN, PLATEAU_BLEND, PRO, SIDE_RISE,
   VALLEY_JITTER, VALLEY_SPACING, WE_MAX, WE_MIN, WF_EST_MAX, WF_EST_MIN, WF_N, WF_UP_BLEND, WOBBLE_CALM, WOBBLE_RISE,
-  axisInto, makeValley, profileInto, resolveValleys, valleyIndexOf, valleyTunables, valleyZOf, type Valley,
+  WS_MAX, axisInto, makeValley, profileInto, resolveValleys, valleyIndexOf, valleyTunables, valleyZOf, type Valley,
 } from "../../src/sim/valleys.js";
 import { loadValleyWorld, plain, rng } from "../helpers/valleyWorld.js";
 
@@ -82,15 +83,37 @@ describe("placement", () => {
     expect((2 * r.jitter + 2 * r.reach) / r.spacing).toBeLessThan(1);
   });
 
-  it("puts every option, constant and salt in the tunables, so that a retune moves the level id", () => {
+  it("puts every option, constant and salt in the tunables, so that a retune moves the level id: every numeric export of the module is checked", () => {
     const base = valleyTunables(r);
     const keys = Object.keys(base);
     expect(keys.every((k) => k.startsWith("VALLEYS_"))).toBe(true);
-    expect(keys.length).toBeGreaterThan(5);
     expect(valleyTunables(resolveValleys({ spacing: 12000 })).VALLEYS_SPACING).toBe(12000);
     for (const [name, options] of [["VALLEYS_JITTER", { jitter: 1000 }], ["VALLEYS_WOBBLE", { wobble: 200 }], ["VALLEYS_FLATS", { flats: 4 }], ["VALLEYS_DECK", { deck: 12 }]] as const) {
       expect(valleyTunables(resolveValleys(options))[name]).not.toBe(base[name]);
     }
+    // Every number the module exports is a key, named for it, holding its value; the few that are an option's default, or are made of others, say so here.
+    const alias: Record<string, string | null> = {
+      VALLEY_SPACING: "VALLEYS_SPACING_DEFAULT", VALLEY_JITTER: "VALLEYS_JITTER_DEFAULT", VALLEY_FLATS: "VALLEYS_FLATS", VALLEY_DECK: "VALLEYS_DECK", WOBBLE_AMP: "VALLEYS_WOBBLE",
+      // Made of WF_MAX, WS_BASE and WS_PER_WF, each a key.
+      WS_MAX: null,
+    };
+    const numbers = Object.entries(valleysModule).filter(([, v]) => typeof v === "number") as [string, number][];
+    expect(numbers.length).toBeGreaterThan(70);
+    const covered = new Set<string>();
+    for (const [name, value] of numbers) {
+      const key = name in alias ? (alias[name] as string | null) : `VALLEYS_${name}`;
+      if (key === null) continue;
+      if (!(key in base)) throw new Error(`${name} (${value}) is not in the tunables as ${key}`);
+      expect(base[key]).toBe(value);
+      covered.add(key);
+    }
+    // And no key without an export behind it, but the options as resolved.
+    for (const key of keys) {
+      if (!covered.has(key) && !["VALLEYS_SPACING", "VALLEYS_JITTER", "VALLEYS_WOBBLE", "VALLEYS_FLATS", "VALLEYS_DECK"].includes(key)) throw new Error(`${key} has no export behind it`);
+    }
+    expect(WS_MAX).toBe((base.VALLEYS_WS_BASE as number) + (base.VALLEYS_WS_PER_WF as number) * (base.VALLEYS_WF_MAX as number));
+    // The ones named for this fix.
+    for (const key of ["VALLEYS_LINE_X", "VALLEYS_WF_UP_OCTAVES", "VALLEYS_PLATEAU_OCTAVES", "VALLEYS_RIVER_OCTAVES", "VALLEYS_RELIEF_OCTAVES", "VALLEYS_SPAN_BISECT", "VALLEYS_WOBBLE_OCTAVES"]) expect(key in base).toBe(true);
   }, timeLimit(10_000));
 });
 
