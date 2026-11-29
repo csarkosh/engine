@@ -1,7 +1,8 @@
 /**
  * The bed height square following the camera, with no engine: the grid the
  * water's materials read their depth from, the spare one a new square is
- * baked into a row a frame, and the swap when it is whole (`bedHeight.ts`
+ * baked into, a row's worth of samples a frame (what the held grid already has
+ * is copied, not sampled), and the swap when it is whole (`bedHeight.ts`
  * has the grids and the bake). Whoever draws the water steps this once a
  * frame and uploads the grid whenever the step says it has changed.
  */

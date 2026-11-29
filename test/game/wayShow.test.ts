@@ -26,6 +26,10 @@ describe("the renderer and the app", () => {
   });
 
   it("the renderer feeds the ground cloud's map the way in place of the trail while the mist is up, and builds it again when that changes: the engine's half", () => {
-    expect(renderer).toContain("if (cloudGroundDue(cloudGroundAt, pose.x, pose.z) || (over !== null) !== wayMistBuilt) {");
+    // The rule that chooses the map's centre, and that a change of way chooses one anew, is the plan's; the renderer steps it each frame
+    // with the way's path and builds over that path where there is one.
+    expect(sourceText("game/cloudParams.ts")).toContain("if (cloudGroundDue(plan.at, x, z) || way !== plan.way) {");
+    expect(renderer).toContain("const build = cloudGroundPlanStep(cloudGroundPlan, pose.x, pose.z, over, trailDistanceNow, cloudMarchSteps(next) > 0);");
+    expect(renderer).toContain("? cloudGroundMap(elevation, at.x, at.z, path.distance, CLOUD_GROUND_SIZE, CLOUD_GROUND_SPAN, path.edge, path.fade)");
   });
 });

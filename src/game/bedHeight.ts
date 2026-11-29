@@ -15,7 +15,7 @@
  * (spacing 1 or 2: every product and sum is exact below 2^52), so the same
  * point of the world has the same coordinates in both grids to the bit and
  * `elevationAt` there is the same pure function of the same numbers, stored
- * as the same 32-bit float. `bedOverlap` checks those two facts instead of
+ * as the same 32-bit float. `axisOverlap` checks those two facts instead of
  * trusting them, and a bake that cannot rely on them samples everything.
  *
  * A whole-grid bake (`bakeBed`) fills synchronously in ~260–295 ms and cannot

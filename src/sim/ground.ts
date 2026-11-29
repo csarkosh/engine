@@ -87,7 +87,7 @@ function sameKey(a: number, b: number): boolean {
  * distinct key and replaced round-robin. An answer is kept only for the very same key
  * (`sameKey`), and a hit gives the numbers the function gave, so the store changes what a call
  * costs and never what it returns. The keys start as NaN, which matches nothing. The answers
- * are the store's own: `read` hands them on by number, never as an object. They are forgotten
+ * are the store's own: a hit hands them on by number, never as an object. They are forgotten
  * when another terrain variant is active, whose samples differ.
  */
 function lastAnswers(

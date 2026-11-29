@@ -95,7 +95,7 @@ describe("the ground field's store", () => {
     const a: Vec3 = { x: 0, y: 0, z: 0 };
     const b: Vec3 = { x: 0, y: 0, z: 0 };
     let layer = 0;
-    let rockStand = 0;
+    const stands = new Set<number>();
     let withStore = 0;
     let without = 0;
     for (const [x, z] of seq) {
@@ -104,11 +104,13 @@ describe("the ground field's store", () => {
       withStore += got.samples;
       without += want.samples;
       if (!same(got.value, want.value)) throw new Error(`differs at (${x}, ${z})`);
-      if (got.value.h !== bare.heightAt(x, z) || got.value.stand !== 0) layer++;
-      if (got.value.stand !== want.value.stand || got.value.stand < 0.99) rockStand++;
+      // Witnesses that the walk meets both kinds of ground: where the rock layer lifts the ground off the terrain's own
+      // height, and more than one answer of the stand.
+      if (Number.isFinite(x) && got.value.h !== realSample(SEED, x, z).h) layer++;
+      if (Number.isFinite(got.value.stand)) stands.add(got.value.stand);
     }
-    expect(layer).toBeGreaterThan(0);
-    expect(rockStand).toBeGreaterThan(0);
+    expect(layer).toBeGreaterThan(100);
+    expect(stands.size).toBeGreaterThanOrEqual(2);
     expect(withStore).toBeLessThan(without);
   }, timeLimit(240_000));
 

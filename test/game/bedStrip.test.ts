@@ -320,7 +320,7 @@ describe("the strip's rules, on the functions", () => {
     expect(reads).toBe(200 * perFrame);
   });
 
-  it("a whole bake with bakeBed is as before", () => {
+  it("a whole bake with bakeBed fills every texel from the sampler", () => {
     const g = createBedGrid(texels, spacing);
     counter.state.spacing = spacing;
     counter.state.lattice = 0;
