@@ -33,7 +33,7 @@ A release attaches a packed tarball. A game depends on that and not on the Git r
 the shipped files are in Git LFS and a git dependency would get pointers in place of them:
 
 ```json
-"@csarkosh/engine": "https://github.com/csarkosh/engine/releases/download/v0.2.45/csarkosh-engine-0.2.45.tgz"
+"@csarkosh/engine": "https://github.com/csarkosh/engine/releases/download/v0.2.46/csarkosh-engine-0.2.46.tgz"
 ```
 
 The game imports the engine's modules by path under the package name, for example
@@ -52,6 +52,15 @@ page definition, and `empty/vite.config.ts` is its build. The page side is hande
 says among other things whether the build can reach a signaling server (`signaling`: development, or a
 build given `VITE_SIGNALING_URL`). A game can be published before it has a server: a production build
 given no address shows no party box and joins no party, and its own landing page says what it will.
+
+Every player in a session knows every other's connection round trip to the host: the host sends each peer
+its measurements once a second (the `PartyRtt` wire event), and a session says them as `partyRtt()`, whole
+milliseconds by lobby peer id (the host's own is 0; a client's own is its own measurement). A party row
+(`RosterRow` in `src/game/rosterModel.ts`) carries `rttMs: number | null`, null while alone, not yet
+heard, or not refreshed for 5 s. The roster writes it on the row's element as `data-rtt-ms` (absent when
+null) beside `data-peer-id`, refreshed about once a second in place, so a game's own party rows, or a style
+reading `[data-rtt-ms]`, can show real connection bars. The engine's own roster does not draw it. It adds
+no protocol version: an older peer ignores the event, and `NetGame.protocolVersion` stays the game's to raise.
 
 A game's session definition (`SessionGame`) can give a `look`, the part of the engine's look it changes:
 the paint filter's strength (`paint`, 0 to 1; at 0 the paint pass is not drawn), the far softening's
@@ -93,7 +102,7 @@ A game's server is a package of the engine's, released as a second tarball besid
 that running a server needs none of the engine's 116 MB of game files:
 
 ```json
-"@csarkosh/engine-server": "https://github.com/csarkosh/engine/releases/download/v0.2.45/csarkosh-engine-server-0.2.45.tgz"
+"@csarkosh/engine-server": "https://github.com/csarkosh/engine/releases/download/v0.2.46/csarkosh-engine-server-0.2.46.tgz"
 ```
 
 It holds compiled JavaScript and is told which game it serves by the game's own `game.json`. A game's

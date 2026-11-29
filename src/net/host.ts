@@ -17,6 +17,8 @@ import type { Transport } from "./transport.js";
 import { MessageType, decodeInput, decodeWireEvent, encodeWireEvent, messageTypeOf } from "./wire.js";
 
 const PING_INTERVAL_MS = 1000;
+/** How often the host tells every peer everyone's round trip. */
+const PARTY_RTT_INTERVAL_MS = PING_INTERVAL_MS;
 /** Hard cap on a peer's queued inputs. Bounds memory against a flooding peer. */
 const MAX_PENDING_INPUTS = MAX_UNACKED_INPUTS * 2;
 
@@ -27,6 +29,8 @@ type PeerRecord = {
   pending: InputCommand[];
   lastProcessedSeq: number;
   rttMs: number;
+  /** A Pong has come back: until then `rttMs` is a placeholder, not a measurement. */
+  rttMeasured: boolean;
   lastPingAt: number;
   removed: boolean;
   /** The buttons this peer's last-applied command carried; edges are measured against it. */
@@ -65,6 +69,11 @@ export type HostSession<W, E> = {
   addPeer(peerId: string, transport: Transport): number;
   removePeer(peerId: string): void;
   retainPeers(ids: ReadonlySet<string>): void;
+  /**
+   * Every connected player's round trip to the host in whole ms, by peer id: the host's own is 0, and a peer
+   * not yet measured is left out. The same map the host sends its peers once a second.
+   */
+  partyRtt(): ReadonlyMap<string, number>;
   tick(localInput: InputCommand): void;
   /** Hears an event of the game's own that was the host's own player's. */
   onGameEvent(handler: (event: E) => void): void;
@@ -88,6 +97,7 @@ export function createHostSession<W extends SimWorld<P>, P extends PlayerCore, S
   const peers = new Map<string, PeerRecord>();
   const history = new PositionHistory();
   let localLastButtons = 0;
+  let lastPartyRttAt = -Infinity;
   let gameEventHandler: ((event: E) => void) | null = null;
 
   function peerForEntity(entityId: number): PeerRecord | undefined {
@@ -95,6 +105,14 @@ export function createHostSession<W extends SimWorld<P>, P extends PlayerCore, S
       if (peer.entityId === entityId) return peer;
     }
     return undefined;
+  }
+
+  function partyRtt(): Map<string, number> {
+    const rtts = new Map<string, number>([[hostPeerId, 0]]);
+    for (const peer of peers.values()) {
+      if (peer.rttMeasured) rtts.set(peer.peerId, Math.min(65535, Math.round(peer.rttMs)));
+    }
+    return rtts;
   }
 
   function handleState(peer: PeerRecord, data: ArrayBuffer): void {
@@ -134,6 +152,8 @@ export function createHostSession<W extends SimWorld<P>, P extends PlayerCore, S
       return peers.size;
     },
 
+    partyRtt,
+
     addPeer(peerId, transport) {
       const player = addPlayer(world, game.rules);
       const record: PeerRecord = {
@@ -143,6 +163,7 @@ export function createHostSession<W extends SimWorld<P>, P extends PlayerCore, S
         pending: [],
         lastProcessedSeq: 0,
         rttMs: 0,
+        rttMeasured: false,
         // Not 0: with a monotonic clock that starts near zero, 0 would suppress
         // the first ping for a whole second.
         lastPingAt: -Infinity,
@@ -163,6 +184,7 @@ export function createHostSession<W extends SimWorld<P>, P extends PlayerCore, S
             // Reply to our own ping. This is the only RTT measurement the
             // host has for this peer.
             record.rttMs = Math.max(0, clock() - event.stamp);
+            record.rttMeasured = true;
           }
         } catch {
           // ignore malformed events
@@ -285,6 +307,13 @@ export function createHostSession<W extends SimWorld<P>, P extends PlayerCore, S
           peer.lastPingAt = now;
           peer.transport.sendEvent(encodeWireEvent({ t: MessageType.Ping, stamp: Math.round(now) }));
         }
+      }
+
+      if (peers.size > 0 && now - lastPartyRttAt >= PARTY_RTT_INTERVAL_MS) {
+        lastPartyRttAt = now;
+        const entries = [...partyRtt()].map(([peerId, rttMs]) => ({ peerId, rttMs }));
+        const message = encodeWireEvent({ t: MessageType.PartyRtt, entries });
+        for (const peer of peers.values()) peer.transport.sendEvent(message);
       }
 
       if (world.state.tick % TICKS_PER_SNAPSHOT === 0) {

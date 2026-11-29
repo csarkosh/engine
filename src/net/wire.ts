@@ -18,7 +18,19 @@ export const enum MessageType {
   Pong = 9,
   SessionEnded = 10,
   Named = 11,
+  /** The host's word, once a second, of every player's round trip to it (`encodePartyRtt`). */
+  PartyRtt = 12,
 }
+
+/**
+ * The most entries a `PartyRtt` holds: the roster's maximum (the server's `MAX_PEERS`, which `lobby.ts` and
+ * `game/rosterModel.ts` also mirror), host included.
+ */
+export const MAX_PARTY_RTT_ENTRIES = 5;
+/** The longest peer id, in bytes, a `PartyRtt` entry carries (ids are 36 characters today). */
+export const MAX_PARTY_RTT_ID_BYTES = 64;
+/** The largest round trip a `PartyRtt` entry says, in whole milliseconds (a u16). */
+export const MAX_PARTY_RTT_MS = 65535;
 
 /**
  * Positions ride as int32 at 1/128 m: about +/-16,777 km, which is every
@@ -84,7 +96,11 @@ export type WireEvent =
   | { t: MessageType.Pong; stamp: number; hostTick: number }
   | { t: MessageType.SessionEnded; reason: string }
   /** Who is who, for the end screen's names: which peer is behind an entity. */
-  | { t: MessageType.Named; entityId: number; peerId: string };
+  | { t: MessageType.Named; entityId: number; peerId: string }
+  /** Every connected player's round trip to the host, in whole ms, by peer id. The host's own is 0. */
+  | { t: MessageType.PartyRtt; entries: PartyRttEntry[] };
+
+export type PartyRttEntry = { peerId: string; rttMs: number };
 
 export function messageTypeOf(buffer: ArrayBuffer): number {
   return new DataView(buffer).getUint8(0);
@@ -212,6 +228,31 @@ export function encodeWireEvent(event: WireEvent): ArrayBuffer {
       new Uint8Array(buffer, 4).set(peerId);
       return buffer;
     }
+    case MessageType.PartyRtt: {
+      // [type][count u8] then per entry [idLength u8][peerId][rttMs u16]. An entry whose id is empty or over
+      // MAX_PARTY_RTT_ID_BYTES is left out, and so is any past MAX_PARTY_RTT_ENTRIES: the decoder refuses a longer message.
+      const parts: { id: Uint8Array; rttMs: number }[] = [];
+      for (const entry of event.entries) {
+        const id = textEncoder.encode(entry.peerId);
+        if (id.length === 0 || id.length > MAX_PARTY_RTT_ID_BYTES || parts.length >= MAX_PARTY_RTT_ENTRIES) continue;
+        const rttMs = Number.isFinite(entry.rttMs) ? clamp(Math.round(entry.rttMs), 0, MAX_PARTY_RTT_MS) : 0;
+        parts.push({ id, rttMs });
+      }
+      let size = 2;
+      for (const part of parts) size += 1 + part.id.length + 2;
+      const buffer = new ArrayBuffer(size);
+      const view = new DataView(buffer);
+      view.setUint8(0, MessageType.PartyRtt);
+      view.setUint8(1, parts.length);
+      let o = 2;
+      for (const part of parts) {
+        view.setUint8(o, part.id.length);
+        new Uint8Array(buffer, o + 1, part.id.length).set(part.id);
+        view.setUint16(o + 1 + part.id.length, part.rttMs, true);
+        o += 1 + part.id.length + 2;
+      }
+      return buffer;
+    }
   }
 }
 
@@ -260,7 +301,33 @@ export function decodeWireEvent(buffer: ArrayBuffer): WireEvent {
       const peerId = textDecoder.decode(new Uint8Array(buffer, 4, length));
       return { t: MessageType.Named, entityId, peerId };
     }
+    case MessageType.PartyRtt:
+      return { t: MessageType.PartyRtt, entries: decodePartyRtt(buffer) };
     default:
       throw new Error(`unknown message type ${type}`);
   }
+}
+
+/**
+ * Untrusted, like every message: a count over the roster's maximum, an id of no bytes or over the bound, an entry
+ * running past the end, or bytes left after the last entry makes the whole message malformed, and it throws.
+ */
+function decodePartyRtt(buffer: ArrayBuffer): PartyRttEntry[] {
+  if (buffer.byteLength < 2) throw new Error("malformed party rtt: too short");
+  const view = new DataView(buffer);
+  const count = view.getUint8(1);
+  if (count > MAX_PARTY_RTT_ENTRIES) throw new Error("malformed party rtt: too many entries");
+  const entries: PartyRttEntry[] = [];
+  let o = 2;
+  for (let i = 0; i < count; i++) {
+    if (o + 1 > buffer.byteLength) throw new Error("malformed party rtt: cut short");
+    const length = view.getUint8(o);
+    if (length === 0 || length > MAX_PARTY_RTT_ID_BYTES) throw new Error("malformed party rtt: bad id length");
+    if (o + 1 + length + 2 > buffer.byteLength) throw new Error("malformed party rtt: cut short");
+    const peerId = textDecoder.decode(new Uint8Array(buffer, o + 1, length));
+    entries.push({ peerId, rttMs: view.getUint16(o + 1 + length, true) });
+    o += 1 + length + 2;
+  }
+  if (o !== buffer.byteLength) throw new Error("malformed party rtt: trailing bytes");
+  return entries;
 }

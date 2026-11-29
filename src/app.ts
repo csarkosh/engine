@@ -84,6 +84,11 @@ export type GameHandle = {
    * party goes through the landing page, which tears the game down first.
    */
   attachLobby(lobby: Lobby): void;
+  /**
+   * Every player's round trip to the host in whole ms, by lobby peer id (the session's `partyRtt()`); empty before
+   * the session has one. The roster's rows read it (`RosterRow.rttMs`).
+   */
+  partyRtt(): ReadonlyMap<string, number>;
   /** The tier the running renderer was built at, and the engine it draws with. */
   graphics(): { tier: QualityTier; engine: WorldRenderer<never>["engineName"] };
   /** Shows a line on the HUD for a few seconds. */
@@ -1107,6 +1112,8 @@ function buildGame<
   // lobby's socket — which now outlives the game — and would feed the next
   // game's offer/answer traffic into a dead RTCPeerConnection.
   let session: { dispose(): void } | null = null;
+  // The session's word of everyone's round trip (`GameHandle.partyRtt`), once there is a session.
+  let partyRtt: () => ReadonlyMap<string, number> = () => new Map();
   made(() => session?.dispose());
   // The lobby is the reliable, immediate word on whether the host is still
   // there. Without it the only signal is the data channel closing, which is
@@ -1289,6 +1296,7 @@ function buildGame<
     });
     side.hostStarted(host);
     session = host;
+    partyRtt = () => host.partyRtt();
     matchStarted("host", host.world, () => ({ rtt: 0, pe: 0 }));
     governor?.restart(performance.now());
     side.atRest();
@@ -1423,6 +1431,7 @@ function buildGame<
       mode,
     });
     session = client;
+    partyRtt = () => client.partyRtt();
     matchStarted("client", client.world, () => ({ rtt: client.stats.rttMs, pe: client.stats.lastPredictionError }));
     governor?.restart(performance.now());
     side.atRest();
@@ -1963,6 +1972,7 @@ function buildGame<
       lobby = next;
       admission.attach(next);
     },
+    partyRtt: () => partyRtt(),
     graphics() {
       return { tier, engine: renderer.engineName };
     },
