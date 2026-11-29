@@ -247,11 +247,12 @@ export function splashCountUnder(rain: number, tier: QualityTier, gain = 1): num
 /**
  * The splashes under a look's `splashes` (`LookRain.splashes`, a reach in metres): thrown over the view's wedge, `wedge` radians
  * either side of the camera's heading, from the eye out to the reach, at the same spread per square metre as the engine's disc,
- * which takes `wedge × reach² / (π × SPLASH.radius²)` times as many, to `most` times the tier's. A ring is drawn at least
+ * which takes `wedge × reach² / (π × SPLASH.radius²)` times as many, to `most` times the tier's (72 at the longest reach, 150 m: on
+ * high 86,000 rings, 39,000 drawn at a rain of 0.45). A ring is drawn at least
  * `minPixels` across, grown with the distance past where it would be less, and `alpha` times as strong as the engine's: a far
  * splash is a fleck that has to show through the fog and the grade.
  */
-export const SPLASH_LOOK = { wedge: 1, most: 16, minPixels: 4, alpha: 2 } as const;
+export const SPLASH_LOOK = { wedge: 1, most: 80, minPixels: 4, alpha: 2 } as const;
 
 /** How many times the tier's splashes a look's reach throws (`SPLASH_LOOK`): 1 where it has none. */
 export function splashLookGain(reach: number): number {

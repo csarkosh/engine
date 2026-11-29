@@ -441,7 +441,7 @@ import { shadeSmokeSeconds } from "../shadeMaskParams.js";
 import { postFeaturesFor } from "../postParams.js";
 import { fittingBed, fittingFeatureTable, fittingLake, fittingOcean, fittingRings, fittingWaterBump, fittingWaterRings } from "../preparedScene.js";
 import { QUALITY, detectTier } from "../quality.js";
-import type { RainLamp } from "../rainField.js";
+import { rainLit, rainMilk, type RainLamp } from "../rainField.js";
 import { splashCoverMap } from "../rainParams.js";
 import { renderScaleRuns } from "../renderScale.js";
 import type { FreecamView, RendererOptions, WorldRenderer } from "../rendererTypes.js";
@@ -734,6 +734,9 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   // and the place it follows then.
   const mapSize = splashCoverMap(rainLook === null ? 0 : rainLook.splashes);
   const mapAhead = mapSize.ahead;
+  // The splashes' own share to white, where the look gives one, and their colour then (`LookRain.splashLight`).
+  const splashLight = rainLook === null ? null : rainLook.splashLight;
+  const splashMilk: [number, number, number] = [1, 1, 1];
   const coverAhead = { x: 0, y: 0, z: 0 };
   const chained = postFeatures.pipeline;
   const cloudSteps = forest !== null ? cloudStepsFor(postFeatures) : 0;
@@ -1916,7 +1919,10 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           mistFrame = { eye: pose, yaw: 0, colour: fogGradientAt(sky, GRADIENT_MID_STEP), air, exposure: 0, contrast: DISPLAY_CONTRAST };
           nearColour = fogGradientAt(sky, 0);
           rainFrame = { eye: pose, yaw: 0, dt: 0, lamp: rainLamp, air, exposure: 0, contrast: DISPLAY_CONTRAST };
-          splashFrame = { eye: pose, seconds: 0, lamp: rainLamp, sunTravel: light.sunTravel, milk: standing.rain.milk, air, exposure: 0, contrast: DISPLAY_CONTRAST };
+          splashFrame = {
+            eye: pose, seconds: 0, lamp: rainLamp, sunTravel: light.sunTravel, milk: splashLight === null ? standing.rain.milk : splashMilk, air, exposure: 0,
+            contrast: DISPLAY_CONTRAST,
+          };
         }
         if (centre !== null && mistFrame !== null) {
           // The mist banks, round the camera's place and turned to its yaw.
@@ -1960,6 +1966,8 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           canopyWater = standing.rain.canopyWater;
           splashFrame.seconds = seconds;
           splashFrame.exposure = shownExposure();
+          // A look's own light for the splashes: the fog's colour lifted as the streaks' is, then taken its own share to white.
+          if (splashLight !== null) rainLit(rainMilk(splashFrame.air.farColour, splashMilk), splashLight, splashMilk);
           standing.splash?.update(weather, splashFrame);
         }
         // The skinned bodies' clock, then the game's bodies from the frame's poses (Day Hike's hikers, the Hollows'

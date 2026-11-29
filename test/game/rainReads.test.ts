@@ -123,7 +123,9 @@ describe("splashes thrown further", () => {
   it("are as many more as keep the engine's spread per square metre, to the most", () => {
     expect(splashLookGain(10)).toBe(1);
     expect(splashLookGain(20)).toBeCloseTo((SPLASH_LOOK.wedge * 400) / (Math.PI * SPLASH.radius * SPLASH.radius), 10);
-    expect(splashLookGain(150)).toBe(SPLASH_LOOK.most);
+    // The longest reach keeps the engine's spread too: the most is above it.
+    expect(splashLookGain(150)).toBeCloseTo((SPLASH_LOOK.wedge * 150 * 150) / (Math.PI * SPLASH.radius * SPLASH.radius), 10);
+    expect(splashLookGain(150)).toBeLessThanOrEqual(SPLASH_LOOK.most);
     const gain = splashLookGain(90);
     expect(splashInstances("high", gain).count).toBe(Math.round(SPLASH_TIERS.high * gain));
     expect(splashesDrawn({ ...WEATHER_PRESETS.rain, rain: 0.45 }, "high", true, gain)).toBe(Math.round(0.45 * Math.round(SPLASH_TIERS.high * gain)));
@@ -164,6 +166,15 @@ describe("splashes thrown further", () => {
     expect(vertex).toContain("*sIn*sGrow;");
     expect(stages.fragment).toContain("fwidth(sD)");
     expect(SPLASH_WGSL.vertex).not.toContain("sGrow");
+  });
+});
+
+describe("the splashes' own light", () => {
+  it("follows `light` where absent, and is its own share where said", () => {
+    expect(lookRain({ light: 0.25 })?.splashLight).toBeNull();
+    expect(lookRain({ light: 0.25, splashLight: 0.6 })?.splashLight).toBe(0.6);
+    expect(lookRain({ splashLight: 4 })?.splashLight).toBe(1);
+    expect(lookRain({ splashLight: Number.NaN })).toBeNull();
   });
 });
 
