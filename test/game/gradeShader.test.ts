@@ -80,7 +80,8 @@ describe("the grade's paint step keeps a warm colour out of the palette's pull",
       expect(grade).toContain("u.paintSaturation*paintKept");
       expect(grade).toContain("*paintLit*paintKept");
       // A warm colour is made more saturated after the paint step by the same warmth; at 0 the frame is as it was.
-      expect(grade).toContain("c=max(mix(vec3<f32>(gradeLuma(c)),c,1.0+u.paintWarmSaturation*warm),vec3<f32>(0.0));");
+      // Written as an addition so that at 0 the colour is exactly what it was (c + x*0 is c on every GPU; a mix at 1 is not always).
+      expect(grade).toContain("c=max(c+(c-vec3<f32>(gradeLuma(c)))*(u.paintWarmSaturation*warm),vec3<f32>(0.0));");
     }
   });
 });

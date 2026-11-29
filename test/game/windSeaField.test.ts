@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { windSeaStateFor } from "../../src/game/oceanWindSea.js";
 import {
-  OCEAN_GPU_DEADLINE, OCEAN_GPU_FRAME_MAX, WIND_SEA_RESPECTRUM_U, cascadeStats, createWindSeaField, needsRespectrum,
+  LOOP_PENDING_MAX_MS, OCEAN_GPU_DEADLINE, OCEAN_GPU_FRAME_MAX, WIND_SEA_RESPECTRUM_U, cascadeStats, createWindSeaField, needsRespectrum,
   type WindSeaFftField, type WindSeaFieldMakers, type WindSeaLoopField,
 } from "../../src/game/windSeaField.js";
 
@@ -186,5 +186,21 @@ describe("which field draws the wind sea", () => {
     const high = createWindSeaField(SEED, "high", makers(fakeFft("running")).made);
     await settle();
     expect(high.loopPending).toBe(false);
+  });
+
+  it("stops counting a loop that never answers as pending after LOOP_PENDING_MAX_MS, so a film's settle is not held by it", () => {
+    vi.useFakeTimers();
+    try {
+      const hung = makers(null);
+      hung.made.loop = vi.fn(() => new Promise<never>(() => undefined));
+      const field = createWindSeaField(SEED, "medium", hung.made);
+      expect(field.loopPending).toBe(true);
+      vi.advanceTimersByTime(LOOP_PENDING_MAX_MS - 1);
+      expect(field.loopPending).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(field.loopPending).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

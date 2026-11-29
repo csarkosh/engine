@@ -97,6 +97,10 @@ export function needsRespectrum(lastU10: number | null, u10: number): boolean {
   return lastU10 === null || Math.abs(u10 - lastU10) >= WIND_SEA_RESPECTRUM_U;
 }
 
+/** How long the loop counts as pending at most (ms): a film waits for it (`WorldRenderer.baking`), and a bake that never answers (a
+ * worker that hangs) must not hold every frame's settle to its limit. The loop may still land after this; it is then drawn. */
+export const LOOP_PENDING_MAX_MS = 60_000;
+
 /** The FFT's stats at a wind: the three cascades' summed height variance, as a standard deviation, and each
  * cascade's slope variance, over the bands `windSeaH0` fills. */
 export function cascadeStats(u10: number): [number, number, number, number] {
@@ -146,8 +150,12 @@ export function createWindSeaField<T>(seed: number, tier: QualityTier, makers: W
     if (loopAsked) return;
     loopAsked = true;
     loopPending = true;
+    const waited = setTimeout(() => {
+      loopPending = false;
+    }, LOOP_PENDING_MAX_MS);
     makers.loop(abort.signal)
       .then((made) => {
+        clearTimeout(waited);
         loopPending = false;
         if (disposed) {
           makers.dropLoop(made.texture);
@@ -157,6 +165,7 @@ export function createWindSeaField<T>(seed: number, tier: QualityTier, makers: W
         if (gpu === null) useLoop();
       })
       .catch(() => {
+        clearTimeout(waited);
         loopPending = false;
       });
   }
