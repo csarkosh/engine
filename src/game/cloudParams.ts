@@ -100,6 +100,39 @@ export function cloudGroundDue(at: { readonly x: number; readonly z: number } | 
   return at === null || Math.hypot(x - at.x, z - at.z) > CLOUD_GROUND_REBUILD_M;
 }
 
+/**
+ * Where the ground map's centre stands under `cloudGroundDue`'s rule (`at`, and whether a way's path was in force,
+ * `way`), tracked without sampling every frame, and the centre and path state of the map actually built (`builtAt`,
+ * `builtWay`: the objects of `at`, so one test says whether they are the same).
+ */
+export type CloudGroundPlan = {
+  at: { readonly x: number; readonly z: number } | null;
+  way: boolean;
+  builtAt: { readonly x: number; readonly z: number } | null;
+};
+
+/** A plan with nothing chosen and nothing built. */
+export function newCloudGroundPlan(): CloudGroundPlan {
+  return { at: null, way: false, builtAt: null };
+}
+
+/**
+ * One frame of the ground map's plan, the eye at (x, z), `way` whether a way's path stands in for the trail, and
+ * `misty` whether the frame's march reads the map (`cloudMarchSteps` above 0). The centre moves by the old rule
+ * (`cloudGroundDue`, or the way's change) on every frame, misty or not, and the map is built, for that centre, only
+ * on a misty frame whose map is not already the one for it. Returns whether to build now, for `plan.at`; a changed
+ * `plan.at` on return is a new centre. A frame that draws mist has the map the rule gives for it, to the centre.
+ */
+export function cloudGroundPlanStep(plan: CloudGroundPlan, x: number, z: number, way: boolean, misty: boolean): boolean {
+  if (cloudGroundDue(plan.at, x, z) || way !== plan.way) {
+    plan.at = { x, z };
+    plan.way = way;
+  }
+  if (!misty || plan.builtAt === plan.at) return false;
+  plan.builtAt = plan.at;
+  return true;
+}
+
 /** The cloud's height (metres to 1/e) for a haunt's level. */
 export function cloudHeightUnder(haunt: number): number {
   return CLOUD_HEIGHT_M + CLOUD_HAUNT_HEIGHT_M * clamp01(haunt);

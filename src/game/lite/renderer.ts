@@ -408,8 +408,8 @@ import { GRADIENT_MID_STEP, atmosphereUniforms, emptyAtmosphereUniforms, fogGrad
 import { BASE_SPACING_BY_TIER } from "../clipmap.js";
 import { clutterReachFor } from "../clutterField.js";
 import {
-  CLOUD_GROUND_SIZE, CLOUD_GROUND_SPAN, cloudDensityNow, cloudFor, cloudGroundDue, cloudGroundMap, cloudMarchSteps, cloudOn,
-  cloudStepsFor, cloudUniforms, emptyCloudUniforms, noCloud,
+  CLOUD_GROUND_SIZE, CLOUD_GROUND_SPAN, cloudDensityNow, cloudFor, cloudGroundMap, cloudGroundPlanStep, cloudMarchSteps, cloudOn,
+  cloudStepsFor, cloudUniforms, emptyCloudUniforms, newCloudGroundPlan, noCloud,
 } from "../cloudParams.js";
 import type { EngineHandle } from "../engineHandle.js";
 import { createDeviceHeld, type HeldDevice } from "../deviceHeld.js";
@@ -445,7 +445,7 @@ import type { RainLamp } from "../rainField.js";
 import { RAIN_MAP } from "../rainParams.js";
 import { renderScaleRuns } from "../renderScale.js";
 import type { FreecamView, RendererOptions, WorldRenderer } from "../rendererTypes.js";
-import type { RenderGame, RenderLamp, RenderPlayer, RenderState } from "./renderGame.js";
+import type { RenderCloudPath, RenderGame, RenderLamp, RenderPlayer, RenderState } from "./renderGame.js";
 import { whenWorldIn } from "../worldWait.js";
 import { emptySeaFrameUniforms } from "../seaUniforms.js";
 import { startSkySource, type SkySource } from "../skyWorker.js";
@@ -738,8 +738,6 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   let lensStrength = 0;
   /** The dark that closes on the frame as the game's side last stepped it, and as the frame shows it. */
   let shownStare: StareLens = STARE_LENS_REST;
-  /** Whether the ground cloud's map was last built over a path of the game's: a change builds it again. */
-  let wayMistBuilt = false;
   /**
    * The frame's exposure as shown: the weather's and the hour's, less what the closing dark takes of it (`sightUnder`)
    * and what the game dims it by (`RenderLook.dim`) where no chain's grade does.
@@ -749,8 +747,10 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   const gradeValues = emptyMaterialGradeUniforms();
   /** The painted palette asked for before the chain stood: worn at once when it does. */
   let palette: { name: PaintPaletteName; fadeSeconds?: number } | null = null;
-  /** Where the ground's map is centred; none before its first build. */
-  let cloudGroundAt: { x: number; z: number } | null = null;
+  /** Where the ground's map is centred by the rebuild rule, and which map is built (`cloudGroundPlanStep`), with the path and the trail's distance as they stood where the rule last chose the centre. */
+  const cloudGroundPlan = newCloudGroundPlan();
+  let cloudGroundOver: RenderCloudPath | null = null;
+  let cloudGroundTrailAt: ReturnType<typeof activeTerrainVariant>["trailDistance"] = undefined;
   /** The density the console holds the cloud at, and the density last drawn. */
   let cloudHold: number | null = null;
   let cloudDensity = 0;
@@ -2107,20 +2107,29 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           // A game may hold the cloud off a path of its own in place of the trail (Day Hike's way down in the chase):
           // that path's own mist stands there in its place, thin on the path and whole in its banks.
           const over = side.cloudPath();
-          if (cloudGroundDue(cloudGroundAt, pose.x, pose.z) || (over !== null) !== wayMistBuilt) {
-            cloudGroundAt = { x: pose.x, z: pose.z };
-            wayMistBuilt = over !== null;
-            const trailAt = activeTerrainVariant().trailDistance;
+          // The map is read only by a march, which takes steps only above a density (`cloudMarchSteps`): the frame's
+          // density is worked out first, and the map is built, for the centre the old rule chose, on a frame that marches.
+          cloudDensity = cloudDensityNow(cloudHold, sky?.night ?? 0, side.look.haunt, side.look.cast, side.look.mistIn);
+          const next = cloudFor(cloud, cloudDensity, cloudSteps, seconds, side.look.haunt, nearColour);
+          const before = cloudGroundPlan.at;
+          const build = cloudGroundPlanStep(cloudGroundPlan, pose.x, pose.z, over !== null, cloudMarchSteps(next) > 0);
+          // What the old rule saw where it chose the centre is what the map is built from, later or not.
+          if (cloudGroundPlan.at !== before) {
+            cloudGroundOver = over;
+            cloudGroundTrailAt = activeTerrainVariant().trailDistance;
+          }
+          cloud = next;
+          if (build && cloudGroundPlan.at !== null) {
+            const at = cloudGroundPlan.at;
+            const trailAt = cloudGroundTrailAt;
             const elevation = (x: number, z: number): number => elevationAt(forest.seed, x, z);
-            const ground = over !== null
-              ? cloudGroundMap(elevation, cloudGroundAt.x, cloudGroundAt.z, over.distance, CLOUD_GROUND_SIZE, CLOUD_GROUND_SPAN, over.edge, over.fade)
-              : cloudGroundMap(elevation, cloudGroundAt.x, cloudGroundAt.z, trailAt === undefined ? null : (x, z) => trailAt(forest.seed, x, z));
+            const ground = cloudGroundOver !== null
+              ? cloudGroundMap(elevation, at.x, at.z, cloudGroundOver.distance, CLOUD_GROUND_SIZE, CLOUD_GROUND_SPAN, cloudGroundOver.edge, cloudGroundOver.fade)
+              : cloudGroundMap(elevation, at.x, at.z, trailAt === undefined ? null : (x, z) => trailAt(forest.seed, x, z));
             standing.cloudGround.lay(ground);
             uploads.stream("textures", standing.cloudGround.bytes);
             cloud = cloudOn(cloud, ground);
           }
-          cloudDensity = cloudDensityNow(cloudHold, sky?.night ?? 0, side.look.haunt, side.look.cast, side.look.mistIn);
-          cloud = cloudFor(cloud, cloudDensity, cloudSteps, seconds, side.look.haunt, nearColour);
         }
         // The dark that closes on the frame, which the game's side steps from the local player's state and from what
         // the eye is turned to (Day Hike's stare, with a death's closing dark riding it).
