@@ -46,4 +46,42 @@ describe("the endless highway", () => {
     expect(end).toBeGreaterThan(start);
     expect(src.slice(start, end)).not.toContain("duneD(");
   });
+
+  it("keeps a valley out of the grade lattice, the coast's own stages and the frame", () => {
+    // The valley's stage and the raise of the road's grade are laid over the coast's ground in olympicSample and
+    // gradeFor; the lattice the grade line is read from (latticeHFor, olympicBaseFrom) and the coast's stages
+    // (coastStagesInto) must never see them, or the coast highway's height would depend on the valley it crosses.
+    // A textual guard, as the one above is: the numbers cannot tell it from the terrain's own curvature.
+    const src = sourceText("sim/olympic.ts");
+    const body = (from: string, to: string): string => {
+      const start = src.indexOf(from);
+      const end = src.indexOf(to, start);
+      expect(start).toBeGreaterThan(-1);
+      expect(end).toBeGreaterThan(start);
+      return src.slice(start, end);
+    };
+    const guarded = [
+      body("function olympicBaseFrom(", "function coastFrame("),
+      body("function latticeHFor(", "/** The road's grade line height and z-slope"),
+      body("function coastStagesInto(", "export function coastGround("),
+    ];
+    for (const text of guarded) {
+      for (const name of ["valleyInto(", "gradeRaiseInto(", "valleyNear(", "valleyGroundOver(", "makeValley(", "buildValley("]) {
+        expect(text).not.toContain(name);
+      }
+    }
+  });
+
+  it("asks the valley first: before any register is read or written, every entry that reaches one", () => {
+    const src = sourceText("sim/olympic.ts");
+    const first = (signature: string): string => {
+      const start = src.indexOf(signature);
+      expect(start).toBeGreaterThan(-1);
+      const open = src.indexOf("{", start);
+      return src.slice(open + 1, src.indexOf("\n", src.indexOf("\n", open) + 1)).trim();
+    };
+    expect(first("function olympicSample(")).toContain("valleyNear(seed, z)");
+    expect(first("function gradeFor(")).toContain("valleyNear(seed, z)");
+    expect(first("export function roadCorridorOverD(")).toContain("valleyNear(seed, z)");
+  });
 });

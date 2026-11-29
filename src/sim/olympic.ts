@@ -818,6 +818,7 @@ function frameFor(seed: number, z: number): void {
 
 /** The grade line at (seed, z), left in `GRADE` as `gradeSplineInto` leaves it, from the kept copy for the very same (seed, z). */
 function gradeFor(seed: number, z: number): void {
+  valleyNear(seed, z);
   if (sameKey(KEPT_GRADE.seed, seed) && sameKey(KEPT_GRADE.z, z)) {
     GRADE.h = KEPT_GRADE.h;
     GRADE.dz = KEPT_GRADE.dz;
@@ -983,9 +984,8 @@ export function coastGround(seed: number, x: number, z: number): { u: number; uD
 
 /** `ground` with the road's corridor cut through it, as the last stage of the coast's ground cuts it. */
 export function roadCorridorOverD(seed: number, z: number, u: number, uDz: number, ground: TerrainSample): TerrainSample {
-  if (Math.abs(u) >= ROAD_CORRIDOR_HALF) return ground;
-  gradeFor(seed, z);
-  if (!corridorInto(u, uDz, GRADE.h, GRADE.dz, ground.h, ground.dx, ground.dz)) return ground;
+  valleyNear(seed, z);
+  if (!corridorOver(seed, z, u, uDz, ground.h, ground.dx, ground.dz)) return ground;
   return { h: CORRIDOR.h, dx: CORRIDOR.dx, dz: CORRIDOR.dz };
 }
 
@@ -1014,16 +1014,25 @@ function featureMaskOf(place: CoastOverlay): TerrainVariant["featureMask"] {
   return (seed: number, x: number, z: number, h?: number): FeatureMask => mask(seed, x, z, h ?? olympicSample(seed, x, z).h);
 }
 
-function olympicSample(seed: number, x: number, z: number): TerrainSample {
+/**
+ * Where `groundBeforeValleyInto` leaves its answer: the coast's ground with the beach's own relief laid on it
+ * where a place asked for one, the ground a valley's stage and then the place's `shapeD` are laid over. The road's
+ * frame it was made in is in `COAST`.
+ */
+const PRE = { h: 0, dx: 0, dz: 0 };
+
+/**
+ * The coast's ground as `olympicSample` has it before the place's shape and the road's corridor: the massif, the
+ * coast, the cliffs, the dunes and the cove (`coastStagesInto`), then the beach's relief where a place asked for it.
+ * Left in `PRE`, with the frame in `COAST`. A valley's span search and a game's `valleyGroundOver` ask for exactly this.
+ */
+function groundBeforeValleyInto(seed: number, x: number, z: number): void {
   coastStagesInto(seed, x, z);
   const u = COAST.u;
   const uDz = COAST.uDz;
   const cH = COAST.h;
   const cDx = COAST.dx;
   const cDz = COAST.dz;
-  // The place laid over the coast, if there is one: its ground over the cove's and under the
-  // road's corridor, so the road's earthworks still cut whatever it made in their way. Its
-  // interface takes and returns a record: one is made to hand it, and its answer is read by number.
   let sH = cH;
   let sDx = cDx;
   let sDz = cDz;
@@ -1039,6 +1048,44 @@ function olympicSample(seed: number, x: number, z: number): TerrainSample {
       sDz = SHAPED.dz;
     }
   }
+  PRE.h = sH;
+  PRE.dx = sDx;
+  PRE.dz = sDz;
+}
+
+/**
+ * The road's corridor laid over a ground (`h`, `dx`, `dz`) at `z` in the road's frame (`u`, `uDz`): false, writing
+ * nothing, where the ground stands as it is (outside the corridor); true after writing `CORRIDOR`. The grade it cuts to
+ * is the one `gradeFor` gives, so the last stage of a sample and `roadCorridorOverD` cut alike.
+ */
+function corridorOver(seed: number, z: number, u: number, uDz: number, h: number, dx: number, dz: number): boolean {
+  if (Math.abs(u) >= ROAD_CORRIDOR_HALF) return false;
+  gradeFor(seed, z);
+  return corridorInto(u, uDz, GRADE.h, GRADE.dz, h, dx, dz);
+}
+
+/**
+ * The valley whose reach holds `z`, or null. Every entry point that goes on to read or write a register asks it
+ * FIRST (a valley's record is built from other rows' frames, which overwrite the registers); a coast with no valleys
+ * has none.
+ */
+function valleyNear(seed: number, z: number): null {
+  void seed;
+  void z;
+  return null;
+}
+
+function olympicSample(seed: number, x: number, z: number): TerrainSample {
+  valleyNear(seed, z);
+  groundBeforeValleyInto(seed, x, z);
+  const u = COAST.u;
+  const uDz = COAST.uDz;
+  // The place laid over the coast, if there is one: its ground over the cove's and under the
+  // road's corridor, so the road's earthworks still cut whatever it made in their way. Its
+  // interface takes and returns a record: one is made to hand it, and its answer is read by number.
+  let sH = PRE.h;
+  let sDx = PRE.dx;
+  let sDz = PRE.dz;
   let placed: TerrainSample | null = null;
   if (overlay !== null) {
     placed = overlay.shapeD(seed, x, z, u, uDz, { h: sH, dx: sDx, dz: sDz });
@@ -1046,9 +1093,7 @@ function olympicSample(seed: number, x: number, z: number): TerrainSample {
     sDx = placed.dx;
     sDz = placed.dz;
   }
-  if (Math.abs(u) >= ROAD_CORRIDOR_HALF) return placed === null ? { h: sH, dx: sDx, dz: sDz } : placed;
-  gradeFor(seed, z);
-  if (!corridorInto(u, uDz, GRADE.h, GRADE.dz, sH, sDx, sDz)) return placed === null ? { h: sH, dx: sDx, dz: sDz } : placed;
+  if (!corridorOver(seed, z, u, uDz, sH, sDx, sDz)) return placed === null ? { h: sH, dx: sDx, dz: sDz } : placed;
   return { h: CORRIDOR.h, dx: CORRIDOR.dx, dz: CORRIDOR.dz };
 }
 
