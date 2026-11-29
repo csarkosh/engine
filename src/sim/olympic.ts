@@ -43,7 +43,10 @@ import {
 import type { FeatureMask } from "./features.js";
 import { beachTunables, resolveShape } from "./beach.js";
 import { bayMaskInto, BAY, beachShapeInto, SHAPE_HI, SHAPE_LO, SHAPED } from "./beachShape.js";
-import { resolveValleys, valleyTunables, valleyZOf, type ResolvedValleys, type ValleyOptions } from "./valleys.js";
+import {
+  makeValley, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
+  type ResolvedValleys, type Valley, type ValleyOptions,
+} from "./valleys.js";
 
 // ---- Tunables ---------------------------------------------------------------
 export const SEA_LEVEL = 0;
@@ -776,14 +779,15 @@ const KEPT = {
 };
 /** The grade line's height and slope at the last `(seed, z)` asked. */
 const KEPT_GRADE = { seed: NaN, z: NaN, h: 0, dz: 0 };
-const ROW_COUNTS = { frames: 0, grades: 0 };
+const ROW_COUNTS = { frames: 0, grades: 0, valleys: 0 };
 
 /**
  * How many times the frame's arithmetic and the grade's have run since the module loaded: a row of points at one z
- * runs each at most once. For the tests; nothing else reads it.
+ * runs each at most once. `valleys` is how many valley records have been made: one for each valley asked for, whatever
+ * the rows. For the tests; nothing else reads it.
  */
-export function olympicRowCounts(): { frames: number; grades: number } {
-  return { frames: ROW_COUNTS.frames, grades: ROW_COUNTS.grades };
+export function olympicRowCounts(): { frames: number; grades: number; valleys: number } {
+  return { frames: ROW_COUNTS.frames, grades: ROW_COUNTS.grades, valleys: ROW_COUNTS.valleys };
 }
 
 /**
@@ -1065,19 +1069,61 @@ function corridorOver(seed: number, z: number, u: number, uDz: number, h: number
   return corridorInto(u, uDz, GRADE.h, GRADE.dz, h, dx, dz);
 }
 
+/** The valleys made, per seed and index: pure functions of the seed and the place, so a cache is bit-transparent. A place registers once a thread. */
+const VALLEY_RECORDS = new Map<number, Map<number, Valley>>();
+/** The valley asked for last, by seed and index, and the answer for the last `(seed, z)`: a row of points at one z asks once. */
+const NEAR = { seed: NaN, z: NaN, rec: null as Valley | null, kSeed: NaN, k: NaN, kRec: null as Valley | null };
+
+/**
+ * Valley `k` of `seed`, made on first asking from the coast's own numbers at its mouth: where the coast line and the highway stand there.
+ * It works other rows' frames out and so overwrites `FRAME` and `ROAD_OFFSET`: asked only from `valleyNear`, which every entry that goes on
+ * to read or write a register asks first. The kept frame (`KEPT`) is the last `(seed, z)` worked out through `frameFor` and is not touched here.
+ */
+function valleyRecord(seed: number, k: number, options: ResolvedValleys): Valley {
+  let perSeed = VALLEY_RECORDS.get(seed);
+  if (perSeed === undefined) {
+    perSeed = new Map();
+    VALLEY_RECORDS.set(seed, perSeed);
+  }
+  const made = perSeed.get(k);
+  if (made !== undefined) return made;
+  ROW_COUNTS.valleys++;
+  const z = valleyZOf(seed, k, coveFor(seed).z0, options);
+  coastFrame(seed, z);
+  const cx = FRAME.coastlineX;
+  roadOffsetInto(seed, z, BLEND_START, FRAME.roadBlendEnd, FRAME.roadBlendEndDz);
+  const valley = makeValley(seed, k, z, cx, ROAD_OFFSET.dr, options);
+  perSeed.set(k, valley);
+  return valley;
+}
+
 /**
  * The valley whose reach holds `z`, or null. Every entry point that goes on to read or write a register asks it
  * FIRST (a valley's record is built from other rows' frames, which overwrite the registers); a coast with no valleys
- * has none.
+ * has none, and pays one test. Far from every valley it is one division, a rounding and a comparison.
  */
-function valleyNear(seed: number, z: number): null {
-  void seed;
-  void z;
-  return null;
+function valleyNear(seed: number, z: number): Valley | null {
+  const options = valleyOptions;
+  if (options === null) return null;
+  if (sameKey(NEAR.seed, seed) && sameKey(NEAR.z, z)) return NEAR.rec;
+  const k = valleyIndexOf(z, options.spacing);
+  let rec: Valley;
+  if (sameKey(NEAR.kSeed, seed) && NEAR.k === k) rec = NEAR.kRec as Valley;
+  else {
+    rec = valleyRecord(seed, k, options);
+    NEAR.kSeed = seed;
+    NEAR.k = k;
+    NEAR.kRec = rec;
+  }
+  const near = Math.abs(z - rec.Z) < options.reach ? rec : null;
+  NEAR.seed = seed;
+  NEAR.z = z;
+  NEAR.rec = near;
+  return near;
 }
 
 function olympicSample(seed: number, x: number, z: number): TerrainSample {
-  valleyNear(seed, z);
+  const valley = valleyNear(seed, z);
   groundBeforeValleyInto(seed, x, z);
   const u = COAST.u;
   const uDz = COAST.uDz;
@@ -1087,6 +1133,12 @@ function olympicSample(seed: number, x: number, z: number): TerrainSample {
   let sH = PRE.h;
   let sDx = PRE.dx;
   let sDz = PRE.dz;
+  // The valley over the coast's ground (the beach's relief too), under the place's own shape: a town's ground is laid over a valley's banks.
+  if (valley !== null && valleyInto(valley, x, z, COAST.d, COAST.dDz, sH, sDx, sDz)) {
+    sH = VALLEYED.h;
+    sDx = VALLEYED.dx;
+    sDz = VALLEYED.dz;
+  }
   let placed: TerrainSample | null = null;
   if (overlay !== null) {
     placed = overlay.shapeD(seed, x, z, u, uDz, { h: sH, dx: sDx, dz: sDz });
@@ -1284,4 +1336,7 @@ export function registerOlympic(place: CoastOverlay | null): void {
   KEPT_GRADE.z = NaN;
   beachShape = place?.beach === undefined ? 0 : resolveShape(place.beach);
   valleyOptions = valleys;
+  VALLEY_RECORDS.clear();
+  NEAR.seed = NaN;
+  NEAR.kSeed = NaN;
 }

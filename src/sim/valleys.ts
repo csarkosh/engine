@@ -70,6 +70,33 @@ export const BODY_TO = 60;
 /** The body's window in the sample's own coast distance (m): the coast's warp puts the real coast line up to 250 m off the valley's. */
 export const BODY_D_LO = 10;
 export const BODY_D_HI = 40;
+/**
+ * The dredged channel: a trench `CHANNEL_DEPTH` m under the sea, `CHANNEL_FLAT` m of half-width at the bed and rising to the
+ * flats by `CHANNEL_REACH` (the narrows' half-width, 60 m): seaward through the beach and landward through the estuary.
+ */
+export const CHANNEL_DEPTH = -7;
+export const CHANNEL_FLAT = 20;
+export const CHANNEL_REACH = 60;
+/** The estuary's basin: its bed `BASIN_DEPTH` m under the sea, the banks rising over `BASIN_RUN` m beyond its water's half-width. */
+export const BASIN_DEPTH = -5;
+export const BASIN_RUN = 32;
+/** The river's channel above the head of tide: `RIVER_HALF` m of half-width at the bed, banks `RIVER_RUN` m, `RIVER_DEPTH` m under the floor, wandering by `RIVER_WANDER` of the floor's half-width across it with a noise of this wavelength. */
+export const RIVER_HALF = 9;
+export const RIVER_RUN = 8.8;
+export const RIVER_DEPTH = 2.2;
+export const RIVER_WANDER = 0.2;
+export const RIVER_WAVELENGTH = 900;
+/** The floor keeps a share of the ground it replaces, `RELIEF_CAP` m at most either way (a soft cap, reached over `RELIEF_SCALE` m of ground above or under it), and has relief of its own: `RELIEF_AMP` m at `RELIEF_WAVELENGTH`. Both come back from `RELIEF_RETURN` m outside the estuary's water. */
+export const RELIEF_CAP = 3;
+export const RELIEF_SCALE = 60;
+export const RELIEF_AMP = 1.2;
+export const RELIEF_WAVELENGTH = 180;
+export const RELIEF_RETURN = 150;
+/** The floor falls toward the river by `CROSSFALL` per metre across it (rounded over `CROSSFALL_SOFT` m at the axis). */
+export const CROSSFALL = 0.006;
+export const CROSSFALL_SOFT = 10;
+/** The margin (m) over which a carve takes the ground down to its bed. */
+export const CARVE_SOFT = 0.5;
 /** The head of tide's window: the estuary's basin and the dredged channel end, and the river's own channel begins, over this half-width (m) about it. */
 export const HEAD_HALF = 100;
 
@@ -78,6 +105,8 @@ const SALT_VALLEY = 0x7a12;
 const SALT_AXIS = 0x7a13;
 const SALT_WF = 0x7a14;
 const SALT_PLATEAU = 0x7a15;
+const SALT_WANDER = 0x7a16;
+const SALT_RELIEF = 0x7a17;
 /** Fixed first coordinate for the 1-D use of the noise: off-lattice on purpose, as the coast's and the road's. */
 const LINE_X = 0.318;
 
@@ -168,11 +197,31 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_BODY_D_LO: BODY_D_LO,
   VALLEYS_BODY_D_HI: BODY_D_HI,
   VALLEYS_HEAD_HALF: HEAD_HALF,
+  VALLEYS_CHANNEL_DEPTH: CHANNEL_DEPTH,
+  VALLEYS_CHANNEL_FLAT: CHANNEL_FLAT,
+  VALLEYS_CHANNEL_REACH: CHANNEL_REACH,
+  VALLEYS_BASIN_DEPTH: BASIN_DEPTH,
+  VALLEYS_BASIN_RUN: BASIN_RUN,
+  VALLEYS_RIVER_HALF: RIVER_HALF,
+  VALLEYS_RIVER_RUN: RIVER_RUN,
+  VALLEYS_RIVER_DEPTH: RIVER_DEPTH,
+  VALLEYS_RIVER_WANDER: RIVER_WANDER,
+  VALLEYS_RIVER_WAVELENGTH: RIVER_WAVELENGTH,
+  VALLEYS_RELIEF_CAP: RELIEF_CAP,
+  VALLEYS_RELIEF_SCALE: RELIEF_SCALE,
+  VALLEYS_RELIEF_AMP: RELIEF_AMP,
+  VALLEYS_RELIEF_WAVELENGTH: RELIEF_WAVELENGTH,
+  VALLEYS_RELIEF_RETURN: RELIEF_RETURN,
+  VALLEYS_CROSSFALL: CROSSFALL,
+  VALLEYS_CROSSFALL_SOFT: CROSSFALL_SOFT,
+  VALLEYS_CARVE_SOFT: CARVE_SOFT,
   VALLEYS_SALT_PLACE: SALT_PLACE,
   VALLEYS_SALT_VALLEY: SALT_VALLEY,
   VALLEYS_SALT_AXIS: SALT_AXIS,
   VALLEYS_SALT_WF: SALT_WF,
   VALLEYS_SALT_PLATEAU: SALT_PLATEAU,
+  VALLEYS_SALT_WANDER: SALT_WANDER,
+  VALLEYS_SALT_RELIEF: SALT_RELIEF,
 };
 
 /**
@@ -307,7 +356,7 @@ export function axisInto(v: Valley, s: number): void {
  * - `wS`: the window of the valley's body along the axis: 0 seaward of the narrows, 1 from just before them.
  * - `wEst`: the opening of the estuary, 0 in the narrows and 1 from `NARROWS_HALF + OPEN_LEN` beyond the highway.
  * - `wRiver`: 0 below the head of tide and 1 above it, over `HEAD_HALF` either side.
- * - `wBasin`: the estuary's basin, `wEst` until the head of tide. `wb`: the basin's half-width.
+ * - `wBasin`: the estuary's basin, `wEst` until the head of tide. `wb`: the basin's half-width, which narrows with it to a point at the head of tide.
  * - `wChan`: the dredged channel's window: 0 seaward of its fade, 1 from `CHANNEL_FULL` seaward of the coast line to the head of tide.
  */
 export const PRO = {
@@ -335,8 +384,9 @@ export function profileInto(v: Valley, s: number): void {
   PRO.wRiverD = riverD;
   PRO.wBasin = est * (1 - river);
   PRO.wBasinD = estD * (1 - river) - est * riverD;
-  PRO.wb = v.web * est;
-  PRO.wbD = v.web * estD;
+  // The basin narrows to a point at the head of tide as it shoals: its half-width follows its own window.
+  PRO.wb = v.web * PRO.wBasin;
+  PRO.wbD = v.web * PRO.wBasinD;
   smootherstepInto(-CHANNEL_SEA, -CHANNEL_FULL, s);
   const seaV = STEP.v;
   const seaD = STEP.d;
@@ -387,4 +437,183 @@ export function profileInto(v: Valley, s: number): void {
   }
   PRO.fl = fl;
   PRO.flD = flD;
+}
+
+
+// ---- The ground ------------------------------------------------------------
+/** Where `valleyInto` leaves the ground it made, when it returns true. Read by number, at once. */
+export const VALLEYED = { h: 0, dx: 0, dz: 0 };
+
+/** The ground as the stage builds it: the body, then each carve. */
+const RUN = { h: 0, dx: 0, dz: 0 };
+
+/**
+ * One carve on `RUN`: `h` takes the soft minimum of itself and the bed `bed` (with its own partials `bedDx`, `bedDz`), by the weight `m`
+ * (its partials `mx`, `mz`): `h - m * pos(h - bed)`. Ground already under the bed is left as it is (the soft margin apart), so
+ * carves compose, and a carve whose mask is 0 changes nothing.
+ */
+function carve(m: number, mx: number, mz: number, bed: number, bedDx: number, bedDz: number): void {
+  smoothPosInto(RUN.h - bed, CARVE_SOFT);
+  const pv = POS.v;
+  const pd = POS.d;
+  RUN.dx = RUN.dx - mx * pv - m * pd * (RUN.dx - bedDx);
+  RUN.dz = RUN.dz - mz * pv - m * pd * (RUN.dz - bedDz);
+  RUN.h = RUN.h - m * pv;
+}
+
+/**
+ * The valley's stage of the sample: the ground (`bh`, `bdx`, `bdz`, the coast's with the beach's relief and before the place's own shape)
+ * with the valley laid over it, at (x, z), whose own coast distance is `d` (and `dDz` its slope in z). Returns false, writing nothing,
+ * where the valley does not reach the point; true after leaving the ground in `VALLEYED`.
+ *
+ * The floor's body is `h = w * floor + (1 - w) * ground`, `w` the product of three quintic windows: along the axis (the narrows and
+ * inland of them), across it (`1` within the floor's half-width, `0` beyond its sides) and in the point's own coast distance (so the
+ * floor never raises the sea bed, whatever the coast's warp does to the real coast line). The floor is the profile's height, a twentieth
+ * of the ground it replaces (soft-capped at 3 m), a fall toward the river, and relief of its own that is shut where the estuary's water
+ * is. Then three carves: the dredged channel through the beach and the estuary, the basin of the estuary, and above the head of tide the
+ * river's own bed. Every derivative is exact.
+ */
+export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: number, bh: number, bdx: number, bdz: number): boolean {
+  const s = x - v.cx;
+  if (s <= -CHANNEL_SEA) return false;
+  axisInto(v, s);
+  const aD = AXIS.aD;
+  const vv = z - AXIS.a;
+  const av = vv < 0 ? -vv : vv;
+  if (av >= WF_MAX + WS_MAX) return false;
+  const sg = vv < 0 ? -1 : 1;
+  // d|v|/dx = -sg * a', d|v|/dz = sg.
+  const avDx = -sg * aD;
+
+  profileInto(v, s);
+  const wf = PRO.wf;
+  const wfD = PRO.wfD;
+  const ws = PRO.ws;
+  const wsD = PRO.wsD;
+  const fl = PRO.fl;
+  const flD = PRO.flD;
+  const wS = PRO.wS;
+  const wSD = PRO.wSD;
+  const basin = PRO.wBasin;
+  const basinD = PRO.wBasinD;
+  const wb = PRO.wb;
+  const wbD = PRO.wbD;
+  const chan = PRO.wChan;
+  const chanD = PRO.wChanD;
+  const river = PRO.wRiver;
+  const riverD = PRO.wRiverD;
+
+  RUN.h = bh;
+  RUN.dx = bdx;
+  RUN.dz = bdz;
+  let touched = false;
+
+  // The window in the point's own coast distance, which the body and the basin share.
+  smootherstepInto(BODY_D_LO, BODY_D_HI, d);
+  const wd = STEP.v;
+  const wdD = STEP.d;
+
+  // ---- The body
+  const t = (av - wf) / ws;
+  if (t < 1 && wS > 0 && wd > 0) {
+    smootherstepInto(0, 1, t);
+    const lat = 1 - STEP.v;
+    const latT = -STEP.d;
+    const tDx = (avDx - wfD) / ws - (t * wsD) / ws;
+    const tDz = sg / ws;
+    const latX = latT * tDx;
+    const latZ = latT * tDz;
+    const w = wS * wd * lat;
+    if (w > 0) {
+      const wX = wSD * wd * lat + wS * wdD * lat + wS * wd * latX;
+      const wZ = wS * wdD * dDz * lat + wS * wd * latZ;
+      // A share of the ground the floor replaces, soft-capped.
+      const y = (bh - fl) / RELIEF_SCALE;
+      const q = 1 + y * y;
+      const sq = Math.sqrt(q);
+      const rel = (RELIEF_CAP * y) / sq;
+      const relY = RELIEF_CAP / (q * sq);
+      const relX = (relY * (bdx - flD)) / RELIEF_SCALE;
+      const relZ = (relY * bdz) / RELIEF_SCALE;
+      // The relief comes back from RELIEF_RETURN m outside the estuary's water: keep = 1 - basin * (1 - back).
+      smootherstepInto(wb, wb + RELIEF_RETURN, av);
+      const back = STEP.v;
+      const keep = 1 - basin * (1 - back);
+      const keepX = -basinD * (1 - back) + basin * STEP.d * (avDx - wbD);
+      const keepZ = basin * STEP.d * sg;
+      let own = 0;
+      let ownX = 0;
+      let ownZ = 0;
+      if (keep > 0) {
+        fbm2dInto(x / RELIEF_WAVELENGTH, z / RELIEF_WAVELENGTH, v.salt ^ SALT_RELIEF, 1);
+        own = RELIEF_AMP * NOISE.v;
+        ownX = (RELIEF_AMP * NOISE.dx) / RELIEF_WAVELENGTH;
+        ownZ = (RELIEF_AMP * NOISE.dz) / RELIEF_WAVELENGTH;
+      }
+      // The fall toward the river: soft |v| so that the axis has no crease.
+      const cfRoot = Math.sqrt(vv * vv + CROSSFALL_SOFT * CROSSFALL_SOFT);
+      const fall = CROSSFALL * (cfRoot - CROSSFALL_SOFT);
+      const fallV = (CROSSFALL * vv) / cfRoot;
+      const sum = rel + own;
+      const gv = fl + keep * sum + fall;
+      const gvX = flD + keepX * sum + keep * (relX + ownX) - fallV * aD;
+      const gvZ = keepZ * sum + keep * (relZ + ownZ) + fallV;
+      const gap = gv - bh;
+      RUN.h = w * gv + (1 - w) * bh;
+      RUN.dx = w * gvX + (1 - w) * bdx + wX * gap;
+      RUN.dz = w * gvZ + (1 - w) * bdz + wZ * gap;
+      touched = true;
+    }
+  }
+
+  // ---- The dredged channel: through the beach and the estuary, 7 m under the sea.
+  if (chan > 0 && av < CHANNEL_REACH) {
+    smootherstepInto(CHANNEL_FLAT, CHANNEL_REACH, av);
+    const m = (1 - STEP.v) * chan;
+    if (m > 0) {
+      carve(m, -STEP.d * chan * avDx + (1 - STEP.v) * chanD, -STEP.d * chan * sg, CHANNEL_DEPTH, 0, 0);
+      touched = true;
+    }
+  }
+
+  // ---- The estuary's basin: its bed 5 m under the sea, where the point is land by the coast's own reckoning.
+  if (basin > 0 && wd > 0 && av < wb + BASIN_RUN) {
+    smootherstepInto(wb, wb + BASIN_RUN, av);
+    const edge = 1 - STEP.v;
+    const edgeD = -STEP.d;
+    const m = basin * wd * edge;
+    if (m > 0) {
+      carve(
+        m,
+        basinD * wd * edge + basin * wdD * edge + basin * wd * edgeD * (avDx - wbD),
+        basin * wdD * dDz * edge + basin * wd * edgeD * sg,
+        BASIN_DEPTH, 0, 0,
+      );
+      touched = true;
+    }
+  }
+
+  // ---- The river above the head of tide: its bed 2.2 m under the floor, wandering across it.
+  if (river > 0 && av < RIVER_WANDER * wf + RIVER_HALF + RIVER_RUN) {
+    fbm2dInto(LINE_X, s / RIVER_WAVELENGTH, v.salt ^ SALT_WANDER, 1);
+    const vc = RIVER_WANDER * wf * NOISE.v;
+    const vcD = RIVER_WANDER * (wfD * NOISE.v + (wf * NOISE.dz) / RIVER_WAVELENGTH);
+    const off = vv - vc;
+    const ao = off < 0 ? -off : off;
+    if (ao < RIVER_HALF + RIVER_RUN) {
+      const so = off < 0 ? -1 : 1;
+      smootherstepInto(RIVER_HALF, RIVER_HALF + RIVER_RUN, ao);
+      const m = (1 - STEP.v) * river;
+      const mx = -STEP.d * river * so * (-aD - vcD) + (1 - STEP.v) * riverD;
+      const mz = -STEP.d * river * so;
+      carve(m, mx, mz, fl - RIVER_DEPTH, flD, 0);
+      touched = true;
+    }
+  }
+
+  if (!touched) return false;
+  VALLEYED.h = RUN.h;
+  VALLEYED.dx = RUN.dx;
+  VALLEYED.dz = RUN.dz;
+  return true;
 }

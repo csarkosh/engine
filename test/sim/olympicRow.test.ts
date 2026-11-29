@@ -76,6 +76,7 @@ const sameNumbers = (a: readonly number[], b: readonly number[]): void => {
 const PLACES: readonly [string, () => CoastOverlay | null][] = [
   ["no place", () => null],
   ["a place with a blend", () => place(600, 0)],
+  ["a place with valleys", () => ({ ...place(600, 0), valleys: {} })],
 ];
 
 describe.each(PLACES)("a row of one z (%s)", (_name, overlay) => {

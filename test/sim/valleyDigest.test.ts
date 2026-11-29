@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import { timeLimit } from "../../testing/timeLimit.js";
+import { AXIS, PRO, VALLEYED, axisInto, makeValley, profileInto, resolveValleys, valleyInto, valleyZOf } from "../../src/sim/valleys.js";
+import { bayPlace, loadValleyWorld, plain, rng } from "../helpers/valleyWorld.js";
+
+/**
+ * The ground of a coast with valleys, to the bit, pinned as the engine's terrain is in `kernelDigest.test.ts`: the digests below were taken from
+ * the first implementation that passed its tests, and a valley's arithmetic, and its order, are the world's identity (two peers must agree on it).
+ * `kernelDigest.test.ts` holds the coast with none; this holds the coast with `valleys: {}`. A digest that moves means the arithmetic moved:
+ * put the arithmetic back, never the digest. They are not in `kernelDigest.test.ts` because its pins are the proof that the option off moves nothing.
+ */
+
+/** Folds doubles into 64 bits, by their own bits. */
+class Digest {
+  private a = 0x811c9dc5 | 0;
+  private b = 0x01000193 | 0;
+  private readonly f = new Float64Array(1);
+  private readonly u = new Uint32Array(this.f.buffer);
+  count = 0;
+  add(n: number): void {
+    this.f[0] = n;
+    const lo = this.u[0] as number, hi = this.u[1] as number;
+    this.a = Math.imul(this.a ^ lo, 0x01000193);
+    this.a = Math.imul(this.a ^ hi, 0x01000193);
+    this.b = Math.imul(this.b ^ hi, 0x85ebca6b) + lo | 0;
+    this.b = (this.b << 13) | (this.b >>> 19);
+    this.count++;
+  }
+  hex(): string {
+    return (this.a >>> 0).toString(16).padStart(8, "0") + (this.b >>> 0).toString(16).padStart(8, "0");
+  }
+}
+
+const SEEDS = [20261121, 1, 6, 24301];
+
+/** What a valley's arithmetic is made of, on a ground of its own (no coast): the axis, the profile, the stage. */
+function arithmetic(): { digest: string; count: number } {
+  const d = new Digest();
+  const r = resolveValleys({});
+  const rand = rng(0x5a11);
+  for (const seed of SEEDS) {
+    for (const k of [0, 1, -2, 5]) {
+      const v = makeValley(seed, k, valleyZOf(seed, k, 0, r), -400 + 30 * rand(), 60 + 70 * rand(), r);
+      for (let i = 0; i < 400; i++) {
+        const s = i < 250 ? -460 + rand() * 2500 : rand() * 26000;
+        axisInto(v, s);
+        profileInto(v, s);
+        d.add(AXIS.a); d.add(AXIS.aD);
+        for (const key of ["wf", "wfD", "ws", "wsD", "fl", "flD", "wS", "wEst", "wRiver", "wBasin", "wb", "wChan"] as const) d.add(PRO[key]);
+        const z = AXIS.a + (rand() - 0.5) * 2 * (PRO.wf + PRO.ws);
+        const x = v.cx + s;
+        const bh = 20 + 0.04 * s + 30 * rand();
+        if (valleyInto(v, x, z, x + 400, 0.1, bh, 0.04, 0.01)) { d.add(VALLEYED.h); d.add(VALLEYED.dx); d.add(VALLEYED.dz); } else d.add(bh);
+      }
+    }
+  }
+  return { digest: d.hex(), count: d.count };
+}
+
+describe("the pinned ground of a coast with valleys", () => {
+  it("pins the valley's own arithmetic, the axis, the profile and the stage", () => {
+    const got = arithmetic();
+    expect(got.count).toBe(PIN.arithmetic.count);
+    expect(got.digest).toBe(PIN.arithmetic.digest);
+  });
+
+  it("pins the sample of a place with valleys, to the bit, outside the road's corridor", async () => {
+    for (const [name, place] of [["plain", plain({ valleys: {} })], ["bay", bayPlace({ valleys: {} })]] as const) {
+      const world = await loadValleyWorld(place);
+      const d = new Digest();
+      for (const seed of SEEDS) {
+        const rand = rng(seed ^ 0xd16e57);
+        for (let i = 0; i < 2500; i++) {
+          // Mostly inside a valley's reach, the first valleys of the coast and some of the rest.
+          const k = [0, 1, -1, 2, 7][i % 5] as number;
+          const z = (world.olympic.valleyZAt(seed, k) as number) + (rand() - 0.5) * 3600;
+          const coast = -(world.variant.coastDistance as (s: number, x: number, z: number) => number)(seed, 0, z);
+          const x = coast + (i % 4 === 0 ? (rand() - 0.7) * 300 : rand() * (i % 4 === 1 ? 1600 : i % 4 === 2 ? 6000 : 22000));
+          if (Math.abs(world.olympic.roadFrameAt(seed, x, z).u) < 40) continue;
+          const g = world.sample(seed, x, z);
+          d.add(g.h); d.add(g.dx); d.add(g.dz);
+        }
+      }
+      expect({ name, count: d.count, digest: d.hex() }).toEqual({ name, ...PIN.sample[name] });
+    }
+  }, timeLimit(120_000));
+});
+
+const PIN = {
+  arithmetic: { count: 108244, digest: "a26d6da8a06087d8" },
+  sample: { plain: { count: 28260, digest: "ef28113fee8d7fe3" }, bay: { count: 28260, digest: "14d8ed6f89531398" } },
+} as {
+  arithmetic: { count: number; digest: string };
+  sample: Record<"plain" | "bay", { count: number; digest: string }>;
+};

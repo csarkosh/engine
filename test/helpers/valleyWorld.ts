@@ -52,3 +52,29 @@ export function rng(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+/**
+ * A place that draws the coast's climb to the massif out as Port Ashton's does (its bay's window, with its end and half length fixed), so
+ * that the cove stands on a broad low bay: the ground the valleys were drawn on in the prototype.
+ */
+export const bayPlace = (extra: Partial<CoastOverlay> = {}): CoastOverlay => plain({
+  blend: {
+    end: 1500,
+    windowD: (z: number) => {
+      const az = z < 0 ? -z : z;
+      if (az <= 800) return { v: 1, dz: 0 };
+      if (az >= 1040) return { v: 0, dz: 0 };
+      const t = (az - 800) / 240;
+      return { v: 1 - t * t * t * (t * (t * 6 - 15) + 10), dz: ((-30 * t * t * (t - 1) * (t - 1)) / 240) * (z < 0 ? -1 : 1) };
+    },
+  },
+  ...extra,
+});
+
+/** Valley `k` of `seed` in a loaded world, as the engine's own record holds it: the coast's line and the highway's offset at its mouth. */
+export function valleyOfWorld(world: ValleyWorld, seed: number, k: number): import("../../src/sim/valleys.js").Valley {
+  const z = world.olympic.valleyZAt(seed, k) as number;
+  const cx = -(world.variant.coastDistance as (s: number, x: number, z: number) => number)(seed, 0, z);
+  const sb = world.olympic.roadCenterX(seed, z) - cx;
+  return world.valleys.makeValley(seed, k, z, cx, sb, world.valleys.resolveValleys({}));
+}
