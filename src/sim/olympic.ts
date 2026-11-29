@@ -1084,8 +1084,8 @@ function corridorOver(seed: number, valley: Valley | null, z: number, u: number,
 
 /** The valleys made, per seed and index: pure functions of the seed and the place, so a cache is bit-transparent. A place registers once a thread. */
 const VALLEY_RECORDS = new Map<number, Map<number, Valley>>();
-/** The valley asked for last, by seed and index, and the answer for the last `(seed, z)`: a row of points at one z asks once. */
-const NEAR = { seed: NaN, z: NaN, rec: null as Valley | null, kSeed: NaN, k: NaN, kRec: null as Valley | null };
+/** The valley index asked for last (with its mouth's z and, once a point has been inside its reach, its record), and the answer for the last `(seed, z)`: a row of points at one z asks once. */
+const NEAR = { seed: NaN, z: NaN, rec: null as Valley | null, kSeed: NaN, k: NaN, kZ: 0, kRec: null as Valley | null };
 
 /**
  * Valley `k` of `seed`, made on first asking from the coast's own numbers at its mouth: where the coast line and the highway stand there.
@@ -1121,22 +1121,25 @@ function valleyRecord(seed: number, k: number, options: ResolvedValleys): Valley
 /**
  * The valley whose reach holds `z`, or null. Every entry point that goes on to read or write a register asks it
  * FIRST (a valley's record is built from other rows' frames, which overwrite the registers); a coast with no valleys
- * has none, and pays one test. Far from every valley it is one division, a rounding and a comparison.
+ * has none, and pays one test. Far from every valley it is one division, a rounding and a comparison, and no record is made:
+ * a valley is made the first time a point is inside its reach.
  */
 function valleyNear(seed: number, z: number): Valley | null {
   const options = valleyOptions;
   if (options === null) return null;
   if (sameKey(NEAR.seed, seed) && sameKey(NEAR.z, z)) return NEAR.rec;
   const k = valleyIndexOf(z, options.spacing);
-  let rec: Valley;
-  if (sameKey(NEAR.kSeed, seed) && NEAR.k === k) rec = NEAR.kRec as Valley;
-  else {
-    rec = valleyRecord(seed, k, options);
+  if (!sameKey(NEAR.kSeed, seed) || NEAR.k !== k) {
+    NEAR.kZ = valleyZOf(seed, k, coveFor(seed).z0, options);
     NEAR.kSeed = seed;
     NEAR.k = k;
-    NEAR.kRec = rec;
+    NEAR.kRec = null;
   }
-  const near = Math.abs(z - rec.Z) < options.reach ? rec : null;
+  let near: Valley | null = null;
+  if (Math.abs(z - NEAR.kZ) < options.reach) {
+    if (NEAR.kRec === null) NEAR.kRec = valleyRecord(seed, k, options);
+    near = NEAR.kRec;
+  }
   NEAR.seed = seed;
   NEAR.z = z;
   NEAR.rec = near;
@@ -1195,7 +1198,7 @@ export function valleyGroundOver(seed: number, x: number, z: number, u: number, 
 export type BridgeSpan = {
   /** The valley's index. */
   k: number;
-  /** The span's ends along z (`zA < zB`): where the ground along the highway reaches the deck's height less half a metre. */
+  /** The span's ends along z (`zA < zB`): where the ground along the highway reaches the deck's height less half a metre, or where the valley's ground ends where the highway runs lower. */
   zA: number;
   zB: number;
   /** The highway's centre x at each end. */

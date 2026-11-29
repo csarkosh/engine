@@ -361,10 +361,14 @@ describe("a sample does not depend on what was asked before it", () => {
       fresh.olympic.roadGradeAt(seed, z0 + 11 * i);
     }
     expect(fresh.olympic.olympicRowCounts().valleys).toBe(1);
-    // The next valley down the coast is made once, when a point nearer to it is asked, and the first again at no cost.
-    fresh.sample(seed, -300, 9100);
+    // The next valley down the coast is made once, when a point inside its reach is asked, and the first again at no cost.
+    const z1 = fresh.olympic.valleyZAt(seed, 1) as number;
+    fresh.sample(seed, -300, z1 - 100);
     fresh.sample(seed, -300, z0);
-    fresh.sample(seed, -300, 9100);
+    fresh.sample(seed, -300, z1 + 100);
+    expect(fresh.olympic.olympicRowCounts().valleys).toBe(2);
+    // A point out of every valley's reach makes none.
+    fresh.sample(seed, -300, (z0 + z1) / 2);
     expect(fresh.olympic.olympicRowCounts().valleys).toBe(2);
   });
 

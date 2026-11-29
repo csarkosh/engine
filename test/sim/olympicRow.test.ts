@@ -75,12 +75,12 @@ const sameNumbers = (a: readonly number[], b: readonly number[]): void => {
 
 /**
  * What a place needs done to a coast before a count is taken of a row at z = 1234.5 of seed 5150: for a place with valleys, its first valley made (a valley's record is made
- * once, from the ground along the highway: hundreds of frames), by a sample at a z that is its own and that the row's lattice rows do not share.
+ * once, from the ground along the highway: hundreds of frames), by a sample inside its reach at a z whose grade lattice rows the row's do not share.
  */
 const PLACES: readonly [string, () => CoastOverlay | null, (c: Coast, seed: number) => void][] = [
   ["no place", () => null, () => undefined],
   ["a place with a blend", () => place(600, 0), () => undefined],
-  ["a place with valleys", () => ({ ...place(600, 0), valleys: {} }), (c, seed) => { c.sample(seed, 0, 3000); }],
+  ["a place with valleys", () => ({ ...place(600, 0), valleys: {} }), (c, seed) => { c.sample(seed, 0, -1500); }],
 ];
 
 describe.each(PLACES)("a row of one z (%s)", (_name, overlay, warmValley) => {
