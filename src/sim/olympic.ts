@@ -43,6 +43,7 @@ import {
 import type { FeatureMask } from "./features.js";
 import { beachTunables, resolveShape } from "./beach.js";
 import { bayMaskInto, BAY, beachShapeInto, SHAPE_HI, SHAPE_LO, SHAPED } from "./beachShape.js";
+import { resolveValleys, valleyTunables, valleyZOf, type ResolvedValleys, type ValleyOptions } from "./valleys.js";
 
 // ---- Tunables ---------------------------------------------------------------
 export const SEA_LEVEL = 0;
@@ -1217,6 +1218,12 @@ export type CoastOverlay = {
   lakes?(seed: number): readonly LakeSource[];
   /** The made features' mask at a place whose ground stands at `h`. */
   featureMask?(seed: number, x: number, z: number, h: number): FeatureMask;
+  /**
+   * Valleys: where a river comes down to the sea every 9 km or so of coast, with a mouth the coast highway crosses on a bridge,
+   * an estuary inside it and a valley floor that climbs inland (`sim/valleys.ts`). `{}` turns them on with the design's numbers.
+   * Left out, the coast is the coast it always was, to the bit, and the level id is what it was.
+   */
+  valleys?: ValleyOptions;
 } & Pick<
   TerrainVariant,
   "trailDistance" | "trailGraph" | "sceneryLandmarks" | "landmarkMask" | "prepare" | "install" | "isPrepared" | "shoreStrip" | "clearing" | "wildlifeGround" | "clutterStands" | "beach" | "pavedGround"
@@ -1226,6 +1233,14 @@ export type CoastOverlay = {
 let overlay: CoastOverlay | null = null;
 /** How much of the beach's own relief the place asked for (`BeachOptions.shape`): 0 where it gave no beach or no shape. */
 let beachShape = 0;
+/** The place's valleys as resolved, or null where it asked for none. */
+let valleyOptions: ResolvedValleys | null = null;
+
+/** Where valley `k` of this seed meets the coast along z (m), or null where the registered place has no valleys. Valley 0 stands at the cove's z. */
+export function valleyZAt(seed: number, k: number): number | null {
+  if (valleyOptions === null) return null;
+  return valleyZOf(seed, k, coveFor(seed).z0, valleyOptions);
+}
 
 /**
  * Registers the coast as the terrain `olympic`, with the place a game lays over it or with
@@ -1233,9 +1248,13 @@ let beachShape = 0;
  * worker's too) registers the same place, or the two build different worlds.
  */
 export function registerOlympic(place: CoastOverlay | null): void {
+  const valleys = place === null || place.valleys === undefined ? null : resolveValleys(place.valleys);
   registerTerrainVariant({
     name: "olympic",
-    tunables: place === null ? COAST_TUNABLES : { ...COAST_TUNABLES, ...place.tunables, ...(place.beach === undefined ? {} : beachTunables(place.beach)) },
+    tunables: place === null ? COAST_TUNABLES : {
+      ...COAST_TUNABLES, ...place.tunables, ...(place.beach === undefined ? {} : beachTunables(place.beach)),
+      ...(valleys === null ? {} : valleyTunables(valleys)),
+    },
     waterLevel: SEA_LEVEL,
     waterBodies: waterBodiesHook,
     coveMask: coveMaskHook,
@@ -1264,4 +1283,5 @@ export function registerOlympic(place: CoastOverlay | null): void {
   KEPT_GRADE.seed = NaN;
   KEPT_GRADE.z = NaN;
   beachShape = place?.beach === undefined ? 0 : resolveShape(place.beach);
+  valleyOptions = valleys;
 }
