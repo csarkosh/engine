@@ -259,6 +259,8 @@ describe("the valley on the real coast", () => {
       const cx = -(world.variant.coastDistance as (s: number, x: number, z: number) => number)(seed, 0, cove.z0);
       for (const head of cove.heads) {
         for (let dz = -20; dz <= 20; dz += 4) for (let x = cx - head.reach - 20; x <= cx + 40; x += 5) {
+          // Not the road's corridor, which the bridge's deck raises: the headlands are the ground seaward of it.
+          if (Math.abs(world.olympic.roadFrameAt(seed, x, head.z + dz).u) < 36) continue;
           const a = world.sample(seed, x, head.z + dz);
           const b = worldOff.sample(seed, x, head.z + dz);
           if (!(Object.is(a.h, b.h) && Object.is(a.dx, b.dx) && Object.is(a.dz, b.dz))) throw new Error(`headland moved at ${x}, ${head.z + dz} (seed ${seed})`);

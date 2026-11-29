@@ -73,13 +73,17 @@ const sameNumbers = (a: readonly number[], b: readonly number[]): void => {
   a.forEach((v, i) => expect(Object.is(v, b[i])).toBe(true));
 };
 
-const PLACES: readonly [string, () => CoastOverlay | null][] = [
-  ["no place", () => null],
-  ["a place with a blend", () => place(600, 0)],
-  ["a place with valleys", () => ({ ...place(600, 0), valleys: {} })],
+/**
+ * What a place needs done to a coast before a count is taken of a row at z = 1234.5 of seed 5150: for a place with valleys, its first valley made (a valley's record is made
+ * once, from the ground along the highway: hundreds of frames), by a sample at a z that is its own and that the row's lattice rows do not share.
+ */
+const PLACES: readonly [string, () => CoastOverlay | null, (c: Coast, seed: number) => void][] = [
+  ["no place", () => null, () => undefined],
+  ["a place with a blend", () => place(600, 0), () => undefined],
+  ["a place with valleys", () => ({ ...place(600, 0), valleys: {} }), (c, seed) => { c.sample(seed, 0, 3000); }],
 ];
 
-describe.each(PLACES)("a row of one z (%s)", (_name, overlay) => {
+describe.each(PLACES)("a row of one z (%s)", (_name, overlay, warmValley) => {
   it("works the frame out once for 129 points, the grade at most once, and gives what scattered asks give", async () => {
     const seed = 4242;
     const z = 1234.5;
@@ -104,6 +108,7 @@ describe.each(PLACES)("a row of one z (%s)", (_name, overlay) => {
     const z = 1234.5;
     const c = await coast(overlay());
     c.sample(seed, 0, 5000);
+    warmValley(c, seed);
     const before = c.counts();
     const got = row(c, seed, z);
     const after = c.counts();

@@ -44,7 +44,7 @@ import type { FeatureMask } from "./features.js";
 import { beachTunables, resolveShape } from "./beach.js";
 import { bayMaskInto, BAY, beachShapeInto, SHAPE_HI, SHAPE_LO, SHAPED } from "./beachShape.js";
 import {
-  makeValley, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
+  CHANNEL_REACH, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, makeValley, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
   type ResolvedValleys, type Valley, type ValleyOptions,
 } from "./valleys.js";
 
@@ -821,21 +821,28 @@ function frameFor(seed: number, z: number): void {
   KEPT.drDz = ROAD_OFFSET.drDz;
 }
 
-/** The grade line at (seed, z), left in `GRADE` as `gradeSplineInto` leaves it, from the kept copy for the very same (seed, z). */
+/**
+ * The grade line at (seed, z), left in `GRADE` as `gradeSplineInto` leaves it, from the kept copy for the very same (seed, z). Over a valley's bridge
+ * it is raised to the deck: the lattice's own line (the one the copy keeps) is read first, and never sees the valley.
+ */
 function gradeFor(seed: number, z: number): void {
-  valleyNear(seed, z);
+  const valley = valleyNear(seed, z);
   if (sameKey(KEPT_GRADE.seed, seed) && sameKey(KEPT_GRADE.z, z)) {
     GRADE.h = KEPT_GRADE.h;
     GRADE.dz = KEPT_GRADE.dz;
-    return;
+  } else {
+    ROW_COUNTS.grades++;
+    // A lattice miss inside this asks other rows' frames; the grade it leaves is for this row alone.
+    gradeSplineInto(latticeHFor(seed), z);
+    KEPT_GRADE.seed = seed;
+    KEPT_GRADE.z = z;
+    KEPT_GRADE.h = GRADE.h;
+    KEPT_GRADE.dz = GRADE.dz;
   }
-  ROW_COUNTS.grades++;
-  // A lattice miss inside this asks other rows' frames; the grade it leaves is for this row alone.
-  gradeSplineInto(latticeHFor(seed), z);
-  KEPT_GRADE.seed = seed;
-  KEPT_GRADE.z = z;
-  KEPT_GRADE.h = GRADE.h;
-  KEPT_GRADE.dz = GRADE.dz;
+  if (valley !== null && gradeRaiseInto(valley, z, GRADE.h, GRADE.dz)) {
+    GRADE.h = RAISED.h;
+    GRADE.dz = RAISED.dz;
+  }
 }
 
 /** The pre-road field, exported for census purposes and any future tooling
@@ -989,8 +996,8 @@ export function coastGround(seed: number, x: number, z: number): { u: number; uD
 
 /** `ground` with the road's corridor cut through it, as the last stage of the coast's ground cuts it. */
 export function roadCorridorOverD(seed: number, z: number, u: number, uDz: number, ground: TerrainSample): TerrainSample {
-  valleyNear(seed, z);
-  if (!corridorOver(seed, z, u, uDz, ground.h, ground.dx, ground.dz)) return ground;
+  const valley = valleyNear(seed, z);
+  if (!corridorOver(seed, valley, z, u, uDz, ground.h, ground.dx, ground.dz)) return ground;
   return { h: CORRIDOR.h, dx: CORRIDOR.dx, dz: CORRIDOR.dz };
 }
 
@@ -1059,14 +1066,20 @@ function groundBeforeValleyInto(seed: number, x: number, z: number): void {
 }
 
 /**
- * The road's corridor laid over a ground (`h`, `dx`, `dz`) at `z` in the road's frame (`u`, `uDz`): false, writing
- * nothing, where the ground stands as it is (outside the corridor); true after writing `CORRIDOR`. The grade it cuts to
- * is the one `gradeFor` gives, so the last stage of a sample and `roadCorridorOverD` cut alike.
+ * The road's corridor laid over a ground (`h`, `dx`, `dz`) at `z` in the road's frame (`u`, `uDz`): false, writing nothing, where the ground stands as it is
+ * (outside the corridor); true after writing `CORRIDOR`. The grade it cuts to is the one `gradeFor` gives, so the last stage of a sample and `roadCorridorOverD`
+ * cut alike. Over a valley's bridge (`valley`, asked by the caller before it read any register) the corridor's fill is taken away: the ground under the deck is the channel's.
  */
-function corridorOver(seed: number, z: number, u: number, uDz: number, h: number, dx: number, dz: number): boolean {
+function corridorOver(seed: number, valley: Valley | null, z: number, u: number, uDz: number, h: number, dx: number, dz: number): boolean {
   if (Math.abs(u) >= ROAD_CORRIDOR_HALF) return false;
   gradeFor(seed, z);
-  return corridorInto(u, uDz, GRADE.h, GRADE.dz, h, dx, dz);
+  if (!corridorInto(u, uDz, GRADE.h, GRADE.dz, h, dx, dz)) return false;
+  if (valley !== null && fillRemovalInto(valley, z, CORRIDOR.h, CORRIDOR.dx, CORRIDOR.dz, h, dx, dz)) {
+    CORRIDOR.h = UNFILLED.h;
+    CORRIDOR.dx = UNFILLED.dx;
+    CORRIDOR.dz = UNFILLED.dz;
+  }
+  return true;
 }
 
 /** The valleys made, per seed and index: pure functions of the seed and the place, so a cache is bit-transparent. A place registers once a thread. */
@@ -1093,6 +1106,14 @@ function valleyRecord(seed: number, k: number, options: ResolvedValleys): Valley
   const cx = FRAME.coastlineX;
   roadOffsetInto(seed, z, BLEND_START, FRAME.roadBlendEnd, FRAME.roadBlendEndDz);
   const valley = makeValley(seed, k, z, cx, ROAD_OFFSET.dr, options);
+  // The bridge's span, from the ground along the highway: the valley laid over the coast's, before the highway's own earthworks. It does not
+  // read the raised grade, which is made from it. It overwrites every register, as the rest of this function does.
+  valley.span = findSpan(valley, (zz) => {
+    const x = roadCenterX(seed, zz);
+    groundBeforeValleyInto(seed, x, zz);
+    // Where the valley does not reach, the span ends: there the highway runs on the coast's own ground.
+    return valleyInto(valley, x, zz, COAST.d, COAST.dDz, PRE.h, PRE.dx, PRE.dz) ? VALLEYED.h : Infinity;
+  });
   perSeed.set(k, valley);
   return valley;
 }
@@ -1146,8 +1167,86 @@ function olympicSample(seed: number, x: number, z: number): TerrainSample {
     sDx = placed.dx;
     sDz = placed.dz;
   }
-  if (!corridorOver(seed, z, u, uDz, sH, sDx, sDz)) return placed === null ? { h: sH, dx: sDx, dz: sDz } : placed;
+  if (!corridorOver(seed, valley, z, u, uDz, sH, sDx, sDz)) return placed === null ? { h: sH, dx: sDx, dz: sDz } : placed;
   return { h: CORRIDOR.h, dx: CORRIDOR.dx, dz: CORRIDOR.dz };
+}
+
+/**
+ * `ground`, the coast's own at (x, z) (`coastGround`'s, with the road's frame it was made in, `u` and `uDz`), with the valley's stage laid over it as the sample lays it: under a
+ * place's shape and the road's corridor, over the coast's cliffs, dunes and cove. What a place plans its harbour on where it has valleys, as `roadCorridorOverD` is for the road.
+ * Where no valley reaches the point it is `ground` itself. The valley reads the coast's own distance from `x` and `z`, as the sample does; `u` and `uDz` are the frame the caller already holds
+ * and are not read. A place that asked for the beach's own relief has it in the sample under the valley and not in `ground`: the two differ there by that relief.
+ */
+export function valleyGroundOver(seed: number, x: number, z: number, u: number, uDz: number, ground: TerrainSample): TerrainSample {
+  void u;
+  void uDz;
+  const valley = valleyNear(seed, z);
+  if (valley === null) return ground;
+  frameFor(seed, z);
+  const d = x - FRAME.coastlineX;
+  if (!valleyInto(valley, x, z, d, FRAME.dDz, ground.h, ground.dx, ground.dz)) return ground;
+  return { h: VALLEYED.h, dx: VALLEYED.dx, dz: VALLEYED.dz };
+}
+
+/**
+ * The coast highway's bridge over a valley's mouth, for a game to build: the span along z, the highway's x and the grade line's height at each end,
+ * the deck's height, how wide the water under it is and the channel, and where the narrows stand.
+ */
+export type BridgeSpan = {
+  /** The valley's index. */
+  k: number;
+  /** The span's ends along z (`zA < zB`): where the ground along the highway reaches the deck's height less half a metre. */
+  zA: number;
+  zB: number;
+  /** The highway's centre x at each end. */
+  xA: number;
+  xB: number;
+  /** The grade line's height at each end: the deck's height, or the line's own where it stands higher. */
+  gradeA: number;
+  gradeB: number;
+  /** The deck's height over the sea. */
+  deckH: number;
+  /** Half the water's width under the span, along the highway at sea level (m). */
+  waterHalfWidth: number;
+  /** The channel's half-width at its top (m): the narrows' floor. */
+  channelHalf: number;
+  /** The narrows' distance inland of the coast line (m): the highway's offset at the mouth. */
+  narrowsS: number;
+};
+
+function bridgeSpanOf(seed: number, valley: Valley): BridgeSpan {
+  const span = valley.span as NonNullable<Valley["span"]>;
+  const xA = roadCenterX(seed, span.zA);
+  const xB = roadCenterX(seed, span.zB);
+  gradeFor(seed, span.zA);
+  const gradeA = GRADE.h;
+  gradeFor(seed, span.zB);
+  const gradeB = GRADE.h;
+  return {
+    k: valley.k, zA: span.zA, zB: span.zB, xA, xB, gradeA, gradeB, deckH: valley.deck,
+    waterHalfWidth: 0.5 * (span.wetB - span.wetA), channelHalf: CHANNEL_REACH, narrowsS: valley.sb,
+  };
+}
+
+/** The bridge over valley `k` of this seed, or null where the registered place has no valleys. */
+export function bridgeSpanFor(seed: number, k: number): BridgeSpan | null {
+  const options = valleyOptions;
+  if (options === null) return null;
+  return bridgeSpanOf(seed, valleyRecord(seed, k, options));
+}
+
+/** The bridges whose span meets `[z0, z1]` along the coast, in order of z; none where the registered place has no valleys. */
+export function bridgeSpansIn(seed: number, z0: number, z1: number): BridgeSpan[] {
+  const options = valleyOptions;
+  if (options === null) return [];
+  const out: BridgeSpan[] = [];
+  const lo = valleyIndexOf(z0, options.spacing) - 1;
+  const hi = valleyIndexOf(z1, options.spacing) + 1;
+  for (let k = lo; k <= hi; k++) {
+    const span = bridgeSpanOf(seed, valleyRecord(seed, k, options));
+    if (span.zB >= z0 && span.zA <= z1) out.push(span);
+  }
+  return out;
 }
 
 /** Absolute distance to the road centerline — the |u| the road math uses. */

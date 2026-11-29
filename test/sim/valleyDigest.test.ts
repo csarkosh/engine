@@ -86,10 +86,38 @@ describe("the pinned ground of a coast with valleys", () => {
   }, timeLimit(120_000));
 });
 
+describe("the pinned deck of a coast with valleys", () => {
+  it("pins the bridge's spans, the raised grade line and the highway's ground over and about them, to the bit", async () => {
+    for (const [name, place] of [["plain", plain({ valleys: {} })], ["bay", bayPlace({ valleys: {} })]] as const) {
+      const world = await loadValleyWorld(place);
+      const d = new Digest();
+      for (const seed of SEEDS) {
+        for (const k of [0, 1, -1, 2, -3, 5]) {
+          const span = world.olympic.bridgeSpanFor(seed, k);
+          if (span === null) throw new Error("no span");
+          for (const key of ["zA", "zB", "xA", "xB", "gradeA", "gradeB", "deckH", "waterHalfWidth", "channelHalf", "narrowsS"] as const) d.add(span[key]);
+          for (let i = 0; i < 90; i++) {
+            const z = span.zA - 520 + ((span.zB - span.zA + 1040) * i) / 89;
+            const g = world.olympic.roadGradeAt(seed, z);
+            d.add(g.h); d.add(g.dz);
+            for (const u of [0, 3, 12, 25]) {
+              const s = world.sample(seed, world.olympic.roadCenterX(seed, z) + u, z);
+              d.add(s.h); d.add(s.dx); d.add(s.dz);
+            }
+          }
+        }
+      }
+      expect({ name, count: d.count, digest: d.hex() }).toEqual({ name, ...PIN.deck[name] });
+    }
+  }, timeLimit(120_000));
+});
+
 const PIN = {
   arithmetic: { count: 108244, digest: "a26d6da8a06087d8" },
   sample: { plain: { count: 28260, digest: "ef28113fee8d7fe3" }, bay: { count: 28260, digest: "14d8ed6f89531398" } },
+  deck: { plain: { count: 30480, digest: "736d36fe2d9170a6" }, bay: { count: 30480, digest: "925774a2a44c836b" } },
 } as {
   arithmetic: { count: number; digest: string };
   sample: Record<"plain" | "bay", { count: number; digest: string }>;
+  deck: Record<"plain" | "bay", { count: number; digest: string }>;
 };

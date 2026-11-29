@@ -97,6 +97,19 @@ export const CROSSFALL = 0.006;
 export const CROSSFALL_SOFT = 10;
 /** The margin (m) over which a carve takes the ground down to its bed. */
 export const CARVE_SOFT = 0.5;
+/**
+ * The coast highway's bridge. The deck stands at the option's `deck` over the narrows; the grade line is raised to it by a bump that reaches
+ * `GRADE_BUMP_REACH` m beyond each end of the span (so its steepest part stays under 3 percent), and the span's ends are where the ground along
+ * the highway crosses the deck's height less `SPAN_BELOW` m or, where it never does (the cove's backshore stands at 3 m, and a deck of 9 would run
+ * 620 m down it), where the valley's ground ends: found by walking out from the axis in steps of `SPAN_STEP` m, at most `SPAN_SCAN` m
+ * either way. Over the span the corridor's fill is taken away by a window that opens over `FILL_EDGE` m inside each end, so the ground under the deck
+ * is the channel's, and the road's bed outside it is the corridor's whole (the deck carries the road across the span, and the abutment's slope under it).
+ */
+export const GRADE_BUMP_REACH = 440;
+export const SPAN_BELOW = 0.5;
+export const SPAN_SCAN = 310;
+export const SPAN_STEP = 2;
+export const FILL_EDGE = 40;
 /** The head of tide's window: the estuary's basin and the dredged channel end, and the river's own channel begins, over this half-width (m) about it. */
 export const HEAD_HALF = 100;
 
@@ -215,6 +228,11 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_CROSSFALL: CROSSFALL,
   VALLEYS_CROSSFALL_SOFT: CROSSFALL_SOFT,
   VALLEYS_CARVE_SOFT: CARVE_SOFT,
+  VALLEYS_GRADE_BUMP_REACH: GRADE_BUMP_REACH,
+  VALLEYS_SPAN_BELOW: SPAN_BELOW,
+  VALLEYS_SPAN_SCAN: SPAN_SCAN,
+  VALLEYS_SPAN_STEP: SPAN_STEP,
+  VALLEYS_FILL_EDGE: FILL_EDGE,
   VALLEYS_SALT_PLACE: SALT_PLACE,
   VALLEYS_SALT_VALLEY: SALT_VALLEY,
   VALLEYS_SALT_AXIS: SALT_AXIS,
@@ -280,7 +298,15 @@ export type Valley = {
   readonly wobble: number;
   readonly flats: number;
   readonly deck: number;
+  /** Where the coast highway's bridge begins and ends: set once, when the valley is made, by the coast that knows the ground along the highway. */
+  span: Span | null;
 };
+
+/**
+ * The span of the coast highway's bridge over a valley's mouth, along z: `zA` below the axis and `zB` above it, where the ground along the
+ * highway crosses the deck's height less half a metre, and the extent of the water under it (`wetA`, `wetB`, where the ground along the highway rises over the sea).
+ */
+export type Span = { zA: number; zB: number; wetA: number; wetB: number };
 
 /** A valley of `seed`: its index, where its mouth stands along z and the coast's line and the highway's offset there. */
 export function makeValley(seed: number, k: number, z: number, cx: number, sb: number, r: ResolvedValleys): Valley {
@@ -296,6 +322,7 @@ export function makeValley(seed: number, k: number, z: number, cx: number, sb: n
     wobble: r.wobble,
     flats: r.flats,
     deck: r.deck,
+    span: null,
   };
 }
 
@@ -513,7 +540,8 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
   const wd = STEP.v;
   const wdD = STEP.d;
 
-  // ---- The body
+  // ---- The body. Where the point is inside the floor's and the sides' reach the stage answers true, even where the weight is no more than rounding
+  // (w is 0 a few millimetres before the edge in a double), so that the valley's footprint is a clean edge: a bridge's span ends on it.
   const t = (av - wf) / ws;
   if (t < 1 && wS > 0 && wd > 0) {
     smootherstepInto(0, 1, t);
@@ -524,46 +552,44 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
     const latX = latT * tDx;
     const latZ = latT * tDz;
     const w = wS * wd * lat;
-    if (w > 0) {
-      const wX = wSD * wd * lat + wS * wdD * lat + wS * wd * latX;
-      const wZ = wS * wdD * dDz * lat + wS * wd * latZ;
-      // A share of the ground the floor replaces, soft-capped.
-      const y = (bh - fl) / RELIEF_SCALE;
-      const q = 1 + y * y;
-      const sq = Math.sqrt(q);
-      const rel = (RELIEF_CAP * y) / sq;
-      const relY = RELIEF_CAP / (q * sq);
-      const relX = (relY * (bdx - flD)) / RELIEF_SCALE;
-      const relZ = (relY * bdz) / RELIEF_SCALE;
-      // The relief comes back from RELIEF_RETURN m outside the estuary's water: keep = 1 - basin * (1 - back).
-      smootherstepInto(wb, wb + RELIEF_RETURN, av);
-      const back = STEP.v;
-      const keep = 1 - basin * (1 - back);
-      const keepX = -basinD * (1 - back) + basin * STEP.d * (avDx - wbD);
-      const keepZ = basin * STEP.d * sg;
-      let own = 0;
-      let ownX = 0;
-      let ownZ = 0;
-      if (keep > 0) {
-        fbm2dInto(x / RELIEF_WAVELENGTH, z / RELIEF_WAVELENGTH, v.salt ^ SALT_RELIEF, 1);
-        own = RELIEF_AMP * NOISE.v;
-        ownX = (RELIEF_AMP * NOISE.dx) / RELIEF_WAVELENGTH;
-        ownZ = (RELIEF_AMP * NOISE.dz) / RELIEF_WAVELENGTH;
-      }
-      // The fall toward the river: soft |v| so that the axis has no crease.
-      const cfRoot = Math.sqrt(vv * vv + CROSSFALL_SOFT * CROSSFALL_SOFT);
-      const fall = CROSSFALL * (cfRoot - CROSSFALL_SOFT);
-      const fallV = (CROSSFALL * vv) / cfRoot;
-      const sum = rel + own;
-      const gv = fl + keep * sum + fall;
-      const gvX = flD + keepX * sum + keep * (relX + ownX) - fallV * aD;
-      const gvZ = keepZ * sum + keep * (relZ + ownZ) + fallV;
-      const gap = gv - bh;
-      RUN.h = w * gv + (1 - w) * bh;
-      RUN.dx = w * gvX + (1 - w) * bdx + wX * gap;
-      RUN.dz = w * gvZ + (1 - w) * bdz + wZ * gap;
-      touched = true;
+    const wX = wSD * wd * lat + wS * wdD * lat + wS * wd * latX;
+    const wZ = wS * wdD * dDz * lat + wS * wd * latZ;
+    // A share of the ground the floor replaces, soft-capped.
+    const y = (bh - fl) / RELIEF_SCALE;
+    const q = 1 + y * y;
+    const sq = Math.sqrt(q);
+    const rel = (RELIEF_CAP * y) / sq;
+    const relY = RELIEF_CAP / (q * sq);
+    const relX = (relY * (bdx - flD)) / RELIEF_SCALE;
+    const relZ = (relY * bdz) / RELIEF_SCALE;
+    // The relief comes back from RELIEF_RETURN m outside the estuary's water: keep = 1 - basin * (1 - back).
+    smootherstepInto(wb, wb + RELIEF_RETURN, av);
+    const back = STEP.v;
+    const keep = 1 - basin * (1 - back);
+    const keepX = -basinD * (1 - back) + basin * STEP.d * (avDx - wbD);
+    const keepZ = basin * STEP.d * sg;
+    let own = 0;
+    let ownX = 0;
+    let ownZ = 0;
+    if (keep > 0) {
+      fbm2dInto(x / RELIEF_WAVELENGTH, z / RELIEF_WAVELENGTH, v.salt ^ SALT_RELIEF, 1);
+      own = RELIEF_AMP * NOISE.v;
+      ownX = (RELIEF_AMP * NOISE.dx) / RELIEF_WAVELENGTH;
+      ownZ = (RELIEF_AMP * NOISE.dz) / RELIEF_WAVELENGTH;
     }
+    // The fall toward the river: soft |v| so that the axis has no crease.
+    const cfRoot = Math.sqrt(vv * vv + CROSSFALL_SOFT * CROSSFALL_SOFT);
+    const fall = CROSSFALL * (cfRoot - CROSSFALL_SOFT);
+    const fallV = (CROSSFALL * vv) / cfRoot;
+    const sum = rel + own;
+    const gv = fl + keep * sum + fall;
+    const gvX = flD + keepX * sum + keep * (relX + ownX) - fallV * aD;
+    const gvZ = keepZ * sum + keep * (relZ + ownZ) + fallV;
+    const gap = gv - bh;
+    RUN.h = w * gv + (1 - w) * bh;
+    RUN.dx = w * gvX + (1 - w) * bdx + wX * gap;
+    RUN.dz = w * gvZ + (1 - w) * bdz + wZ * gap;
+    touched = true;
   }
 
   // ---- The dredged channel: through the beach and the estuary, 7 m under the sea.
@@ -615,5 +641,89 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
   VALLEYED.h = RUN.h;
   VALLEYED.dx = RUN.dx;
   VALLEYED.dz = RUN.dz;
+  return true;
+}
+
+
+// ---- The bridge --------------------------------------------------------------
+/**
+ * Where the valley's bridge begins and ends, from the ground along the coast highway: `heightAt(z)` is that ground (the valley laid over the
+ * coast's, before the highway's own earthworks), or infinity where the valley does not reach. Walking out from the axis each way, the first height at or over the deck less `SPAN_BELOW`
+ * is where the bridge ends (found to a bisection's precision): the ground's own crossing, or the end of the valley's ground where the highway runs low beside it; where neither is found within `SPAN_SCAN` metres the span is that long.
+ * The water's ends are found the same way at sea level.
+ */
+export function findSpan(v: Valley, heightAt: (z: number) => number): Span {
+  const level = v.deck - SPAN_BELOW;
+  const out = (dir: number, over: number): number => {
+    let lo = 0;
+    for (let t = SPAN_STEP; t <= SPAN_SCAN; t += SPAN_STEP) {
+      if (heightAt(v.Z + dir * t) >= over) {
+        let hi = t;
+        for (let i = 0; i < 40; i++) {
+          const mid = 0.5 * (lo + hi);
+          if (heightAt(v.Z + dir * mid) >= over) hi = mid;
+          else lo = mid;
+        }
+        return hi;
+      }
+      lo = t;
+    }
+    return SPAN_SCAN;
+  };
+  return { zA: v.Z - out(-1, level), zB: v.Z + out(1, level), wetA: v.Z - out(-1, 0), wetB: v.Z + out(1, 0) };
+}
+
+/** Where `gradeRaiseInto` leaves the grade line raised to the deck: its height and slope in z. */
+export const RAISED = { h: 0, dz: 0 };
+
+/**
+ * The coast highway's grade line (`gh`, with z-slope `gdz`) raised to the deck over the valley's bridge: `g + b * (deck - g)` where the line
+ * stands under it, `b` the quintic bump that is 1 over the span and falls to 0 `GRADE_BUMP_REACH` m beyond each end. Left in `RAISED`; false, writing nothing, where
+ * the bump is 0 (and the line is the lattice's own, to the bit).
+ */
+export function gradeRaiseInto(v: Valley, z: number, gh: number, gdz: number): boolean {
+  const span = v.span;
+  if (span === null) return false;
+  smootherstepInto(span.zA - GRADE_BUMP_REACH, span.zA, z);
+  const rise = STEP.v;
+  const riseD = STEP.d;
+  smootherstepInto(span.zB, span.zB + GRADE_BUMP_REACH, z);
+  const fall = STEP.v;
+  const fallD = STEP.d;
+  const b = rise * (1 - fall);
+  if (b === 0) return false;
+  const bD = riseD * (1 - fall) - rise * fallD;
+  smoothPosInto(v.deck - gh, CARVE_SOFT);
+  const lift = POS.v;
+  const liftDh = POS.d;
+  RAISED.h = gh + b * lift;
+  RAISED.dz = gdz * (1 - b * liftDh) + bD * lift;
+  return true;
+}
+
+/** Where `fillRemovalInto` leaves the ground under the bridge. */
+export const UNFILLED = { h: 0, dx: 0, dz: 0 };
+
+/**
+ * The road's corridor over a bridge's span without its fill: `(ch, cdx, cdz)` is the ground after the corridor was cut through `(h, dx, dz)`; over the span the
+ * fill (where the corridor stands above the ground) is taken away by a window in z that opens over `FILL_EDGE` m inside each end, so that the ground under the deck is the channel
+ * and the cuts stay, and the corridor outside the span is whole. Left in `UNFILLED`; false, writing nothing, outside the window.
+ */
+export function fillRemovalInto(v: Valley, z: number, ch: number, cdx: number, cdz: number, h: number, dx: number, dz: number): boolean {
+  const span = v.span;
+  if (span === null) return false;
+  smootherstepInto(span.zA, span.zA + FILL_EDGE, z);
+  const rise = STEP.v;
+  const riseD = STEP.d;
+  smootherstepInto(span.zB - FILL_EDGE, span.zB, z);
+  const wr = rise * (1 - STEP.v);
+  if (wr === 0) return false;
+  const wrD = riseD * (1 - STEP.v) - rise * STEP.d;
+  smoothPosInto(ch - h, CARVE_SOFT);
+  const fill = POS.v;
+  const fillD = POS.d;
+  UNFILLED.h = ch - wr * fill;
+  UNFILLED.dx = cdx - wr * fillD * (cdx - dx);
+  UNFILLED.dz = cdz - wrD * fill - wr * fillD * (cdz - dz);
   return true;
 }
