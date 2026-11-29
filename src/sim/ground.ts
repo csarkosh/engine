@@ -1,5 +1,5 @@
 import type { Vec3 } from "./core.js";
-import { elevationSampleAt } from "./terrain.js";
+import { activeTerrainVariant, elevationSampleAt, type TerrainVariant } from "./terrain.js";
 import { GROUND_NORMAL_Y, ROCK_STAND_NORMAL_Y } from "./constants.js";
 import { GROUND_DEPTH, ROCK_LAYER, rockLayerInto, rockPaintAt, rockRiseAt, trailClearAt } from "./rockSurface.js";
 import type { TrailGraph } from "./trail.js";
@@ -74,6 +74,54 @@ export function walkableGradientFor(normalY: number): number {
  */
 export const MAX_WALKABLE_GRADIENT = walkableGradientFor(GROUND_NORMAL_Y);
 
+/** How many of its last answers each of a field's functions keeps. */
+export const GROUND_KEPT = 8;
+
+/** Whether two keys are the very same double, the sign of zero included; a not-a-number key is never the same. */
+function sameKey(a: number, b: number): boolean {
+  return a === b && (a !== 0 || 1 / a === 1 / b);
+}
+
+/**
+ * The last `GROUND_KEPT` answers of a function of (x, z) that gives `width` numbers, kept per
+ * distinct key and replaced round-robin. An answer is kept only for the very same key
+ * (`sameKey`), and a hit gives the numbers the function gave, so the store changes what a call
+ * costs and never what it returns. The keys start as NaN, which matches nothing. The answers
+ * are the store's own: `read` hands them on by number, never as an object. They are forgotten
+ * when another terrain variant is active, whose samples differ.
+ */
+function lastAnswers(
+  width: number,
+  compute: (x: number, z: number, into: Float64Array) => void,
+): (x: number, z: number) => Float64Array {
+  const kx = new Float64Array(GROUND_KEPT).fill(Number.NaN);
+  const kz = new Float64Array(GROUND_KEPT).fill(Number.NaN);
+  const kept = new Float64Array(GROUND_KEPT * width);
+  const fresh = new Float64Array(width);
+  let next = 0;
+  let variant: TerrainVariant | null = null;
+  return (x, z) => {
+    const now = activeTerrainVariant();
+    if (now !== variant) {
+      variant = now;
+      kx.fill(Number.NaN);
+      kz.fill(Number.NaN);
+    }
+    for (let i = 0; i < GROUND_KEPT; i++) {
+      if (sameKey(kx[i] as number, x) && sameKey(kz[i] as number, z)) {
+        for (let k = 0; k < width; k++) fresh[k] = kept[i * width + k] as number;
+        return fresh;
+      }
+    }
+    compute(x, z, fresh);
+    kx[next] = x;
+    kz[next] = z;
+    for (let k = 0; k < width; k++) kept[next * width + k] = fresh[k] as number;
+    next = (next + 1) % GROUND_KEPT;
+    return fresh;
+  };
+}
+
 /**
  * A ground field over one world seed.
  *
@@ -81,27 +129,62 @@ export const MAX_WALKABLE_GRADIENT = walkableGradientFor(GROUND_NORMAL_Y);
  * agreeing: there is no stored state to diverge and no generation order to
  * depend on. Two peers on the same seed resolve the same sweep against the same
  * surface without exchanging anything.
+ *
+ * `heightAt`, `normalAt` and `standNormalY` keep their last `GROUND_KEPT` answers
+ * (`lastAnswers`): a walker or a car asks the same few points again within a tick and on
+ * the next. The store belongs to the field it was made in, and is never read or written
+ * from outside it. `keep` false makes a field without them, which answers every ask by
+ * working it out: what a test compares the kept field with. `above` keeps none: a ray asks
+ * a new point at every step.
  */
-export function createGroundField(seed: number, trail: TrailGraph | null = null, rock = true): GroundField {
+export function createGroundField(seed: number, trail: TrailGraph | null = null, rock = true, keep = true): GroundField {
   if (!rock) return bareGroundField(seed);
+  const heightOf = (x: number, z: number): number => {
+    // The rise alone: the layer's gradient is the normal's to read.
+    const s = elevationSampleAt(seed, x, z);
+    const rise = rockRiseAt(seed, x, z, s, trail);
+    return rise === 0 ? s.h : s.h + rise;
+  };
+  const normalInto = (x: number, z: number, out: { x: number; y: number; z: number }): void => {
+    const s = elevationSampleAt(seed, x, z);
+    const layer = rockLayerInto(seed, x, z, s, trail);
+    const dx = s.dx + (layer ? ROCK_LAYER.dx : 0);
+    const dz = s.dz + (layer ? ROCK_LAYER.dz : 0);
+    // Math.sqrt only — Math.hypot is banned in sim/ (architecture.test.ts):
+    // it is implementation-approximated and would let two engines disagree.
+    const inv = 1 / Math.sqrt(1 + dx * dx + dz * dz);
+    out.x = -dx * inv;
+    out.y = inv;
+    out.z = -dz * inv;
+  };
+  const standOf = (x: number, z: number): number => {
+    // The paint and the trail's clearance alone say whether the layer can stand here.
+    return rockPaintAt(seed, x, z) === 0 || trailClearAt(trail, x, z) === 0 ? GROUND_NORMAL_Y : ROCK_STAND_NORMAL_Y;
+  };
+  const heightKept = keep ? lastAnswers(1, (x, z, into) => { into[0] = heightOf(x, z); }) : null;
+  const normalScratch: Vec3 = { x: 0, y: 0, z: 0 };
+  const normalKept = keep
+    ? lastAnswers(3, (x, z, into) => {
+      normalInto(x, z, normalScratch);
+      into[0] = normalScratch.x;
+      into[1] = normalScratch.y;
+      into[2] = normalScratch.z;
+    })
+    : null;
+  const standKept = keep ? lastAnswers(1, (x, z, into) => { into[0] = standOf(x, z); }) : null;
   return {
     heightAt(x, z) {
-      // The rise alone: the layer's gradient is the normal's to read.
-      const s = elevationSampleAt(seed, x, z);
-      const rise = rockRiseAt(seed, x, z, s, trail);
-      return rise === 0 ? s.h : s.h + rise;
+      return heightKept === null ? heightOf(x, z) : (heightKept(x, z)[0] as number);
     },
     normalAt(x, z, out) {
-      const s = elevationSampleAt(seed, x, z);
-      const layer = rockLayerInto(seed, x, z, s, trail);
-      const dx = s.dx + (layer ? ROCK_LAYER.dx : 0);
-      const dz = s.dz + (layer ? ROCK_LAYER.dz : 0);
-      // Math.sqrt only — Math.hypot is banned in sim/ (architecture.test.ts):
-      // it is implementation-approximated and would let two engines disagree.
-      const inv = 1 / Math.sqrt(1 + dx * dx + dz * dz);
-      out.x = -dx * inv;
-      out.y = inv;
-      out.z = -dz * inv;
+      if (normalKept === null) {
+        normalInto(x, z, out);
+        return;
+      }
+      const n = normalKept(x, z);
+      out.x = n[0] as number;
+      out.y = n[1] as number;
+      out.z = n[2] as number;
     },
     above(x, y, z) {
       const s = elevationSampleAt(seed, x, z);
@@ -114,8 +197,7 @@ export function createGroundField(seed: number, trail: TrailGraph | null = null,
       return y - (rise === 0 ? s.h : s.h + rise) > 0;
     },
     standNormalY(x, z) {
-      // The paint and the trail's clearance alone say whether the layer can stand here.
-      return rockPaintAt(seed, x, z) === 0 || trailClearAt(trail, x, z) === 0 ? GROUND_NORMAL_Y : ROCK_STAND_NORMAL_Y;
+      return standKept === null ? standOf(x, z) : (standKept(x, z)[0] as number);
     },
   };
 }
