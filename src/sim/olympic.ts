@@ -1067,6 +1067,16 @@ function groundBeforeValleyInto(seed: number, x: number, z: number): void {
 }
 
 /**
+ * The coast's ground at (x, z) as the sample has it before a valley and the place's shape (`groundBeforeValleyInto`): the massif, the coast, the cliffs, the dunes, the cove and the
+ * beach's own relief where a place asked for it. For the tests, which hold it equal, on the highway's centre line, to `olympicBaseSample`.
+ */
+export function groundBeforeValleyAt(seed: number, x: number, z: number): TerrainSample {
+  valleyNear(seed, z);
+  groundBeforeValleyInto(seed, x, z);
+  return { h: PRE.h, dx: PRE.dx, dz: PRE.dz };
+}
+
+/**
  * The road's corridor laid over a ground (`h`, `dx`, `dz`) at `z` in the road's frame (`u`, `uDz`): false, writing nothing, where the ground stands as it is
  * (outside the corridor); true after writing `CORRIDOR`. The grade it cuts to is the one `gradeFor` gives, so the last stage of a sample and `roadCorridorOverD`
  * cut alike. Over a valley's bridge (`valley`, asked by the caller before it read any register) the corridor's fill is taken away: the ground under the deck is the channel's.
@@ -1088,6 +1098,27 @@ const VALLEY_RECORDS = new Map<number, Map<number, Valley>>();
 /** The valley index asked for last (with its mouth's z and, once a point has been inside its reach, its record), and the answer for the last `(seed, z)`: a row of points at one z asks once. */
 const NEAR = { seed: NaN, z: NaN, rec: null as Valley | null, kSeed: NaN, k: NaN, kZ: 0, kRec: null as Valley | null };
 
+/** The valley being made, by seed and index: a record asked for again while it is being made means a hook of the place reached the sample. */
+const BUILDING = { seed: NaN, k: NaN };
+
+/**
+ * The coast's ground on the coast highway's centre line at `z`, left in `BASE`, and the coast distance (`d`) and its slope with it in `HIGHWAY_D`:
+ * the coast's base only. On the centre line the cliffs do nothing (the corridor's own width keeps them off), the dunes are faded out, the cove's weight is
+ * 0 and the beach's relief is skipped, so the ground before a valley there IS the base (the tests hold it equal to `groundBeforeValleyInto`'s to the bit), and
+ * no stage that calls a place's `cliffKeepD` is run.
+ */
+const HIGHWAY_D = { x: 0, d: 0, dDz: 0 };
+function baseOnHighwayInto(seed: number, z: number): void {
+  const x = roadCenterX(seed, z);
+  frameFor(seed, z);
+  const d = x - FRAME.coastlineX;
+  const dDz = FRAME.dDz;
+  olympicBaseFrom(seed, x, z, d, dDz, FRAME.blendEnd, FRAME.blendEndDz);
+  HIGHWAY_D.x = x;
+  HIGHWAY_D.d = d;
+  HIGHWAY_D.dDz = dDz;
+}
+
 /**
  * Valley `k` of `seed`, made on first asking from the coast's own numbers at its mouth: where the coast line and the highway stand there.
  * It works other rows' frames out and so overwrites `FRAME` and `ROAD_OFFSET`: asked only from `valleyNear`, which every entry that goes on
@@ -1101,22 +1132,34 @@ function valleyRecord(seed: number, k: number, options: ResolvedValleys): Valley
   }
   const made = perSeed.get(k);
   if (made !== undefined) return made;
+  if (sameKey(BUILDING.seed, seed) && BUILDING.k === k) {
+    throw new Error(
+      `valley ${k} of seed ${seed} was asked for while it was being made: a hook of the place (blend.windowD, blend.end, cliffKeepD, shapeD) reached the ground, the grade or the corridor ` +
+      "at a z inside the valley's reach, from the frame the valley is made from. Hooks may not ask the coast for the ground, the grade or the corridor.",
+    );
+  }
   ROW_COUNTS.valleys++;
-  const z = valleyZOf(seed, k, coveFor(seed).z0, options);
-  coastFrame(seed, z);
-  const cx = FRAME.coastlineX;
-  roadOffsetInto(seed, z, BLEND_START, FRAME.roadBlendEnd, FRAME.roadBlendEndDz);
-  const valley = makeValley(seed, k, z, cx, ROAD_OFFSET.dr, options);
-  // The bridge's span, from the ground along the highway: the valley laid over the coast's, before the highway's own earthworks. It does not
-  // read the raised grade, which is made from it. It overwrites every register, as the rest of this function does.
-  valley.span = findSpan(valley, (zz) => {
-    const x = roadCenterX(seed, zz);
-    groundBeforeValleyInto(seed, x, zz);
-    // Where the valley does not reach, the span ends: there the highway runs on the coast's own ground.
-    return valleyInto(valley, x, zz, COAST.d, COAST.dDz, PRE.h, PRE.dx, PRE.dz) ? VALLEYED.h : Infinity;
-  });
-  perSeed.set(k, valley);
-  return valley;
+  BUILDING.seed = seed;
+  BUILDING.k = k;
+  try {
+    const z = valleyZOf(seed, k, coveFor(seed).z0, options);
+    coastFrame(seed, z);
+    const cx = FRAME.coastlineX;
+    roadOffsetInto(seed, z, BLEND_START, FRAME.roadBlendEnd, FRAME.roadBlendEndDz);
+    const valley = makeValley(seed, k, z, cx, ROAD_OFFSET.dr, options);
+    // The bridge's span, from the ground along the highway: the valley laid over the coast's base, before the highway's own earthworks. It does not
+    // read the raised grade, which is made from it, and no stage that calls a place's hook. It overwrites every register, as the rest of this function does.
+    valley.span = findSpan(valley, (zz) => {
+      baseOnHighwayInto(seed, zz);
+      // Where the valley does not reach, the span ends: there the highway runs on the coast's own ground.
+      return valleyInto(valley, HIGHWAY_D.x, zz, HIGHWAY_D.d, HIGHWAY_D.dDz, BASE.h, BASE.dx, BASE.dz) ? VALLEYED.h : Infinity;
+    });
+    perSeed.set(k, valley);
+    return valley;
+  } finally {
+    BUILDING.seed = NaN;
+    BUILDING.k = NaN;
+  }
 }
 
 /**
