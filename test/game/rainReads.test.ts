@@ -167,6 +167,22 @@ describe("splashes thrown further", () => {
     expect(stages.fragment).toContain("fwidth(sD)");
     expect(SPLASH_WGSL.vertex).not.toContain("sGrow");
   });
+
+  it("take the wedge's heading from the yaw where the eye looks straight down, with no level forward to read", () => {
+    const vertex = splashWgsl(90).vertex;
+    // The heading is never atan2(0, 0): under a level forward of a hundredth it is the right axis's, turned a quarter.
+    expect(vertex).toContain("let sYaw=vec2<f32>(-scene.viewProjection[2][0],scene.viewProjection[0][0]);");
+    expect(vertex).toContain("let sAhead=select(sYaw/max(length(sYaw),0.0001),sFw/max(length(sFw),0.0001),length(sFw)>0.01);");
+    // The right axis of a camera at yaw ψ (Babylon's: forward (sin ψ, 0, cos ψ)) is (cos ψ, 0, −sin ψ), at any pitch: turned, the forward's heading.
+    for (const yaw of [0, 0.7, 2, -2.5]) {
+      const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+      const heading = Math.atan2(right[0] as number, -(right[2] as number));
+      expect(Math.cos(heading)).toBeCloseTo(Math.sin(yaw), 12);
+      expect(Math.sin(heading)).toBeCloseTo(Math.cos(yaw), 12);
+    }
+    // The engine's disc reads no heading.
+    expect(SPLASH_WGSL.vertex).not.toContain("sYaw");
+  });
 });
 
 describe("the splashes' own light", () => {

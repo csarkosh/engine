@@ -23,7 +23,7 @@
  */
 import { OCEAN_G } from "./oceanPhysics.js";
 import {
-  OCEAN_BREAK_FULL, atlasRead, coastRead, swellAt, swellAtInto, swellBreakInto, swellScratch, type OceanField,
+  OCEAN_BREAK_FULL, atlasRead, coastRead, swellAt, swellAtInto, swellBreakInto, swellScratch, weggelGamma, type OceanField,
 } from "./oceanWaves.js";
 import { OCEAN_DRY_DEPTH, OCEAN_D_MIN, OCEAN_D_STEP, OCEAN_ROW_BAY_PROFILE, OCEAN_ROW_COVE_PROFILE } from "./oceanTables.js";
 import type { SwashCove } from "./swashTable.js";
@@ -290,6 +290,15 @@ export type LipState = { data: Float32Array };
  *
  * The unwrapping and which crests were bores are the only state carried from
  * one update to the next. Nothing is made after construction.
+ *
+ * Given the depth of water under a point (`bed`, a look's `LookWater.bed`),
+ * the depth up each column's and each probe's face is read once, at
+ * construction, and a crest is given no slot, and makes no plunge, where that
+ * depth holds the swell under it below the profile's own (`bedHeldScale`'s
+ * hold binds, γ_b times the depth under the crest's drawn height): there the
+ * rings draw the swell held and no curl stands over a quay or made ground the
+ * profile takes for water. Where the bed is as deep as the profile or deeper
+ * the slots are as they were. Without it they are the profile's alone.
  */
 export class LipTracker {
   readonly state: LipState;
@@ -346,8 +355,13 @@ export class LipTracker {
   private readonly plungedAt: Float64Array;
   /** The shared seconds of the last update, NaN before the first and after a time that was not finite. */
   private lastSeconds = Number.NaN;
+  /** The depth of water (m) at LIP_FACE_POINTS points up each column's face and each probe's, toe first; null where the tracker reads the profile alone. */
+  private readonly columnBed: Float32Array | null;
+  private readonly probeBed: Float32Array | null;
+  /** Weggel's index at the last break `breakAt` worked out. */
+  private gamma = 0;
 
-  constructor(field: OceanField, cove: SwashCove) {
+  constructor(field: OceanField, cove: SwashCove, bed?: (x: number, z: number) => number) {
     this.field = field;
     this.cove = cove;
     this.iribarren = faceIribarren(field.hs, field.tp, cove.faceGrade);
@@ -419,6 +433,20 @@ export class LipTracker {
     this.plunges = {
       count: 0, d: new Float32Array(LIP_PLUNGES), z: new Float32Array(LIP_PLUNGES), height: new Float32Array(LIP_PLUNGES),
     };
+    // The bed up each face, where it is given: the depth the rings' table holds there.
+    const faceBed = (z: number, out: Float32Array, row: number): void => {
+      const x0 = coastRead(field.tables, z)[0] + cove.toeD;
+      for (let i = 0; i < LIP_FACE_POINTS; i++) out[row * LIP_FACE_POINTS + i] = Math.max(0, bed?.(x0 + i * step, z) ?? 0);
+    };
+    if (bed === undefined) {
+      this.columnBed = null;
+      this.probeBed = null;
+    } else {
+      this.columnBed = new Float32Array(LIP_COLUMNS * LIP_FACE_POINTS);
+      for (let i = this.first; i <= this.last; i++) faceBed(cove.z0 - half + i, this.columnBed, i);
+      this.probeBed = new Float32Array(this.probes * LIP_FACE_POINTS);
+      for (let j = 0; j < this.probes; j++) faceBed(this.probeZ[j] as number, this.probeBed, j);
+    }
   }
 
   /**
@@ -578,7 +606,8 @@ export class LipTracker {
           p = this.progressAt(i, d, h);
           bore = this.crestBore[at] === 1;
         }
-        const live = !bore && d >= toe && d <= 0 && p > 0 && p < 1 && h > 0 && columnShare > 0;
+        const live = !bore && d >= toe && d <= 0 && p > 0 && p < 1 && h > 0 && columnShare > 0
+          && !(this.columnBed !== null && this.bedHolds(this.columnBed, i, this.columnWeight[i] as number, d, h));
         const o = parity * 5;
         slot[o] = live ? d : 0;
         slot[o + 1] = live ? p : 0;
@@ -604,11 +633,15 @@ export class LipTracker {
   /** A crest's progress at d in column i from its unbroken height: the break on the column's own depth and
    * Weggel's coefficients there, the face's profiles blended by the column's cove weight. */
   private progressAt(i: number, d: number, unbroken: number): number {
+    return this.breakAt(this.columnWeight[i] as number, d, unbroken);
+  }
+
+  /** The break at d from an unbroken height on the face's profiles blended by the cove weight wc, into `brk` and `gamma`: its progress. */
+  private breakAt(wc: number, d: number, unbroken: number): number {
     const last = this.profilePoints - 1;
     const f = Math.min(Math.max((d - this.cove.toeD) / OCEAN_D_STEP, 0), last);
     const i0 = Math.min(Math.floor(f), last - 1);
     const t = f - i0;
-    const wc = this.columnWeight[i] as number;
     const bay = this.faceBay;
     const own = this.faceCove;
     const o = i0 * 3;
@@ -618,8 +651,25 @@ export class LipTracker {
     const coveH = (own[o] as number) + ((own[o + 3] as number) - (own[o] as number)) * t;
     const coveA = (own[o + 1] as number) + ((own[o + 4] as number) - (own[o + 1] as number)) * t;
     const coveB = (own[o + 2] as number) + ((own[o + 5] as number) - (own[o + 2] as number)) * t;
-    swellBreakInto(unbroken, bayH + (coveH - bayH) * wc, bayA + (coveA - bayA) * wc, bayB + (coveB - bayB) * wc, this.field.tp, this.brk);
+    const a = bayA + (coveA - bayA) * wc;
+    const b = bayB + (coveB - bayB) * wc;
+    swellBreakInto(unbroken, bayH + (coveH - bayH) * wc, a, b, this.field.tp, this.brk);
+    this.gamma = weggelGamma(unbroken, a, b, this.field.tp);
     return progressOf(this.brk.ratio);
+  }
+
+  /**
+   * Whether the bed under a crest at d, `unbroken` high, holds the swell below the profile's own there: the depth read up row `row`
+   * of `table` between the two face points about d, and the sea's vertex stage's hold (`bedHeldScale`) binding, γ_b times it under
+   * the height the profile's cap draws.
+   */
+  private bedHolds(table: Float32Array, row: number, wc: number, d: number, unbroken: number): boolean {
+    this.breakAt(wc, d, unbroken);
+    const f = Math.min(Math.max((d - this.cove.toeD) / (-this.cove.toeD / (LIP_FACE_POINTS - 1)), 0), LIP_FACE_POINTS - 1);
+    const i0 = Math.min(Math.floor(f), LIP_FACE_POINTS - 2);
+    const o = row * LIP_FACE_POINTS + i0;
+    const depth = (table[o] as number) + ((table[o + 1] as number) - (table[o] as number)) * (f - i0);
+    return this.gamma * depth < unbroken * this.brk.scale;
   }
 
   /** The plunges: each stretch's crest of each parity whose progress reached the collapse this update, none across a step `watch` rules out
@@ -634,6 +684,7 @@ export class LipTracker {
           const at = j * 2 + parity;
           if (Number.isNaN(this.crestN[at] as number) || this.crestBore[at] === 1) continue;
           if (share * (this.probeWeight[j] as number) <= 0) continue;
+          if (this.probeBed !== null && this.bedHolds(this.probeBed, j, this.probeWeight[j] as number, this.crestD[at] as number, this.crestH[at] as number)) continue;
           if (best < 0 || (this.crestP[at] as number) > (this.crestP[best] as number)) best = at;
         }
         const slot = s * 2 + parity;

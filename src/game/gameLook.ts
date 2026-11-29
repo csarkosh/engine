@@ -329,7 +329,22 @@ export type LookWater = {
    * the air over everything else is the engine's.
    */
   readonly haze?: number;
+  /**
+   * The waves held to the real depth of water under them (absent or false: off, the engine's). The sea's swell is the engine's own
+   * straight coast's profiles, which a world's ground may leave: a town's quay and made ground stand where they say there is three
+   * metres of water, and the open swell is drawn over them. On, the drawn swell is held to Weggel's breaker index times the depth
+   * the rings' table holds under each vertex and the wind sea's height to what that leaves (its slopes are kept), so at the
+   * waterline and on land the surface lies at the still level; and the high tier's plunging lip and its spray are given no crest
+   * where that hold lowers the swell under it. Where the bed is as deep as the profile or deeper nothing changes. Not a number of
+   * the look's light: on alone, the sea's shading is the engine's (`lookWater` is null) and only its height is held.
+   */
+  readonly bed?: boolean;
 };
+
+/** Whether a look's sea is held to the real depth of water under it (`LookWater.bed`). */
+export function lookWaterBed(water: LookWater | undefined): boolean {
+  return water?.bed === true;
+}
 
 /** A look's sea as the sea's shader reads it: every number said and held to its range. */
 export type SeaWaterLook = { readonly gloss: number; readonly ripple: number; readonly reflect: number; readonly chop: number; readonly skyline: number; readonly deep: number; readonly haze: number };

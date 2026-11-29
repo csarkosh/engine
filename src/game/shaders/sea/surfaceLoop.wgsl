@@ -1,5 +1,4 @@
 ${fftConsts}
-const OCEAN_WIND_HS_SIGMAS:f32=4.0;
 fn oceanWindFrame(p:vec2<f32>)->vec2<f32>{
   let d=material.oceanWindDir.xy;
   let r=p-material.oceanWindPivot.xy;
@@ -32,9 +31,6 @@ fn oceanWindDisplaceAt(p:vec2<f32>,cell:f32)->vec3<f32>{
   let across=oceanFromWind(t.yz);
   return vec3<f32>(across.x,t.x,across.y);
 }
-fn oceanWindBedKeep(room:f32,chop:f32)->f32{
-  return min(1.0,room/max(OCEAN_WIND_HS_SIGMAS*material.oceanWindStats.x*chop,1.0e-6));
-}
-fn oceanWindDisplace(p:vec2<f32>)->vec3<f32>{
+${windBedKeep}fn oceanWindDisplace(p:vec2<f32>)->vec3<f32>{
   return oceanWindDisplaceAt(p,0.0);
 }

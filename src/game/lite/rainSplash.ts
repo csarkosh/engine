@@ -93,7 +93,9 @@ export const SPLASH_WGSL = { vertex: VERTEX, fragment: FRAGMENT } as const;
 
 /**
  * The stages' text under a look's splash reach (`LookRain.splashes`, metres; 0 for none): the engine's own at 0; else the rings
- * thrown over the view's wedge out to the reach (its heading the view's, from the projection's depth row), grown to at least
+ * thrown over the view's wedge out to the reach (its heading the view's, from the projection's depth row; with the eye pitched
+ * straight down or up, where that row has no level part, the heading from the yaw, the level right axis of its first row turned a
+ * quarter), grown to at least
  * `SPLASH_LOOK.minPixels` across and `SPLASH_LOOK.alpha` times as strong, and their line widened to a pixel and a half where it
  * is thinner, so a far ring is a soft speck and not a broken one.
  */
