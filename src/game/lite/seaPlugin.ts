@@ -110,7 +110,7 @@ export function seaPlugin(uniforms: SeaUniforms, textures: SeaTextures, shared: 
     // A tier below the cascades' keeps the two it had. A look's sea of its own is its numbers, so two seas' texts are never taken for one.
     defines: {
       loop: look.loop, bump: look.bump, ...(fft ? { fft } : {}), ...(lip !== null ? { lip: true } : {}), ...(behind !== null ? { through: true } : {}),
-      ...(look.water !== undefined ? { waterGloss: look.water.gloss, waterRipple: look.water.ripple, waterReflect: look.water.reflect } : {}),
+      ...(look.water !== undefined ? { waterGloss: look.water.gloss, waterRipple: look.water.ripple, waterReflect: look.water.reflect, waterChop: look.water.chop, waterSkyline: look.water.skyline } : {}),
     },
     getFragmentDirectives: () => wgsl(derivativeUniformitySource),
     getCustomCode: (stage) =>

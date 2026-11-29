@@ -63,7 +63,9 @@
  *   (`GameLook.water`): its numbers are written into the text as constants
  *   (`look.wgsl`), with three statements after the game's: the wind sea's
  *   steepness from its ripples lifted (`lookSteep.wgsl`), the roughness cut
- *   (`lookGloss.wgsl`) and the sky's reflection raised (`lookReflect.wgsl`).
+ *   (`lookGloss.wgsl`) and the sky's reflection raised (`lookReflect.wgsl`);
+ *   and the pixel the wind sea's slopes are faded by made smaller, so its
+ *   short waves stay on the normal further off (`SEA_LOOK_KEEP`).
  *   With none the text is the game's, statement for statement, as above.
  *
  * Loads nothing.
@@ -98,6 +100,7 @@ import lookSource from "../shaders/sea/look.wgsl?raw";
 import lookSteepSource from "../shaders/sea/lookSteep.wgsl?raw";
 import lookGlossSource from "../shaders/sea/lookGloss.wgsl?raw";
 import lookReflectSource from "../shaders/sea/lookReflect.wgsl?raw";
+import lookSkylineSource from "../shaders/sea/lookSkyline.wgsl?raw";
 import type { SeaWaterLook } from "../gameLook.js";
 import { fill, wgsl } from "../shaders/shaderText.js";
 
@@ -209,13 +212,16 @@ export const SEA_ALBEDO_WGSL = wgsl(albedoSource);
 /**
  * The sea's half of `waterLights.fragment.glsl`, its water blended or read through as the look says, then the roughness of the slope
  * variance its normal leaves undrawn. A look's sea of its own (`SeaLook.water`) draws the wind sea's slopes from its ripples' share
- * (`lookSteep.wgsl`, on the tiers with a field) and cuts the roughness after (`lookGloss.wgsl`).
+ * (`lookSteep.wgsl`, on the tiers with a field), fades them by a pixel its chop makes smaller (`SEA_LOOK_KEEP`), and cuts the
+ * roughness after (`lookGloss.wgsl`).
  */
 export function seaLightsWgsl(look: SeaLook): string {
-  const wind = look.loop
-    ? wgsl(lightsWindSource)
-    : `let wSurfaceHeight=wOceanHeight;`;
   const water = look.water ?? null;
+  // The pixel the wind sea's slopes are faded by: the look's chop makes it smaller.
+  const pixel = `max(length(wOceanDx),length(wOceanDy))${water !== null ? "*SEA_LOOK_KEEP" : ""}`;
+  const wind = look.loop
+    ? fill(wgsl(lightsWindSource), { pixel })
+    : `let wSurfaceHeight=wOceanHeight;`;
   const steep = !look.loop ? "" : water !== null ? wgsl(lookSteepSource) : `let wWindSteep=wWindAmp*oceanWindSlopeLimit(material.oceanWindDir.z,wOceanChop,wWindDrawn*wWindAmp*wWindAmp);`;
   const extra = [
     ...(look.bump ? ["N.xz/max(N.y,0.05)*oceanBumpScale(wWindShare,wOceanFoam.y,wOceanChop)"] : []),
@@ -234,21 +240,25 @@ wTransmit*=1.0-wFoam;` : "", gloss: water === null ? "" : `\n${wgsl(lookGlossSou
  * `waterCompose.fragment.glsl` on the sea: the white water held matte; then
  * the lit colour summed again from its parts, which Lite has summed already
  * by this point; and, where the look asks for it, more of the sky's
- * reflection added.
+ * reflection added, and with a skyline none of it where the reflection
+ * looks toward the land below it (`lookSkyline.wgsl`).
  */
 export function seaComposeWgsl(look: SeaLook): string {
-  return fill(wgsl(composeSource), { reflect: look.water === undefined ? "" : `\n${wgsl(lookReflectSource)}` });
+  const water = look.water;
+  const reflect = water === undefined ? "" : `\n${wgsl(water.skyline > 0 ? lookSkylineSource : lookReflectSource)}`;
+  return fill(wgsl(composeSource), { reflect });
 }
 
 /**
  * The constants and the one function the look's statements read, among the
  * fragment's definitions; nothing where the look asks for no sea of its own.
  * `ripple` is two numbers: how far the ripples are lifted (up to 1) and how
- * much steeper they are drawn past that.
+ * much steeper they are drawn past that; `chop` is the share of the pixel
+ * the wind sea's slopes are still faded by (`SEA_LOOK_KEEP`, 1 - chop).
  */
 export function seaLookDefsWgsl(look: SeaLook): string {
   const water = look.water;
   if (water === undefined) return "";
   const f = (value: number): string => value.toFixed(4);
-  return fill(wgsl(lookSource), { gloss: f(water.gloss), lift: f(Math.min(water.ripple, 1)), steeper: f(Math.max(water.ripple, 1)), reflect: f(water.reflect) });
+  return fill(wgsl(lookSource), { gloss: f(water.gloss), lift: f(Math.min(water.ripple, 1)), steeper: f(Math.max(water.ripple, 1)), reflect: f(water.reflect), keep: f(1 - water.chop), skyline: f(water.skyline) });
 }

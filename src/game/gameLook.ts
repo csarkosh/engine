@@ -183,10 +183,29 @@ export type LookWater = {
   readonly ripple?: number;
   /** What the sky's reflection on the sea is multiplied by, 0 or more (1: the engine's own). The sun's and the lamps' highlights are not. */
   readonly reflect?: number;
+  /**
+   * How far the wind sea's short waves are kept on the normal past the size of a pixel, 0 to 1 (0: as the engine keeps them). The
+   * engine fades each of the wind sea's fields once its shortest wave is finer than about two pixels; the field of the short waves
+   * (0.2 to 6 m) is one, so a few tens of metres off, where a pixel spans a fifth of a metre of water seen low, the chop that makes
+   * water read as water is gone and only the long waves' broad tilts are left. At 1 nothing is faded, and the frame's anti-aliasing
+   * averages the waves finer than a pixel; between, the pixel the fade reads is that share smaller. Only the normal: the whitecaps'
+   * crests and the surface's height keep the engine's fade. Drawn on the tier whose wind sea is the three fields (high), and on
+   * the loop's (medium), whose one field is faded the same way.
+   */
+  readonly chop?: number;
+  /**
+   * The sine of the height above the horizon below which a reflection that looks toward the land sees the land and not the sky, 0 to
+   * 1 (0: the engine's, every reflection the sky's). The sea reflects the sky alone, so a sea made dark by a low `reflect` is dark
+   * evenly and its ripples are dimmed with it. Water off a waterfront is dark because flat water reflects the dark buildings, and
+   * its ripples show as the facets that tilt to the sky above their roofs: with a skyline the reflection of a ray toward the land
+   * (the engine's +x) below it is taken out, so the flat water is dark and a raised `reflect` lights only the facets that see the
+   * sky. 0.5 is a roofline 30 degrees up.
+   */
+  readonly skyline?: number;
 };
 
 /** A look's sea as the sea's shader reads it: every number said and held to its range. */
-export type SeaWaterLook = { readonly gloss: number; readonly ripple: number; readonly reflect: number };
+export type SeaWaterLook = { readonly gloss: number; readonly ripple: number; readonly reflect: number; readonly chop: number; readonly skyline: number };
 
 /** The most roughness `LookWater.gloss` takes off: a sea with none would have highlights of no size. */
 export const WATER_GLOSS_MAX = 0.95;
@@ -198,7 +217,9 @@ export function lookWater(water: LookWater | undefined): SeaWaterLook | null {
   const gloss = Math.min(Math.max(finite(water.gloss, 0), 0), WATER_GLOSS_MAX);
   const ripple = Math.max(finite(water.ripple, 0), 0);
   const reflect = Math.max(finite(water.reflect, 1), 0);
-  return gloss === 0 && ripple === 0 && reflect === 1 ? null : { gloss, ripple, reflect };
+  const chop = Math.min(Math.max(finite(water.chop, 0), 0), 1);
+  const skyline = Math.min(Math.max(finite(water.skyline, 0), 0), 1);
+  return gloss === 0 && ripple === 0 && reflect === 1 && chop === 0 && skyline === 0 ? null : { gloss, ripple, reflect, chop, skyline };
 }
 
 /** What a game asks of the glow: the halation's numbers, which the engine's constants give when the look has none. */

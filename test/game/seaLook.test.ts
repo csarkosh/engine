@@ -54,7 +54,7 @@ function pluginText(look: SeaLook): string {
   });
 }
 
-const FILM: SeaWaterLook = { gloss: 0.5, ripple: 1, reflect: 2.5 };
+const FILM: SeaWaterLook = { gloss: 0.5, ripple: 1, reflect: 2.5, chop: 0, skyline: 0 };
 
 describe("a look with no sea of its own", () => {
   it("has none, and the engine's look gives none", () => {
@@ -63,6 +63,7 @@ describe("a look with no sea of its own", () => {
     expect(lookWater(undefined)).toBeNull();
     expect(lookWater({})).toBeNull();
     expect(lookWater({ gloss: 0, ripple: 0, reflect: 1 })).toBeNull();
+    expect(lookWater({ gloss: 0, ripple: 0, reflect: 1, chop: 0, skyline: 0 })).toBeNull();
   });
 
   it("leaves the sea's plugin exactly as it was, on every tier", () => {
@@ -81,10 +82,12 @@ describe("a look with no sea of its own", () => {
 
 describe("a look's sea of its own", () => {
   it("holds its numbers to their ranges, the ones not said the engine's own", () => {
-    expect(lookWater({ gloss: 0.5 })).toEqual({ gloss: 0.5, ripple: 0, reflect: 1 });
-    expect(lookWater({ ripple: 1.5, reflect: 3 })).toEqual({ gloss: 0, ripple: 1.5, reflect: 3 });
-    expect(lookWater({ gloss: 2, ripple: -1, reflect: -1 })).toEqual({ gloss: WATER_GLOSS_MAX, ripple: 0, reflect: 0 });
-    expect(lookWater({ gloss: Number.NaN, reflect: 2 })).toEqual({ gloss: 0, ripple: 0, reflect: 2 });
+    expect(lookWater({ gloss: 0.5 })).toEqual({ gloss: 0.5, ripple: 0, reflect: 1, chop: 0, skyline: 0 });
+    expect(lookWater({ ripple: 1.5, reflect: 3 })).toEqual({ gloss: 0, ripple: 1.5, reflect: 3, chop: 0, skyline: 0 });
+    expect(lookWater({ gloss: 2, ripple: -1, reflect: -1, chop: 2, skyline: 2 })).toEqual({ gloss: WATER_GLOSS_MAX, ripple: 0, reflect: 0, chop: 1, skyline: 1 });
+    expect(lookWater({ gloss: Number.NaN, reflect: 2, chop: -1, skyline: -1 })).toEqual({ gloss: 0, ripple: 0, reflect: 2, chop: 0, skyline: 0 });
+    expect(lookWater({ chop: 0.75 })).toEqual({ gloss: 0, ripple: 0, reflect: 1, chop: 0.75, skyline: 0 });
+    expect(lookWater({ skyline: 0.5 })).toEqual({ gloss: 0, ripple: 0, reflect: 1, chop: 0, skyline: 0.5 });
     expect(gameLook({ water: { gloss: 0.4 } }).water).toEqual({ gloss: 0.4 });
   });
 
@@ -95,6 +98,10 @@ describe("a look's sea of its own", () => {
     expect(defs).toContain("const SEA_LOOK_LIFT:f32=1.0000;");
     expect(defs).toContain("const SEA_LOOK_STEEPER:f32=1.0000;");
     expect(defs).toContain("const SEA_LOOK_REFLECT:f32=2.5000;");
+    expect(defs).toContain("const SEA_LOOK_KEEP:f32=1.0000;");
+    expect(defs).toContain("const SEA_LOOK_SKYLINE:f32=0.0000;");
+    expect(defs).toContain("fn seaLookSky(r:vec3<f32>)->f32{");
+    expect(seaLookDefsWgsl({ ...LOOKS.high!, water: { ...FILM, chop: 0.75 } })).toContain("const SEA_LOOK_KEEP:f32=0.2500;");
     expect(defs).toContain("fn seaLookRipple(amp:f32,breaking:f32)->f32{");
     const steeper = seaLookDefsWgsl({ ...LOOKS.high!, water: { ...FILM, ripple: 1.5 } });
     expect(steeper).toContain("const SEA_LOOK_LIFT:f32=1.0000;");
@@ -125,9 +132,34 @@ describe("a look's sea of its own", () => {
     }
   });
 
+  it("keeps the wind sea's short waves on the normal past the pixel's limit by its chop, on the tiers with a field", () => {
+    const plainPixel = "oceanWindSlopesAt(input.vOceanXZ,max(length(wOceanDx),length(wOceanDy)));";
+    for (const [name, look] of Object.entries(LOOKS)) {
+      const lit = seaLightsWgsl({ ...look, water: { ...FILM, chop: 0.75 } });
+      if (look.loop) {
+        expect(seaLightsWgsl(look), name).toContain(plainPixel);
+        expect(lit, name).toContain("oceanWindSlopesAt(input.vOceanXZ,max(length(wOceanDx),length(wOceanDy))*SEA_LOOK_KEEP);");
+        expect(lit, name).not.toContain(plainPixel);
+        // The whitecaps' crests and the surface's height keep the engine's fade.
+        expect(lit, name).toContain("oceanCrestKeep(wOceanPixel)");
+        expect(lit, name).toContain("let wWind=oceanWindDisplace(input.vOceanXZ);");
+      } else {
+        expect(lit, name).not.toContain("SEA_LOOK_KEEP");
+      }
+    }
+  });
+
   it("adds more of the sky's reflection after the lit colour is summed", () => {
     const compose = seaComposeWgsl({ ...LOOKS.medium!, water: FILM });
     expect(compose).toBe(`${seaComposeWgsl(LOOKS.medium!)}\ncolor+=wRadianceScaled*(SEA_LOOK_REFLECT-1.0);`);
+  });
+
+  it("takes the sky out of a reflection that looks toward the land below the skyline, only where the look has one", () => {
+    const sky = "color+=wRadianceScaled*(SEA_LOOK_REFLECT*seaLookSky(reflect(-V,N))-1.0);";
+    const plain = seaComposeWgsl(LOOKS.high!);
+    expect(seaComposeWgsl({ ...LOOKS.high!, water: { ...FILM, skyline: 0.5 } })).toBe(`${plain}\n${sky}`);
+    expect(seaComposeWgsl({ ...LOOKS.high!, water: FILM })).not.toContain("seaLookSky");
+    expect(seaLookDefsWgsl({ ...LOOKS.high!, water: { ...FILM, skyline: 0.5 } })).toContain("const SEA_LOOK_SKYLINE:f32=0.5000;");
   });
 
   it("is in the plugin's fragment and defines on every tier, with no uniform and no vertex code added", () => {
@@ -138,7 +170,7 @@ describe("a look's sea of its own", () => {
       expect(fragment?.CUSTOM_FRAGMENT_DEFINITIONS, name).toContain("const SEA_LOOK_REFLECT:f32=2.5000;");
       expect(fragment?.CUSTOM_FRAGMENT_BEFORE_LIGHTS, name).toContain("roughness*=1.0-SEA_LOOK_GLOSS;");
       expect(fragment?.CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION, name).toContain("color+=wRadianceScaled*(SEA_LOOK_REFLECT-1.0);");
-      expect(lit.defines, name).toEqual({ ...plain.defines, waterGloss: 0.5, waterRipple: 1, waterReflect: 2.5 });
+      expect(lit.defines, name).toEqual({ ...plain.defines, waterGloss: 0.5, waterRipple: 1, waterReflect: 2.5, waterChop: 0, waterSkyline: 0 });
       expect(JSON.stringify(lit.getUniforms?.()), name).toBe(JSON.stringify(plain.getUniforms?.()));
       expect(lit.getCustomCode?.("vertex"), name).toEqual(plain.getCustomCode?.("vertex"));
     }
