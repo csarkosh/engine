@@ -108,11 +108,25 @@ describe("the build's load manifest", () => {
     expect(tags[0]?.attrs.type).toBe("application/json");
 
     const page = { type: "asset", fileName: "index.html", source: `<head><script id="engine-load-manifest">${tags[0]?.children}</script></head>` };
-    build({}, { ...fakeBundle(), "index.html": page });
-    // The fake context above is separate from this plugin's; patch with the same hook directly.
     const hook = plugin.generateBundle as unknown as (this: unknown, o: unknown, b: unknown) => void;
     hook.call({ emitFile: () => "r", getFileName: () => "assets/load-manifest-9z.json", error: () => undefined }, {}, { "index.html": page });
     expect(page.source).toContain('"url":"/assets/load-manifest-9z.json"');
+  });
+
+  it("puts the texture decoder's files in every tier's set", () => {
+    const bundle = { ...fakeBundle(), "libs/ktx2/msc_basis_transcoder.wasm": asset("libs/ktx2/msc_basis_transcoder.wasm", 700), "assets/basis-xx.js": chunk("assets/basis-xx.js", 5) };
+    const { manifest } = build({}, bundle);
+    for (const tier of ["low", "medium", "high"]) {
+      expect(manifest.load[tier]).toContain("libs/ktx2/msc_basis_transcoder.wasm");
+      expect(manifest.load[tier]).toContain("assets/basis-xx.js");
+    }
+    expect(manifest.files["assets/basis-xx.js"].kind).toBe("code");
+  });
+
+  it("fails the build when a page has no block to fill in", () => {
+    const { errors, failed } = build({}, { ...fakeBundle(), "index.html": { type: "asset", fileName: "index.html", source: "<head></head>" } });
+    expect(failed).not.toBeNull();
+    expect(errors[0]).toContain("index.html");
   });
 
   it("is absent from the preset unless asked", () => {
@@ -143,7 +157,7 @@ describe("the runtime reader", () => {
 
   it("names a file's kind as the build does", () => {
     const paths: [string, FileKind][] = [
-      ["assets/a.js", "code"], ["assets/world.worker-b2.js", "worker"], ["libs/ktx2/msc_basis_transcoder.js", "decoder"],
+      ["assets/a.js", "code"], ["assets/world.worker-b2.js", "worker"], ["libs/ktx2/msc_basis_transcoder.js", "decoder"], ["assets/basis-xx.js", "code"], ["assets/decoder-1.mjs", "code"], ["assets/Worker-A.JS", "worker"], ["assets/README", "other"],
       ["libs/ktx2/uastc_bc7.wasm", "decoder"], ["assets/o.glb", "model"], ["assets/t.ktx2", "texture"], ["assets/g.webp", "texture"],
       ["assets/r.mp3", "sound"], ["assets/v.mp4", "video"], ["assets/x.json", "other"],
     ];

@@ -181,11 +181,9 @@ const MANIFEST_PLACEHOLDER = '__ENGINE_LOAD_MANIFEST__';
 export function fileKind(path) {
   const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
   const ext = extname(name);
-  if (ext === '.wasm') return 'decoder';
-  if (ext === '.js' || ext === '.mjs') {
-    if (/transcoder|decoder|basis/.test(name)) return 'decoder';
-    return /worker/.test(name) ? 'worker' : 'code';
-  }
+  // The texture decoder's files, and only they: a built chunk is code however it is named.
+  if (path.startsWith('libs/ktx2/')) return 'decoder';
+  if (ext === '.js' || ext === '.mjs') return /worker/.test(name) ? 'worker' : 'code';
   if (ext === '.glb' || ext === '.gltf') return 'model';
   if (['.ktx2', '.basis', '.webp', '.png', '.jpg', '.jpeg', '.avif'].includes(ext)) return 'texture';
   if (['.mp3', '.ogg', '.wav', '.m4a', '.opus'].includes(ext)) return 'sound';
@@ -197,7 +195,7 @@ export function fileKind(path) {
  * Writes a manifest of every file a build emits, for the page to know before loading what a visit
  * downloads (`src/game/loadManifest.ts`): each file's built size and kind, and the game's load set per
  * quality tier. The set names source files as the game knows them (`client/assets/models/oak.glb`); the
- * manifest holds their built names. Every file of code and every worker is in every tier's set without
+ * manifest holds their built names. Every file of code, every worker and every file of the texture decoder is in every tier's set without
  * being named, and a video is in none. A name the build does not have fails the build. The manifest does
  * not list itself, the page, source maps or `sw.js`. The page's block of JSON names the hashed manifest.
  * A development server has no bundle and writes none.
@@ -236,7 +234,7 @@ export function engineLoadManifest(options) {
         const content = file.type === 'chunk' ? file.code : file.source;
         const kind = fileKind(name);
         files[name] = { bytes: Buffer.byteLength(content), kind };
-        if (kind === 'code' || kind === 'worker') always.push(name);
+        if (kind === 'code' || kind === 'worker' || kind === 'decoder') always.push(name);
         bySource.set(name, name);
         for (const original of file.originalFileNames ?? []) bySource.set(original, name);
       }
@@ -257,7 +255,8 @@ export function engineLoadManifest(options) {
       for (const file of Object.values(bundle)) {
         if (file.type !== 'asset' || !String(file.fileName).endsWith('.html')) continue;
         const text = typeof file.source === 'string' ? file.source : Buffer.from(file.source).toString('utf8');
-        if (text.includes(MANIFEST_PLACEHOLDER)) file.source = text.replaceAll(`${base}${MANIFEST_PLACEHOLDER}`, address);
+        if (!text.includes(MANIFEST_PLACEHOLDER)) this.error(`engine-load-manifest: the page ${file.fileName} has no block naming the manifest to fill in`);
+        file.source = text.replaceAll(`${base}${MANIFEST_PLACEHOLDER}`, address);
       }
     },
   };

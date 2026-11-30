@@ -29,11 +29,9 @@ export function fileKind(path: string): FileKind {
   const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
   const dot = name.lastIndexOf(".");
   const ext = dot < 0 ? "" : name.slice(dot);
-  if (ext === ".wasm") return "decoder";
-  if (ext === ".js" || ext === ".mjs") {
-    if (/transcoder|decoder|basis/.test(name)) return "decoder";
-    return /worker/.test(name) ? "worker" : "code";
-  }
+  // The texture decoder's files, and only they: a built chunk is code however it is named.
+  if (path.startsWith("libs/ktx2/")) return "decoder";
+  if (ext === ".js" || ext === ".mjs") return /worker/.test(name) ? "worker" : "code";
   if (ext === ".glb" || ext === ".gltf") return "model";
   if ([".ktx2", ".basis", ".webp", ".png", ".jpg", ".jpeg", ".avif"].includes(ext)) return "texture";
   if ([".mp3", ".ogg", ".wav", ".m4a", ".opus"].includes(ext)) return "sound";
