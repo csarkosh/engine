@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "../../testing/timeLimit.js";
-import { RIBBON_FLOATS, RIBBON_LEVELS, RIBBON_LIFT, ribbonCell, ribbonColumns, ribbonStationX, ribbonStations, type RibbonArrays, type RibbonLod } from "../../src/game/riverRibbon.js";
+import type { RibbonArrays, RibbonLod } from "../../src/game/riverRibbon.js";
 import { loadValleyWorld, plain, rng } from "../helpers/valleyWorld.js";
 
 /**
  * The ribbon's geometry (`riverRibbon.ts`): where its waterline stands against the sample's own ground, that every point of water the sample holds is under its footprint, that cells meet bit for bit, and that a dry cell makes no mesh.
  */
 const world = await loadValleyWorld(plain({ valleys: {} }));
+// The ribbon reads the forest through the sim's modules, which the world loads afresh: it is imported after the world, so that it holds the world's own.
+const { RIBBON_FLOATS, RIBBON_LEVELS, RIBBON_LIFT, ribbonCell, ribbonColumns, ribbonStationX, ribbonStations } = await import("../../src/game/riverRibbon.js");
 const hooks = world.variant.river as NonNullable<typeof world.variant.river>;
 const SEEDS = [20261121, 7, 42, 99];
 const KS = [-1, 0, 1, 2];

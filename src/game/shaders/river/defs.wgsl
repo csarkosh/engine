@@ -9,7 +9,17 @@ const RIVER_FLOW_PERIOD:f32=${flowPeriod};
 const RIVER_TILE_BIG:f32=${tileBig};
 const RIVER_TILE_FINE:f32=${tileFine};
 const RIVER_STAND_LAMBDA:f32=${standLambda};
-const RIVER_TREE_RIVER:f32=${treeRiver};
+const RIVER_TREE_EDGE:f32=${treeEdge};
+const RIVER_TREE_DARK:f32=${treeDark};
+const RIVER_BODY_FAR:f32=${bodyFar};
+const RIVER_TREE_CALM:f32=${treeCalm};
+const RIVER_TREE_CALM_FROM:f32=${treeCalmFrom};
+const RIVER_TREE_CALM_TO:f32=${treeCalmTo};
+const RIVER_BIN_AT0:f32=${bin0};
+const RIVER_BIN_AT1:f32=${bin1};
+const RIVER_BIN_AT2:f32=${bin2};
+const RIVER_BIN_AT3:f32=${bin3};
+const RIVER_BIN_AT4:f32=${bin4};
 const RIVER_TREE_SETBACK:f32=${treeSetback};
 const RIVER_TREE_ESTUARY:f32=${treeEstuary};
 const RIVER_EDGE_SOFT:f32=${edgeSoft};
@@ -65,6 +75,13 @@ fn riverGround(top:f32,c0:vec4<f32>,c1:vec4<f32>,c2:vec4<f32>,bar:f32,pool:vec3<
     }
   }
   return h;
+}
+fn riverTreeSky(h:vec4<f32>,h4:f32,toBank:f32,k:f32)->f32{
+  var s=h.x/((toBank+RIVER_BIN_AT0)/k);
+  s=max(s,h.y/((toBank+RIVER_BIN_AT1)/k));
+  s=max(s,h.z/((toBank+RIVER_BIN_AT2)/k));
+  s=max(s,h.w/((toBank+RIVER_BIN_AT3)/k));
+  return max(s,h4/((toBank+RIVER_BIN_AT4)/k));
 }
 fn riverHorizonNormal(n:vec3<f32>,view:vec3<f32>)->vec3<f32>{
   var r=reflect(-view,n);

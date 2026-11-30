@@ -4,7 +4,7 @@
  *
  * - **Its numbers** are one record (`RiverUniforms`) in the material's buffer, written when one moves: the clock, the wind, the rain, the water's colour and the shade of the banks.
  * - **Its picture** is the ripple bump, repeating and filtered through its smaller levels (the lakes' and the sea's).
- * - **Its vertex data** is 28 floats a vertex (`RIBBON_FLOATS`: `riverRibbon.ts`), seven vec4s.
+ * - **Its vertex data** is 40 floats a vertex (`RIBBON_FLOATS`: `riverRibbon.ts`), ten vec4s.
  */
 import type { MaterialPlugin, PluginUniformBlock, Texture2D } from "@babylonjs/lite";
 import { frameReads } from "./frameBlock.js";
@@ -41,8 +41,8 @@ export function emptyRiverUniforms(): RiverUniforms {
   };
 }
 
-/** The vertex record's seven vec4s, by their names in the vertex stage. */
-export const RIVER_ATTRIBUTES = ["rA", "rB", "rC", "rD", "rE", "rF", "rG"] as const;
+/** The vertex record's ten vec4s, by their names in the vertex stage. */
+export const RIVER_ATTRIBUTES = ["rA", "rB", "rC", "rD", "rE", "rF", "rG", "rH", "rI", "rJ"] as const;
 
 export function riverPlugin(uniforms: RiverUniforms, bump: Texture2D, shared: PluginUniformBlock): MaterialPlugin {
   return {

@@ -17,6 +17,7 @@ import {
   BASIN_DEPTH, BASIN_RUN, CHANNEL_DEPTH, CHANNEL_FLAT, CHANNEL_REACH, CROSSFALL, CROSSFALL_SOFT, RIVER_STAGE,
 } from "../sim/valleys.js";
 import { newSection, sectionGround, sectionStep, type Section } from "./riverSection.js";
+import { TREE_FLOATS, treesInto } from "./riverTrees.js";
 import { finish, sliceDue, type Slices } from "./syncJobs.js";
 
 /** A level of detail: the cell's length along x (m), the columns' spacing, and how many columns stand across the water either side of the centre. */
@@ -40,8 +41,10 @@ export const RIBBON_OVERHANG_ESTUARY: readonly number[] = [5, 6, 8];
 export const RIBBON_DRY = 0.02;
 /** The hand-over at the narrows: the weight ramps from 0 to 1 over this many metres inland of the highway. */
 export const RIBBON_HANDOVER = 10;
-/** The floats of a vertex's record (seven vec4s), and its first fields' places. */
-export const RIBBON_FLOATS = 28;
+/** The floats of a vertex's record (ten vec4s: the section, the water, then the trees along each bank, `riverTrees.ts`), and its first fields' places. */
+export const RIBBON_FLOATS = 40;
+/** Where the trees' floats begin in a vertex's record. */
+export const RIBBON_TREES_AT = 28;
 /** The most the water may reach from the valley's line (m): the estuary's basin and its banks. */
 export const RIBBON_REACH = 480;
 /** The speed's bounds (m/s), and Manning's roughness. */
@@ -253,7 +256,7 @@ function groundAtZ(hooks: RiverHooks, seed: number, v: RiverValley, st: Station,
 }
 
 /** The attribute record of one vertex into `data` at `at`: see `RIBBON_FLOATS`. */
-function writeVertex(data: Float32Array, at: number, st: Station, side: number, o1: number, o2: number, top: number, fade: number): void {
+function writeVertex(data: Float32Array, at: number, st: Station, side: number, o1: number, o2: number, top: number, fade: number, trees: Float32Array): void {
   const sec = st.sections[side] as Section;
   data[at] = o1;
   data[at + 1] = o2;
@@ -278,6 +281,7 @@ function writeVertex(data: Float32Array, at: number, st: Station, side: number, 
   data[at + 25] = st.slack;
   data[at + 26] = st.hasRiver ? 1 : 0;
   data[at + 27] = st.zcD;
+  for (let i = 0; i < TREE_FLOATS; i++) data[at + RIBBON_TREES_AT + i] = trees[i] as number;
 }
 
 /**
@@ -338,6 +342,7 @@ export function* ribbonCellSlices(hooks: RiverHooks, seed: number, k: number, lo
   const across = level.across;
   const columns = 2 * across;
   const st = newStation();
+  const trees = new Float32Array(TREE_FLOATS);
   // The cell's stations first (the registers are read at once), the columns' offsets as they are found.
   const offsets = new Float64Array(stations * columns);
   const zs = new Float64Array(stations * columns);
@@ -360,6 +365,12 @@ export function* ribbonCellSlices(hooks: RiverHooks, seed: number, k: number, lo
     const into = x - (v.cx + v.sb);
     st.fade = sectionStep(into / RIBBON_HANDOVER);
     if (!st.wet) continue;
+    // The trees along the banks, for the water's reflection: a function of x alone (nodes every 8 m), read where the river is a river's.
+    trees.fill(0);
+    if (st.hasRiver) {
+      treesInto(hooks, seed, k, x, trees, 0);
+      if (sliceDue(20)) yield;
+    }
     const ow: [number, number] = [0, 0];
     for (let side = 0; side < 2; side++) {
       const found = waterlineOf(hooks, seed, v, st, side);
@@ -399,7 +410,7 @@ export function* ribbonCellSlices(hooks: RiverHooks, seed: number, k: number, lo
         const vv = z - st.axis;
         const top = topAt(st.fl, vv) - st.level;
         const o2 = st.hasRiver ? z - st.zc + hooks.edge(seed, v.k, st.x, z) : vv;
-        writeVertex(records.data, (j * columns + col) * RIBBON_FLOATS, st, side, vv, o2, top, st.fade);
+        writeVertex(records.data, (j * columns + col) * RIBBON_FLOATS, st, side, vv, o2, top, st.fade, trees);
       }
     }
   }

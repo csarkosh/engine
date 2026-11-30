@@ -17,6 +17,7 @@ import { WATER_F0 } from "../waterShading.js";
 import { riverChopWgsl } from "../riverWaves.js";
 import { SECTION_BAR_AT, SECTION_BAR_HALF, SECTION_SOFT } from "../riverSection.js";
 import { RIBBON_DRY } from "../riverRibbon.js";
+import { TREE_BIN_AT } from "../riverTrees.js";
 import { FRAME_BLOCK, FRAME_PROJECTION_NAME } from "./frameBlock.js";
 import defsSource from "../shaders/river/defs.wgsl?raw";
 import vertexSource from "../shaders/river/vertex.wgsl?raw";
@@ -33,11 +34,22 @@ export const RIVER_TILE_BIG = 4;
 export const RIVER_TILE_FINE = 1.3;
 /** A riffle's standing wave's wavelength across the flow (m). */
 export const RIVER_STAND_LAMBDA = 1.1;
-/** The trees' height along a river's banks and the hills' over an estuary's (m), and how far behind the bank's top they stand (m). */
-export const RIVER_TREE_RIVER = 20;
+/** The hills' height over an estuary's banks (m), and how far behind the bank's top they stand (m): an estuary's line is the one analytic line. A river's is its banks' own trees (`riverTrees.ts`). */
 export const RIVER_TREE_ESTUARY = 45;
 export const RIVER_TREE_SETBACK = 6;
-/** The tree line's softness (in the tangent of the ray's elevation) and the share of it the estuary has (the sea, which it joins, has none, so a hill's dark line is a faint one there). */
+/**
+ * A river's tree mass: its edge is soft by this share of its own tangent (the ripples' slopes break it further), and its colour is the bank's shade colour (`riverShade`, a share of the horizon's) times this: the forest
+ * is dark against the sky it stands under, and reads in clear air and under cloud, by day, at dusk and at night.
+ */
+export const RIVER_TREE_EDGE = 0.3;
+export const RIVER_TREE_DARK = 0.14;
+/** The share of the shallows' lit body colour the far water keeps (it falls to it over the ripples' own distances, `RIVER_FAR_FROM` to `RIVER_FAR_TO`): the far water is the deep river's, dark. */
+export const RIVER_BODY_FAR = 0.3;
+/** The share of the ripples' slope taken off the surface the tree line is read along, from `RIVER_TREE_CALM_FROM` to `RIVER_TREE_CALM_TO` m of the eye: the far bank's mass stands whole in the water and its edge alone is broken. */
+export const RIVER_TREE_CALM = 0.88;
+export const RIVER_TREE_CALM_FROM = 8;
+export const RIVER_TREE_CALM_TO = 40;
+/** The tree line's softness (in the tangent of the ray's elevation) over an estuary, and the share of it the estuary has (the sea, which it joins, has none, so a hill's dark line is a faint one there). */
 export const RIVER_TREE_SOFT = 0.28;
 /** The share of the sky's light the estuary's reflection takes, so that the estuary and the sea it joins agree in brightness at the narrows (the sea's own reflection is the darker). */
 export const RIVER_SEA_SKY = 0.55;
@@ -48,9 +60,9 @@ export const RIVER_DEPTH_FLOOR = 0.04;
 /** The metres of water added to the depth the alpha is made from: the water's own body scatters light back whatever lies under it. */
 export const RIVER_SCATTER = 0.35;
 /** How much of its ripples the water keeps far away: from `RIVER_FAR_FROM` to `RIVER_FAR_TO` m of the eye the ripples' slopes fall to this share, so the far water is a mirror and not a mush. */
-export const RIVER_FAR_RIPPLE = 0.3;
-export const RIVER_FAR_FROM = 12;
-export const RIVER_FAR_TO = 90;
+export const RIVER_FAR_RIPPLE = 0.2;
+export const RIVER_FAR_FROM = 8;
+export const RIVER_FAR_TO = 50;
 /** The body's colour goes from the shallows' to the deep's over these depths (m), and the opacity by depth is `1 - exp(-RIVER_OPACITY_K * depth)`: 0.35 at 0.3 m, 0.75 at 1 m, 0.95 at 2 m. */
 export const RIVER_DEEP_FROM = 0.25;
 export const RIVER_DEEP_TO = 1.6;
@@ -76,7 +88,17 @@ export const RIVER_DEFS_WGSL = LAKE_RIPPLES_WGSL + "\n" + fill(wgsl(defsSource),
   tileBig: RIVER_TILE_BIG.toFixed(4),
   tileFine: RIVER_TILE_FINE.toFixed(4),
   standLambda: RIVER_STAND_LAMBDA.toFixed(4),
-  treeRiver: RIVER_TREE_RIVER.toFixed(4),
+  treeEdge: RIVER_TREE_EDGE.toFixed(4),
+  treeDark: RIVER_TREE_DARK.toFixed(4),
+  bodyFar: RIVER_BODY_FAR.toFixed(4),
+  treeCalm: RIVER_TREE_CALM.toFixed(4),
+  treeCalmFrom: RIVER_TREE_CALM_FROM.toFixed(4),
+  treeCalmTo: RIVER_TREE_CALM_TO.toFixed(4),
+  bin0: (TREE_BIN_AT[0] as number).toFixed(4),
+  bin1: (TREE_BIN_AT[1] as number).toFixed(4),
+  bin2: (TREE_BIN_AT[2] as number).toFixed(4),
+  bin3: (TREE_BIN_AT[3] as number).toFixed(4),
+  bin4: (TREE_BIN_AT[4] as number).toFixed(4),
   treeSetback: RIVER_TREE_SETBACK.toFixed(4),
   treeEstuary: RIVER_TREE_ESTUARY.toFixed(4),
   edgeSoft: RIVER_EDGE_SOFT.toFixed(4),
