@@ -139,7 +139,11 @@ export const BANK_FLOOR_GAIN = 1;
 export const HARBOUR_OPEN = 450;
 export const HARBOUR_BLEND = 60;
 export const HARBOUR_DEEP = 120;
-export const HARBOUR_EXTRA = 250;
+export const HARBOUR_EXTRA = 660;
+/** A harbour's head: each bank's basin tapers away over `HARBOUR_TAPER` m, ending `HARBOUR_LEAN` m further inland on the bank the river enters by and as much short on the other (`Valley.entry`), 30 m before the head of tide. */
+export const HARBOUR_TAPER = 480;
+export const HARBOUR_LEAN = 60;
+export const HARBOUR_TAPER_END = 30;
 /**
  * The mouth's low forms, additive on the ground and under the point's own coast distance window: a bar (a shoal, `BAR_HEIGHT` m) inside the narrows, from `BAR_FROM` m
  * inland of the highway's centre line for `BAR_LEN` m, whose crest is `BAR_ACROSS` m from the axis with a half-width of `BAR_ACROSS_HALF`, off one bank; and a spit (`SPIT_HEIGHT` m)
@@ -354,6 +358,9 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_HARBOUR_OPEN: HARBOUR_OPEN,
   VALLEYS_HARBOUR_BLEND: HARBOUR_BLEND,
   VALLEYS_HARBOUR_DEEP: HARBOUR_DEEP,
+  VALLEYS_HARBOUR_TAPER: HARBOUR_TAPER,
+  VALLEYS_HARBOUR_LEAN: HARBOUR_LEAN,
+  VALLEYS_HARBOUR_TAPER_END: HARBOUR_TAPER_END,
   VALLEYS_HARBOUR_EXTRA: HARBOUR_EXTRA,
   VALLEYS_BAR_FROM: BAR_FROM,
   VALLEYS_BAR_LEN: BAR_LEN,
@@ -473,6 +480,8 @@ export type Valley = {
   readonly bar: number;
   /** Whether this is a harbour: valley 0 of a place that did not turn `harbour` off. */
   readonly harbour: boolean;
+  /** Which side of the axis the river enters the estuary's head by (+1 or -1): the side of the river's wander there. A harbour's head leans toward it. */
+  readonly entry: number;
   /** How far inland of the coast line the axis is held straight (m): `WOBBLE_CALM`, or for a harbour to the head of tide, so that its estuary runs straight. */
   readonly calm: number;
   /** The salt of this valley's noises. */
@@ -491,12 +500,19 @@ export type Valley = {
  */
 export type Span = { zA: number; zB: number; wetA: number; wetB: number };
 
+/** Which side of the axis the river's wander puts it on at `s` (+1 or -1), by the river's own noise. */
+function entrySide(salt: number, s: number): number {
+  lineFbmInto(s / RIVER_WAVELENGTH, salt ^ SALT_WANDER, RIVER_OCTAVES);
+  return LINE.v < 0 ? -1 : 1;
+}
+
 /** A valley of `seed`: its index, where its mouth stands along z and the coast's line and the highway's offset there. */
 export function makeValley(seed: number, k: number, z: number, cx: number, sb: number, r: ResolvedValleys): Valley {
   // The index is the hash's second coordinate: in the first, (seed 1, valley 7) and (seed 7, valley 1) would be the same draw.
   const salted = seed ^ SALT_VALLEY;
   const harbour = k === 0 && r.harbour;
   const le = LE_MIN + (LE_MAX - LE_MIN) * hash3(1, k, 0, salted) + (harbour ? HARBOUR_EXTRA : 0);
+  const salt = (seed ^ SALT_AXIS ^ Math.imul(k, 0x9e3779b1)) | 0;
   return {
     k, Z: z, cx, sb, le,
     wfe: WF_EST_MIN + (WF_EST_MAX - WF_EST_MIN) * hash3(2, k, 0, salted),
@@ -504,8 +520,9 @@ export function makeValley(seed: number, k: number, z: number, cx: number, sb: n
     side: hash3(4, k, 0, salted) < 0.5 ? 1 : -1,
     bar: hash3(5, k, 0, salted) < 0.5 ? 1 : -1,
     harbour,
+    entry: entrySide(salt, sb + le),
     calm: harbour ? sb + le + HEAD_HALF : WOBBLE_CALM,
-    salt: (seed ^ SALT_AXIS ^ Math.imul(k, 0x9e3779b1)) | 0,
+    salt,
     wobble: r.wobble,
     flats: r.flats,
     deck: r.deck,
@@ -640,6 +657,14 @@ function channelBankInto(v: Valley, s: number, sg: number, hw: number, hwD: numb
   BANK.kcD = BANK_CHANNEL * nD;
   BANK.kb = 1 + BANK_BASIN * n * (1 - hw);
   BANK.kbD = BANK_BASIN * (nD * (1 - hw) - n * hwD);
+  if (v.harbour) {
+    // The harbour's head: this bank's basin tapers away, later on the bank the river enters by (the head leans toward the river), earlier on the other.
+    const end = v.sb + v.le + sg * v.entry * HARBOUR_LEAN - HARBOUR_TAPER_END;
+    smootherstepInto(end - HARBOUR_TAPER, end, s);
+    const kt = 1 - STEP.v;
+    BANK.kbD = BANK.kbD * kt - BANK.kb * STEP.d;
+    BANK.kb = BANK.kb * kt;
+  }
 }
 
 /** The wander of the floor's half-width on side `sg` of valley `v`, `s` metres inland: `kf` in [1 - BANK_FLOOR, 1]. Left in `BANK`. */

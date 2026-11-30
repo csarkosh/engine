@@ -407,7 +407,7 @@ function census(w: ValleyWorld, off: ValleyWorld, seed: number): Census {
   const sb = w.olympic.roadCenterX(seed, z0) - cx;
   let head = NaN;
   let minBed = 0;
-  for (let s = sb + 20; s < sb + 1600; s += 2) {
+  for (let s = sb + 20; s < sb + 2400; s += 2) {
     const h = w.sample(seed, cx + s, z0).h;
     if (h < minBed) minBed = h;
     if (h >= 0) { head = s; break; }
@@ -454,10 +454,10 @@ describe("the estuary and the valley, measured", () => {
     for (const seed of [20261121, 7]) {
       const c = census(bay, bayOff, seed);
       // The prototype (its estuary 1.2 to 1.4 km, its water 219 to 265 m on average and 286 to 334 at most, 36 to 48 ha of flats a bank) with the
-      // length now 800 to 1100 m and the flats given their fall and relief. Valley 0 is a harbour: its estuary 250 m longer (1050 to 1350 m, 1.1 to 1.5 km from the
-      // narrows to the head of tide, which was 0.9 to 1.2 before the harbour), so that a quay's 450 m of straight bank stands between its opening and the head.
-      expect(c.lenFromNarrows).toBeGreaterThan(1100);
-      expect(c.lenFromNarrows).toBeLessThan(1500);
+      // length now 800 to 1100 m and the flats given their fall and relief. Valley 0 is a harbour: its estuary 660 m longer (1460 to 1760 m from the narrows to the head of tide, which
+      // was 0.9 to 1.2 km before the harbour, and 1.1 to 1.5 with the first 250 m), so that a quay's 450 m of straight bank stands between its opening and the taper of its head (480 m).
+      expect(c.lenFromNarrows).toBeGreaterThan(1400);
+      expect(c.lenFromNarrows).toBeLessThan(1900);
       expect(c.minBed).toBeLessThan(-6.9);
       expect(c.minBed).toBeGreaterThan(-7.1);
       expect(c.waterMean).toBeGreaterThan(170);

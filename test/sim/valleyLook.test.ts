@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "../../testing/timeLimit.js";
 import {
-  AXIS, BANK_CHANNEL, BAR_ACROSS, BAR_FROM, BAR_HEIGHT, BAR_LEN, CHANNEL_DEPTH, CHANNEL_FULL, CHANNEL_REACH, HEAD_HALF, LINE, NARROWS_HALF, PRO, RIVER_BANK_CUT, RIVER_BED_MID,
+  AXIS, BANK_CHANNEL, HARBOUR_LEAN, HARBOUR_TAPER, BAR_ACROSS, BAR_FROM, BAR_HEIGHT, BAR_LEN, CHANNEL_DEPTH, CHANNEL_FULL, CHANNEL_REACH, HEAD_HALF, LINE, NARROWS_HALF, PRO, RIVER_BANK_CUT, RIVER_BED_MID,
   RIVER_BED_VAR, SPIT_ACROSS, SPIT_AT, SPIT_HEIGHT, VALLEYED, axisInto, lineFbmInto, lineNoiseInto, makeValley, profileInto, resolveValleys, valleyInto, valleyZOf, type Valley,
 } from "../../src/sim/valleys.js";
 import { loadValleyWorld, plain, rng, valleyOfWorld, type ValleyWorld } from "../helpers/valleyWorld.js";
@@ -224,8 +224,8 @@ describe("the banks of the narrows and the channel", () => {
 });
 
 describe("a harbour's estuary, and a natural one", () => {
-  const straightBanks = (w: ValleyWorld, seed: number, k: number): number[] => {
-    const v = valleyOfWorld(w, seed, k);
+  const straightBanks = (w: ValleyWorld, seed: number, k: number, harbour = true): number[] => {
+    const v = valleyOfWorld(w, seed, k, { harbour });
     const head = v.sb + v.le;
     const north: number[] = [];
     const south: number[] = [];
@@ -245,13 +245,37 @@ describe("a harbour's estuary, and a natural one", () => {
       for (const k of [1, -1, 2]) {
         for (const len of straightBanks(world, seed, k)) expect(len, `seed ${seed} valley ${k}`).toBeLessThan(450);
       }
-      for (const len of straightBanks(natural, seed, 0)) expect(len, `seed ${seed} valley 0 with no harbour`).toBeLessThan(450);
+      for (const len of straightBanks(natural, seed, 0, false)) expect(len, `seed ${seed} valley 0 with no harbour`).toBeLessThan(450);
       // The narrows are natural in a harbour too: the banks wander from the beach to the highway.
       const v = valleyOfWorld(world, seed, 0);
       const narrows = [];
       for (let q = 20; q <= v.sb + 140; q += 4) narrows.push(edges(world, seed, v, q).n);
       expect(Math.max(...narrows) - Math.min(...narrows)).toBeGreaterThan(5);
     }
+  }, timeLimit(120_000));
+});
+
+describe("a harbour's head", () => {
+  it("tapers over at least 400 m, the two banks end in different places, and the head leans toward the river's entry", () => {
+    expect(HARBOUR_TAPER).toBeGreaterThanOrEqual(400);
+    let leaning = 0;
+    for (const seed of SEEDS) {
+      const v = valleyOfWorld(world, seed, 0);
+      const head = v.sb + v.le;
+      // Where each bank's water ends: the last place, going inland, where the bank stands out beyond the dredged channel's (75 m from the axis).
+      let northEnd = 0;
+      let southEnd = 0;
+      for (let s = head - 800; s <= head; s += 5) {
+        const q = edges(world, seed, v, s);
+        if (q.n >= 75) northEnd = s;
+        if (q.s >= 75) southEnd = s;
+      }
+      expect(Math.abs(northEnd - southEnd), `seed ${seed}`).toBeGreaterThanOrEqual(2 * HARBOUR_LEAN - 40);
+      // Both end well short of the head of tide (the taper's last 30 m, then the river's window), and the longer is the entry's side (north is +z).
+      expect(Math.max(northEnd, southEnd)).toBeLessThan(head - 60);
+      if ((northEnd > southEnd ? 1 : -1) === v.entry) leaning++;
+    }
+    expect(leaning).toBe(SEEDS.length);
   }, timeLimit(120_000));
 });
 

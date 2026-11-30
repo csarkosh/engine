@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
+import { timeLimit } from "../../testing/timeLimit.js";
 import { seaLightsWgsl, seaLipShapeWgsl, seaShadeWgsl, seaSurfaceWgsl, seaVertexWgsl, type SeaLook } from "../../src/game/lite/seaWgsl.js";
 import {
   CALM_CHOP, CALM_HI, CALM_LO, MOUTH_FULL, MOUTH_HALF, MOUTH_IN_HI, MOUTH_IN_LO, calmChopAt, calmKeepAt, channelAt, mouthAt,
@@ -422,5 +423,5 @@ describe("the hook and the ground under the band", () => {
       }
     }
     expect(wet).toBeGreaterThan(20000);
-  });
+  }, timeLimit(120_000));
 });

@@ -72,9 +72,9 @@ export const bayPlace = (extra: Partial<CoastOverlay> = {}): CoastOverlay => pla
 });
 
 /** Valley `k` of `seed` in a loaded world, as the engine's own record holds it: the coast's line and the highway's offset at its mouth. */
-export function valleyOfWorld(world: ValleyWorld, seed: number, k: number): import("../../src/sim/valleys.js").Valley {
+export function valleyOfWorld(world: ValleyWorld, seed: number, k: number, options: import("../../src/sim/valleys.js").ValleyOptions = {}): import("../../src/sim/valleys.js").Valley {
   const z = world.olympic.valleyZAt(seed, k) as number;
   const cx = -(world.variant.coastDistance as (s: number, x: number, z: number) => number)(seed, 0, z);
   const sb = world.olympic.roadCenterX(seed, z) - cx;
-  return world.valleys.makeValley(seed, k, z, cx, sb, world.valleys.resolveValleys({}));
+  return world.valleys.makeValley(seed, k, z, cx, sb, world.valleys.resolveValleys(options));
 }

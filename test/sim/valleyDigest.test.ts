@@ -113,15 +113,15 @@ describe("the pinned deck of a coast with valleys", () => {
 });
 
 /**
- * Re-pinned for the look of round 1 (the unreleased branch; each moved on purpose), for round 2's walls (the floor's edge no longer sheared into scarps) and for its river (a wander of 0.32 of the floor's half-width
- * over 700 m, not 0.2 over 900, so that it bends where the first pictures showed a ruled line). Before and after, in order (round 0, round 1, the walls, the river):
- * - arithmetic: 108244 numbers `a26d6da8a06087d8` -> 107726 `1da00e9ddb10d5a3` -> 107684 `09f9b61dd34f0fe8` -> 107684 `ecb6bef71cec5494`.
- * - sample, plain: `ef28113fee8d7fe3` -> `162088aec4428c6a` -> `d79592f36e822bcc` -> `9f8d60260ce1eb6e`; bay: `14d8ed6f89531398` -> `39dc35f228bc3f78` -> `cc3b0da6934f38eb` -> `b932ecf4b422e302` (the same counts).
- * - deck, plain: `736d36fe2d9170a6` -> `a1adab19ad41e43b` -> `bba507178b8f74c3` (unmoved by the river); bay: `925774a2a44c836b` -> `5c8bd1eaafe85304` -> `8ff42cf75185f6c2` (unmoved).
+ * Re-pinned for the look of round 1 (the unreleased branch; each moved on purpose), for round 2's walls (the floor's edge no longer sheared into scarps), its river (a wander of 0.32 of the floor's half-width
+ * over 700 m, not 0.2 over 900) and its harbour's head (the estuary 660 m longer, its banks tapering over 480 m and ending in different places). Before and after, in order (round 0, round 1, the walls, the river, the head):
+ * - arithmetic: 108244 numbers `a26d6da8a06087d8` -> 107726 `1da00e9ddb10d5a3` -> 107684 `09f9b61dd34f0fe8` -> 107684 `ecb6bef71cec5494` -> 107682 `0803726287231f5a`.
+ * - sample, plain: `ef28113fee8d7fe3` -> `162088aec4428c6a` -> `d79592f36e822bcc` -> `9f8d60260ce1eb6e` -> `1a144b155a3291af`; bay: `14d8ed6f89531398` -> `39dc35f228bc3f78` -> `cc3b0da6934f38eb` -> `b932ecf4b422e302` -> `dc31f253bcc835ce` (the same counts).
+ * - deck, plain: `736d36fe2d9170a6` -> `a1adab19ad41e43b` -> `bba507178b8f74c3` (unmoved after round 1: neither the river nor the head is near the highway); bay: `925774a2a44c836b` -> `5c8bd1eaafe85304` -> `8ff42cf75185f6c2` (unmoved after round 1).
  */
 const PIN = {
-  arithmetic: { count: 107684, digest: "ecb6bef71cec5494" },
-  sample: { plain: { count: 28260, digest: "9f8d60260ce1eb6e" }, bay: { count: 28260, digest: "b932ecf4b422e302" } },
+  arithmetic: { count: 107682, digest: "0803726287231f5a" },
+  sample: { plain: { count: 28260, digest: "1a144b155a3291af" }, bay: { count: 28260, digest: "dc31f253bcc835ce" } },
   deck: { plain: { count: 30480, digest: "bba507178b8f74c3" }, bay: { count: 30480, digest: "8ff42cf75185f6c2" } },
 } as {
   arithmetic: { count: number; digest: string };
