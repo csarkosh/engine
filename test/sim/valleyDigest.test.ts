@@ -113,15 +113,16 @@ describe("the pinned deck of a coast with valleys", () => {
 });
 
 /**
- * Re-pinned for the look of round 1 (the unreleased branch; each moved on purpose). Before and after:
- * - arithmetic: 108244 numbers `a26d6da8a06087d8` -> 107726 `1da00e9ddb10d5a3` (the river's wander is now a line noise, its cut a wholly new one, the mouth has banks and forms, a harbour's profile has its own windows, and valley 0's estuary is 250 m longer).
- * - sample, plain: `ef28113fee8d7fe3` -> `162088aec4428c6a`; bay: `14d8ed6f89531398` -> `39dc35f228bc3f78` (the same counts: the banks, the forms, the river and the harbour move the ground inside a valley's reach).
- * - deck, plain: `736d36fe2d9170a6` -> `a1adab19ad41e43b`; bay: `925774a2a44c836b` -> `5c8bd1eaafe85304` (the banks and the bar and spit move the water under the span and so the span's ends).
+ * Re-pinned for the look of round 1 (the unreleased branch; each moved on purpose), then for round 2's walls (the floor's edge no longer sheared into scarps: the banks' wave is 1600 m for the floor
+ * and the width beyond the head of tide comes in over 1500 m of a wave of 4500 m). Before and after:
+ * - arithmetic: 108244 numbers `a26d6da8a06087d8` (round 0) -> 107726 `1da00e9ddb10d5a3` (round 1) -> 107684 `09f9b61dd34f0fe8`.
+ * - sample, plain: `ef28113fee8d7fe3` -> `162088aec4428c6a` -> `d79592f36e822bcc`; bay: `14d8ed6f89531398` -> `39dc35f228bc3f78` -> `cc3b0da6934f38eb` (the same counts).
+ * - deck, plain: `736d36fe2d9170a6` -> `a1adab19ad41e43b` -> `bba507178b8f74c3`; bay: `925774a2a44c836b` -> `5c8bd1eaafe85304` -> `8ff42cf75185f6c2`.
  */
 const PIN = {
-  arithmetic: { count: 107726, digest: "1da00e9ddb10d5a3" },
-  sample: { plain: { count: 28260, digest: "162088aec4428c6a" }, bay: { count: 28260, digest: "39dc35f228bc3f78" } },
-  deck: { plain: { count: 30480, digest: "a1adab19ad41e43b" }, bay: { count: 30480, digest: "5c8bd1eaafe85304" } },
+  arithmetic: { count: 107684, digest: "09f9b61dd34f0fe8" },
+  sample: { plain: { count: 28260, digest: "d79592f36e822bcc" }, bay: { count: 28260, digest: "cc3b0da6934f38eb" } },
+  deck: { plain: { count: 30480, digest: "bba507178b8f74c3" }, bay: { count: 30480, digest: "8ff42cf75185f6c2" } },
 } as {
   arithmetic: { count: number; digest: string };
   sample: Record<"plain" | "bay", { count: number; digest: string }>;

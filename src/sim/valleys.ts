@@ -54,8 +54,8 @@ export const WE_MAX = 150;
 /** Beyond the head of tide the floor's half-width is a slow noise between `WF_UP_MIN` and `WF_UP_MIN + WF_UP_SPAN`, of this wavelength, coming in over `WF_UP_BLEND`. */
 export const WF_UP_MIN = 90;
 export const WF_UP_SPAN = 510;
-export const WF_UP_WAVELENGTH = 2600;
-export const WF_UP_BLEND = 500;
+export const WF_UP_WAVELENGTH = 4500;
+export const WF_UP_BLEND = 1500;
 /** The octaves of the noises of the width (`WF_UP_OCTAVES`), the floor's height (`PLATEAU_OCTAVES`), the river's wander (`RIVER_OCTAVES`) and the floor's relief (`RELIEF_OCTAVES`). */
 export const WF_UP_OCTAVES = 1;
 export const PLATEAU_OCTAVES = 1;
@@ -118,17 +118,19 @@ const RIVER_REACH_MAX = RIVER_BED_MID + RIVER_BED_VAR + RIVER_DEPTH * RIVER_BANK
 /**
  * The banks: each bank of the valley wanders by its own noise along the valley (one-dimensional: a value noise of `lineNoiseInto`, cheap, with exact derivatives). The
  * dredged channel's reach and flat, and the estuary basin's half-width, take a noise whose lattice is `BANK_CHANNEL_WAVELENGTH` m (its waves 300 and 150 m long, two octaves) of
- * `BANK_CHANNEL` and `BANK_BASIN` of their value; the floor's half-width takes one of lattice `BANK_FLOOR_WAVELENGTH` m (waves of 400 and 200 m) of `BANK_FLOOR` of its value, never more than it was.
+ * `BANK_CHANNEL` and `BANK_BASIN` of their value; the floor's half-width takes one of lattice `BANK_FLOOR_WAVELENGTH` m (waves of 3200 and 1600 m: its foot is a valley wall's, and a short wave shears the wall into scarps) of `BANK_FLOOR` of its value, never more than it was.
  * The channel's reach stays within `BANK_CHANNEL` of 60 m either way, and the channel's flat bed with it: never under 30 m wide.
  */
 export const BANK_CHANNEL_WAVELENGTH = 150;
-export const BANK_FLOOR_WAVELENGTH = 200;
+export const BANK_FLOOR_WAVELENGTH = 1600;
 export const BANK_OCTAVES = 2;
 export const BANK_CHANNEL = 0.25;
 export const BANK_BASIN = 0.25;
 export const BANK_FLOOR = 0.25;
 /** The gain the 1-D noise is given before it is held to [-1, 1] (`bankShareInto`): its values seldom leave a third of their range. */
 export const BANK_GAIN = 2.2;
+/** The floor's own: no gain. The floor's foot is a wall's, which shears by the foot's slope (a quarter of up to 600 m over a wave of 3200 m: 0.27 at the most, where a lattice of 200 m and a gain of 2.2 made 5.5 and drew scarps across the walls). */
+export const BANK_FLOOR_GAIN = 1;
 /**
  * A harbour (valley 0, where a game plans a port: the option `harbour`, true by default): the estuary's banks run straight where its basin is open, for the quay. Its basin
  * opens its width over `HARBOUR_OPEN` m instead of `OPEN_LEN` (and its depth over `HARBOUR_DEEP`; its floor still over `OPEN_LEN`), the wander of its basin's banks is shut from where it is open (over `HARBOUR_BLEND`), and the
@@ -317,6 +319,7 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_BANK_BASIN: BANK_BASIN,
   VALLEYS_BANK_FLOOR: BANK_FLOOR,
   VALLEYS_BANK_GAIN: BANK_GAIN,
+  VALLEYS_BANK_FLOOR_GAIN: BANK_FLOOR_GAIN,
   VALLEYS_HARBOUR_OPEN: HARBOUR_OPEN,
   VALLEYS_HARBOUR_BLEND: HARBOUR_BLEND,
   VALLEYS_HARBOUR_DEEP: HARBOUR_DEEP,
@@ -562,8 +565,8 @@ export const BANK = { kc: 1, kcD: 0, kb: 1, kbD: 0, kf: 1, kfD: 0 };
  * so that a bank is often at a quarter's more or less of its width and never beyond it. `n` and `nD` are the noise and its slope; left in `SHARE`.
  */
 const SHARE = { v: 0, d: 0 };
-function bankShareInto(n: number, nD: number): void {
-  const u = BANK_GAIN * n;
+function bankShareInto(n: number, nD: number, gain: number): void {
+  const u = gain * n;
   if (u >= 1 || u <= -1) {
     SHARE.v = u < 0 ? -1 : 1;
     SHARE.d = 0;
@@ -571,13 +574,13 @@ function bankShareInto(n: number, nD: number): void {
   }
   const u2 = u * u;
   SHARE.v = (u * (15 + u2 * (-10 + 3 * u2))) / 8;
-  SHARE.d = ((15 * (1 - u2) * (1 - u2)) / 8) * BANK_GAIN * nD;
+  SHARE.d = ((15 * (1 - u2) * (1 - u2)) / 8) * gain * nD;
 }
 
 /** The wander of the dredged channel's and the basin's bank on side `sg` of valley `v`, `s` metres inland, with `hw` and `hwD` the harbour's hold (`PRO.hw`). Left in `BANK`. */
 function channelBankInto(v: Valley, s: number, sg: number, hw: number, hwD: number): void {
   lineFbmInto(s / BANK_CHANNEL_WAVELENGTH, v.salt ^ SALT_BANK ^ (sg > 0 ? 0x5a5a : 0xa5a5), BANK_OCTAVES);
-  bankShareInto(LINE.v, LINE.d / BANK_CHANNEL_WAVELENGTH);
+  bankShareInto(LINE.v, LINE.d / BANK_CHANNEL_WAVELENGTH, BANK_GAIN);
   const n = SHARE.v;
   const nD = SHARE.d;
   BANK.kc = 1 + BANK_CHANNEL * n;
@@ -589,7 +592,7 @@ function channelBankInto(v: Valley, s: number, sg: number, hw: number, hwD: numb
 /** The wander of the floor's half-width on side `sg` of valley `v`, `s` metres inland: `kf` in [1 - BANK_FLOOR, 1]. Left in `BANK`. */
 function floorBankInto(v: Valley, s: number, sg: number): void {
   lineFbmInto(s / BANK_FLOOR_WAVELENGTH, v.salt ^ SALT_BANK_FLOOR ^ (sg > 0 ? 0x5a5a : 0xa5a5), BANK_OCTAVES);
-  bankShareInto(LINE.v, LINE.d / BANK_FLOOR_WAVELENGTH);
+  bankShareInto(LINE.v, LINE.d / BANK_FLOOR_WAVELENGTH, BANK_FLOOR_GAIN);
   BANK.kf = 1 - BANK_FLOOR * (0.5 + 0.5 * SHARE.v);
   BANK.kfD = -BANK_FLOOR * 0.5 * SHARE.d;
 }

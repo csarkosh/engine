@@ -296,3 +296,38 @@ describe("the river above the head of tide", () => {
 });
 
 void NARROWS_HALF;
+
+// ---- The walls ---------------------------------------------------------------------------------
+describe("the valley's walls", () => {
+  it("have no scarp across their grain: the floor's edge, where the wall starts, never moves faster than the axis can (0.5 a metre), where the banks' noise and the width beyond the head of tide sheared it by 4 a metre", () => {
+    // The foot of the wall: the point across the valley where the floor's window is half open, on ground that is 500 m everywhere (so the wall is the window's alone).
+    let steepest = 0;
+    let n = 0;
+    const r = resolveValleys({ harbour: false });
+    for (const seed of [20261121, 7, 42, 1, 99]) {
+      for (const k of [1, 2, -1]) {
+        const v = makeValley(seed, k, valleyZOf(seed, k, 0, r), -400, 85, r);
+        const head = v.sb + v.le;
+        let previous = NaN;
+        for (let s = v.sb + 700; s < head + 9000; s += 10) {
+          axisInto(v, s);
+          profileInto(v, s);
+          const half = 0.5 * (500 + PRO.fl);
+          let lo = 0;
+          let hi = 1900;
+          for (let i = 0; i < 30; i++) {
+            const mid = 0.5 * (lo + hi);
+            if (valleyInto(v, v.cx + s, AXIS.a + mid, 400, 0, 500, 0, 0) && VALLEYED.h < half) lo = mid;
+            else hi = mid;
+          }
+          const edge = AXIS.a + lo;
+          if (!Number.isNaN(previous)) { steepest = Math.max(steepest, Math.abs(edge - previous) / 10); n++; }
+          previous = edge;
+        }
+      }
+    }
+    expect(n).toBeGreaterThan(13000);
+    // Measured 4.14 before and 0.52 now: the axis's own wobble (slope up to 0.48) and a little more.
+    expect(steepest).toBeLessThan(0.6);
+  }, timeLimit(120_000));
+});
