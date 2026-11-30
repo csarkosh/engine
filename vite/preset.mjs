@@ -165,12 +165,112 @@ export function engineCodeAhead() {
   };
 }
 
+/** The id of the page's block naming the load manifest (`src/game/loadManifest.ts` reads it by the same id). */
+export const LOAD_MANIFEST_ID = 'engine-load-manifest';
+
+/** Stands for the manifest's address in the page until the build has named the file. */
+const MANIFEST_PLACEHOLDER = '__ENGINE_LOAD_MANIFEST__';
+
+/**
+ * The kind of the file at `path`, from its name alone: `code`, `worker`, `decoder`, `model`, `texture`,
+ * `sound`, `video` or `other`. `src/game/loadManifest.ts` holds the same rule for the page.
+ *
+ * @param {string} path
+ * @returns {"code" | "worker" | "decoder" | "model" | "texture" | "sound" | "video" | "other"}
+ */
+export function fileKind(path) {
+  const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
+  const ext = extname(name);
+  if (ext === '.wasm') return 'decoder';
+  if (ext === '.js' || ext === '.mjs') {
+    if (/transcoder|decoder|basis/.test(name)) return 'decoder';
+    return /worker/.test(name) ? 'worker' : 'code';
+  }
+  if (ext === '.glb' || ext === '.gltf') return 'model';
+  if (['.ktx2', '.basis', '.webp', '.png', '.jpg', '.jpeg', '.avif'].includes(ext)) return 'texture';
+  if (['.mp3', '.ogg', '.wav', '.m4a', '.opus'].includes(ext)) return 'sound';
+  if (ext === '.mp4' || ext === '.webm') return 'video';
+  return 'other';
+}
+
+/**
+ * Writes a manifest of every file a build emits, for the page to know before loading what a visit
+ * downloads (`src/game/loadManifest.ts`): each file's built size and kind, and the game's load set per
+ * quality tier. The set names source files as the game knows them (`client/assets/models/oak.glb`); the
+ * manifest holds their built names. Every file of code and every worker is in every tier's set without
+ * being named, and a video is in none. A name the build does not have fails the build. The manifest does
+ * not list itself, the page, source maps or `sw.js`. The page's block of JSON names the hashed manifest.
+ * A development server has no bundle and writes none.
+ *
+ * @param {{ loadSet?: { low?: string[], medium?: string[], high?: string[] } }} options
+ * @returns {import("vite").Plugin}
+ */
+export function engineLoadManifest(options) {
+  let base = '/';
+  const loadSet = options?.loadSet ?? {};
+  return {
+    name: 'engine-load-manifest',
+    enforce: 'post',
+    configResolved(config) {
+      base = config.base;
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, ctx) {
+        if (ctx.bundle === undefined) return undefined;
+        // The manifest is not yet named when the page is written; `generateBundle` fills the address in.
+        const json = JSON.stringify({ url: `${base}${MANIFEST_PLACEHOLDER}` });
+        return [{ tag: 'script', attrs: { type: 'application/json', id: LOAD_MANIFEST_ID }, children: json, injectTo: 'head' }];
+      },
+    },
+    generateBundle(_output, bundle) {
+      /** @type {Record<string, { bytes: number, kind: ReturnType<typeof fileKind> }>} */
+      const files = {};
+      /** Built names by source name. @type {Map<string, string>} */
+      const bySource = new Map();
+      /** @type {string[]} */
+      const always = [];
+      for (const [key, file] of Object.entries(bundle)) {
+        const name = file.fileName ?? key;
+        if (name === 'sw.js' || /\.(html|map)$/.test(name) || /(^|\/)load-manifest[^/]*\.json$/.test(name)) continue;
+        const content = file.type === 'chunk' ? file.code : file.source;
+        const kind = fileKind(name);
+        files[name] = { bytes: Buffer.byteLength(content), kind };
+        if (kind === 'code' || kind === 'worker') always.push(name);
+        bySource.set(name, name);
+        for (const original of file.originalFileNames ?? []) bySource.set(original, name);
+      }
+      /** @param {string[] | undefined} wanted */
+      const tier = (wanted) => {
+        const set = new Set(always);
+        for (const source of wanted ?? []) {
+          const built = bySource.get(source);
+          if (built === undefined) this.error(`engine-load-manifest: the load set names "${source}", which the build did not emit`);
+          else if (files[built]?.kind !== 'video') set.add(built);
+        }
+        return Object.keys(files).filter((name) => set.has(name));
+      };
+      const load = { low: tier(loadSet.low), medium: tier(loadSet.medium), high: tier(loadSet.high) };
+      const manifest = { version: 1, files, load };
+      const ref = this.emitFile({ type: 'asset', name: 'load-manifest.json', source: JSON.stringify(manifest) });
+      const address = `${base}${this.getFileName(ref)}`;
+      for (const file of Object.values(bundle)) {
+        if (file.type !== 'asset' || !String(file.fileName).endsWith('.html')) continue;
+        const text = typeof file.source === 'string' ? file.source : Buffer.from(file.source).toString('utf8');
+        if (text.includes(MANIFEST_PLACEHOLDER)) file.source = text.replaceAll(`${base}${MANIFEST_PLACEHOLDER}`, address);
+      }
+    },
+  };
+}
+
 /**
  * The engine's part of a game's Vite config.
  *
+ * @param {{ loadManifest?: { loadSet?: { low?: string[], medium?: string[], high?: string[] } } }} [options]
+ *   `loadManifest` adds the load manifest plugin; without it the preset is exactly what it was.
  * @returns {import("vite").UserConfig}
  */
-export function enginePreset() {
+export function enginePreset(options) {
   return {
     define: {
       // The version of Babylon Lite the page is drawn with, as the engine pins it: the fork's tag,
@@ -185,6 +285,6 @@ export function enginePreset() {
     optimizeDeps: { exclude: ['@csarkosh/engine'] },
     // And vitest, which leaves an installed package's modules untransformed, transforms the engine's.
     test: { server: { deps: { inline: [/@csarkosh\/engine/] } } },
-    plugins: [enginePublic(), engineCodeAhead()],
+    plugins: [enginePublic(), engineCodeAhead(), ...(options?.loadManifest === undefined ? [] : [engineLoadManifest(options.loadManifest)])],
   };
 }
