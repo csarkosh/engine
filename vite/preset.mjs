@@ -235,8 +235,8 @@ export function fileKind(path, decoders) {
  * Writes a manifest of every file a build emits, for the page to know before loading what a visit
  * downloads (`src/game/loadManifest.ts`): each file's built size and kind, and the game's load set per
  * quality tier. The set names source files as the game knows them (`client/assets/models/oak.glb`); the
- * manifest holds their built names. Every file of code, every worker and every file of the texture decoder is in every tier's set without
- * being named, and a video is in none. A name the build does not have fails the build. The manifest does
+ * manifest holds their built names. Every file of code and every worker is in every tier's set without being named,
+ * and a video or a file of the texture decoder is in none (it is listed, so a prune keeps it). A name the build does not have fails the build. The manifest does
  * not list itself, the page, source maps or `sw.js`. The page's block of JSON names the hashed manifest.
  * A development server has no bundle and writes none.
  *
@@ -275,7 +275,9 @@ export function engineLoadManifest(options, decoders) {
         const content = file.type === 'chunk' ? file.code : file.source;
         const kind = fileKind(name, decoders);
         files[name] = { bytes: Buffer.byteLength(content), kind };
-        if (kind === 'code' || kind === 'worker' || kind === 'decoder') always.push(name);
+        // The decoder's files are listed, so a prune keeps them, but are in no tier's set: a visit fetches only those its
+        // GPU's format needs, some from workers the page never sees, so a download that waited on all would never end.
+        if (kind === 'code' || kind === 'worker') always.push(name);
         bySource.set(name, name);
         for (const original of file.originalFileNames ?? []) bySource.set(original, name);
       }
@@ -285,7 +287,7 @@ export function engineLoadManifest(options, decoders) {
         for (const source of wanted ?? []) {
           const built = bySource.get(source);
           if (built === undefined) this.error(`engine-load-manifest: the load set names "${source}", which the build did not emit`);
-          else if (files[built]?.kind !== 'video') set.add(built);
+          else if (files[built]?.kind !== 'video' && files[built]?.kind !== 'decoder') set.add(built);
         }
         return Object.keys(files).filter((name) => set.has(name));
       };

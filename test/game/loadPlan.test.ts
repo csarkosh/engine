@@ -9,8 +9,9 @@ const manifest = (): LoadManifest => ({
     b: { bytes: 20, kind: "model" },
     c: { bytes: 30, kind: "texture" },
     v: { bytes: 9000, kind: "video" },
+    d: { bytes: 700, kind: "decoder" },
   },
-  load: { low: ["a"], medium: ["a", "b"], high: ["a", "b", "c", "v"] },
+  load: { low: ["a"], medium: ["a", "b"], high: ["a", "b", "c", "v", "d"] },
 });
 
 describe("loadPlan", () => {
@@ -27,6 +28,11 @@ describe("loadPlan", () => {
   it("never counts a video", () => {
     const plan = loadPlan(manifest(), "high", new Set());
     expect(plan.files.has("v")).toBe(false);
+    expect(plan.total).toBe(60);
+  });
+  it("never counts a file of the texture decoder, which a visit fetches only in part and partly unseen", () => {
+    const plan = loadPlan(manifest(), "high", new Set());
+    expect(plan.files.has("d")).toBe(false);
     expect(plan.total).toBe(60);
   });
 });
@@ -52,5 +58,15 @@ describe("download meter", () => {
     meter.complete("b");
     meter.complete("nope");
     expect(meter.view().loaded).toBe(20);
+  });
+  it("counts through its functions handed on detached, as a link's listeners", () => {
+    const meter = createDownloadMeter(loadPlan(manifest(), "medium", new Set()));
+    const { received, complete, view } = meter;
+    received("b", 4);
+    expect(() => complete("a")).not.toThrow();
+    expect(view()).toEqual({ loaded: 14, total: 30 });
+    const listeners: ((path: string) => void)[] = [complete];
+    listeners[0]!("b");
+    expect(meter.view().loaded).toBe(30);
   });
 });

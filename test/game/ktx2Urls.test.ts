@@ -49,7 +49,7 @@ describe("the texture decoder's files", () => {
       expect(url).not.toBe(`/game/assets/${bare}`);
       expect(url.endsWith(bare.slice(bare.lastIndexOf(".")))).toBe(true);
     }
-    // The manifest plugin classes them as decoders, in every tier, and no other chunk of code.
+    // The manifest plugin classes them as decoders, lists them in no tier (a visit fetches only some), and no other chunk of code.
     const manifestPlugin = plugins.find((p) => p.name === "engine-load-manifest") as unknown as {
       generateBundle: (this: unknown, o: unknown, b: unknown) => void;
     };
@@ -64,9 +64,10 @@ describe("the texture decoder's files", () => {
     for (const url of Object.values(urls)) {
       const name = url.slice("/game/".length);
       expect(manifest.files[name]?.kind).toBe("decoder");
-      for (const tier of ["low", "medium", "high"]) expect(manifest.load[tier]).toContain(name);
+      for (const tier of ["low", "medium", "high"]) expect(manifest.load[tier]).not.toContain(name);
     }
     expect(manifest.files["assets/index-a1.js"]?.kind).toBe("code");
+    for (const tier of ["low", "medium", "high"]) expect(manifest.load[tier]).toEqual(["assets/index-a1.js"]);
   });
 
   it("keeps today's unhashed files without the option", () => {

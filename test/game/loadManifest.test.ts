@@ -22,8 +22,8 @@ const fakeBundle = () => ({
 });
 
 /** Runs the plugin's `generateBundle` over `bundle`, returning what it emitted and what it failed with. */
-function build(options: Parameters<typeof engineLoadManifest>[0], bundle: Record<string, unknown>) {
-  const plugin = engineLoadManifest(options);
+function build(options: Parameters<typeof engineLoadManifest>[0], bundle: Record<string, unknown>, decoders?: ReadonlySet<string>) {
+  const plugin = engineLoadManifest(options, decoders);
   const emitted: Emitted[] = [];
   const errors: string[] = [];
   const context = {
@@ -113,11 +113,19 @@ describe("the build's load manifest", () => {
     expect(page.source).toContain('"url":"/assets/load-files-9z.json"');
   });
 
-  it("puts the texture decoder's files in every tier's set", () => {
-    const bundle = { ...fakeBundle(), "libs/ktx2/msc_basis_transcoder.wasm": asset("libs/ktx2/msc_basis_transcoder.wasm", 700), "assets/basis-xx.js": chunk("assets/basis-xx.js", 5) };
-    const { manifest } = build({}, bundle);
+  it("lists the texture decoder's files, so a prune keeps them, but puts them in no tier's set", () => {
+    const bundle = {
+      ...fakeBundle(),
+      "libs/ktx2/msc_basis_transcoder.wasm": asset("libs/ktx2/msc_basis_transcoder.wasm", 700),
+      "assets/uastc_bc7-h1.wasm": asset("assets/uastc_bc7-h1.wasm", 300, ["uastc_bc7.wasm"]),
+      "assets/basis-xx.js": chunk("assets/basis-xx.js", 5),
+    };
+    const { manifest } = build({ loadSet: { high: ["uastc_bc7.wasm"] } }, bundle, new Set(["assets/uastc_bc7-h1.wasm"]));
+    expect(manifest.files["libs/ktx2/msc_basis_transcoder.wasm"]).toEqual({ bytes: 700, kind: "decoder" });
+    expect(manifest.files["assets/uastc_bc7-h1.wasm"]).toEqual({ bytes: 300, kind: "decoder" });
     for (const tier of ["low", "medium", "high"]) {
-      expect(manifest.load[tier]).toContain("libs/ktx2/msc_basis_transcoder.wasm");
+      expect(manifest.load[tier]).not.toContain("libs/ktx2/msc_basis_transcoder.wasm");
+      expect(manifest.load[tier]).not.toContain("assets/uastc_bc7-h1.wasm");
       expect(manifest.load[tier]).toContain("assets/basis-xx.js");
     }
     expect(manifest.files["assets/basis-xx.js"].kind).toBe("code");
