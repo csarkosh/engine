@@ -214,14 +214,16 @@ describe("valleyGroundOver, for a game's site", () => {
         const coast = -(world.variant.coastDistance as (s: number, x: number, z: number) => number)(seed, 0, z);
         const x = coast + (rand() - 0.3) * (i % 2 === 0 ? 1500 : 12000);
         const c = world.olympic.coastGround(seed, x, z);
-        const over = world.olympic.valleyGroundOver(seed, x, z, c.u, c.uDz, c.ground);
+        const valleyOnly = world.olympic.valleyGroundOver(seed, x, z, c.u, c.uDz, c.ground);
+        // The pad of the bend where the road inland leaves the highway is the next stage of the sample (`valleyPadOver`).
+        const over = world.olympic.valleyPadOver(seed, x, z, valleyOnly);
         // Not where the road inland is cut into it (the sample has its corridor over the valley's ground, and `valleyGroundOver` is the valley's stage alone).
         const inland = world.olympic.inlandRoadFrameAt(seed, x, z);
         if (Math.abs(c.u) >= 36 && (inland === null || Math.abs(inland.u) >= 31)) {
           const s = world.sample(seed, x, z);
           expect(Object.is(over.h, s.h) && Object.is(over.dx, s.dx) && Object.is(over.dz, s.dz)).toBe(true);
         }
-        if (over === c.ground) same++;
+        if (valleyOnly === c.ground) same++;
         else moved++;
       }
     }
@@ -240,7 +242,7 @@ describe("valleyGroundOver, for a game's site", () => {
         const z = (world.olympic.valleyZAt(seed, k) as number) + (rand() - 0.5) * 900;
         const x = world.olympic.roadCenterX(seed, z) + (rand() - 0.5) * 70;
         const c = world.olympic.coastGround(seed, x, z);
-        const over = world.olympic.valleyGroundOver(seed, x, z, c.u, c.uDz, c.ground);
+        const over = world.olympic.valleyPadOver(seed, x, z, world.olympic.valleyGroundOver(seed, x, z, c.u, c.uDz, c.ground));
         const cut = world.olympic.roadCorridorOverD(seed, z, c.u, c.uDz, over);
         const s = world.sample(seed, x, z);
         // The road inland leaves the highway at the end of the span, and its corridor is over the highway's there.

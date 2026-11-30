@@ -239,6 +239,23 @@ export const ROAD_JOIN = 220;
 export const ROAD_START_FADE = 30;
 export const ROAD_RIVER_CLEAR = 12;
 export const ROAD_HOLD_SOFT = 10;
+/**
+ * The pad where the road inland leaves the highway (`padInto`): the ground between the two roads is cut to a cone at the roads' grade, rising `PAD_SLOPE` m across for each metre up from the
+ * distance `PAD_FLAT` m from the farther road, so no hill is left standing in the bend. It reads the highway's frame within `PAD_REACH` m, and the road inland's from `PAD_BACK` m before its start.
+ * `PAD_SOFT` softens the farther-road distance, `PAD_SOFT_Q` its start, `PAD_SOFT_H` the cut's edge.
+ */
+export const PAD_REACH = 240;
+export const PAD_BACK = 300;
+/** Seaward of the highway the pad has no say: it is nothing beyond this far west of the highway's centre, and rises to whole 24 m inside it. */
+export const PAD_WEST = 34;
+/** The pad acts in full to this far from the farther road and not at all from `PAD_FADE_HI`: a hill is cut, a valley's wall is not. */
+export const PAD_FADE_LO = 150;
+export const PAD_FADE_HI = 230;
+export const PAD_FLAT = 58;
+export const PAD_SLOPE = 3;
+export const PAD_SOFT = 6;
+export const PAD_SOFT_Q = 6;
+export const PAD_SOFT_H = 3;
 /** The road's table (`roadInto`): a knot every this many metres. */
 export const ROAD_KNOT = 16;
 /** How much farther than the wander's amplitude the held river may stand from the axis, toward the side away from the road (m): the search window's allowance. */
@@ -429,6 +446,16 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_ROAD_RIVER_CLEAR: ROAD_RIVER_CLEAR,
   VALLEYS_ROAD_HOLD_SOFT: ROAD_HOLD_SOFT,
   VALLEYS_ROAD_KNOT: ROAD_KNOT,
+  VALLEYS_PAD_REACH: PAD_REACH,
+  VALLEYS_PAD_BACK: PAD_BACK,
+  VALLEYS_PAD_WEST: PAD_WEST,
+  VALLEYS_PAD_FADE_LO: PAD_FADE_LO,
+  VALLEYS_PAD_FADE_HI: PAD_FADE_HI,
+  VALLEYS_PAD_FLAT: PAD_FLAT,
+  VALLEYS_PAD_SLOPE: PAD_SLOPE,
+  VALLEYS_PAD_SOFT: PAD_SOFT,
+  VALLEYS_PAD_SOFT_Q: PAD_SOFT_Q,
+  VALLEYS_PAD_SOFT_H: PAD_SOFT_H,
   VALLEYS_RIVER_HOLD_EXTRA: RIVER_HOLD_EXTRA,
   VALLEYS_LOOK_LIFT: LOOK_LIFT,
   VALLEYS_LOOK_MUD: LOOK_MUD,
@@ -1509,6 +1536,74 @@ export function roadInto(v: Valley, s: number): boolean {
   ROAD.g = g0 * (1 - 3 * t2 + 2 * t3) + g1 * (t - 2 * t2 + t3) + q0 * (3 * t2 - 2 * t3) + q1 * (-t2 + t3);
   ROAD.gD = (g0 * (-6 * t + 6 * t2) + g1 * (1 - 4 * t + 3 * t2) + q0 * (6 * t - 6 * t2) + q1 * (-2 * t + 3 * t2)) / h;
   ROAD.s0 = s0;
+  return true;
+}
+
+/** Where `padInto` leaves the ground with the pad cut into it. Read at once. */
+export const PADDED = { h: 0, dx: 0, dz: 0 };
+
+/**
+ * The pad of the bend where the road inland leaves the coast highway, laid over the ground `(h, dx, dz)` before either road's corridor: the ground is cut down to a cone (`PAD_SLOPE` m across for each metre of
+ * rise) standing on the roads' mean grade, rising from `PAD_FLAT` m out of the farther of the two roads' centre lines (a softened max of their perpendicular distances, so it is nowhere near both and
+ * the pad is local to the bend by itself), and left alone where it is above the ground (a soft minimum, C2); the cut fades out between `PAD_FADE_LO` and `PAD_FADE_HI` m from the farther road, so a hill is cut and a valley's wall is not. `uH`, `uHDz` and `gH`, `gHDz` are the highway's frame and grade at `z`. The road inland's centre line
+ * is carried straight back from its start for the `PAD_BACK` m before it. Returns false, writing nothing, where the ground is under the cone (or the point is out of reach); true after leaving the ground in `PADDED`.
+ * Writes `ROAD` (through `roadInto`, which may make a table chunk), `POS` and `PADDED`.
+ */
+export function padInto(v: Valley, x: number, z: number, uH: number, uHDz: number, gH: number, gHDz: number, h: number, dx: number, dz: number): boolean {
+  const span = v.span;
+  if (span === null) return false;
+  if (uH >= PAD_REACH || uH <= -PAD_WEST) return false;
+  smootherstepInto(-PAD_WEST, -PAD_WEST + 24, uH);
+  const wu = STEP.v;
+  const wuX = STEP.d;
+  const wuZ = STEP.d * uHDz;
+  const s = x - v.cx;
+  const s0 = (v.side > 0 ? span.xB : span.xA) - v.cx;
+  if (s < s0 - PAD_BACK) return false;
+  let zc: number;
+  let m: number;
+  let zcDD: number;
+  let g: number;
+  let gD: number;
+  if (s >= s0) {
+    roadInto(v, s);
+    zc = ROAD.zc; m = ROAD.zcD; zcDD = ROAD.zcDD; g = ROAD.g; gD = ROAD.gD;
+  } else {
+    roadInto(v, s0);
+    const e = s - s0;
+    m = ROAD.zcD; zcDD = 0; zc = ROAD.zc + m * e; g = ROAD.g + ROAD.gD * e; gD = ROAD.gD;
+  }
+  const q = 1 / Math.sqrt(1 + m * m);
+  const w = z - zc;
+  const uI = w * q;
+  const uIDx = -m * q - w * m * zcDD * q * q * q;
+  const dH = Math.sqrt(uH * uH + 1);
+  const dHx = uH / dH;
+  const dHz = (uH * uHDz) / dH;
+  const dI = Math.sqrt(uI * uI + 1);
+  const dIx = (uI * uIDx) / dI;
+  const dIz = (uI * q) / dI;
+  const diff = dH - dI;
+  const sq = Math.sqrt(diff * diff + PAD_SOFT * PAD_SOFT);
+  const far = 0.5 * (dH + dI + sq);
+  const farX = 0.5 * (dHx + dIx + (diff * (dHx - dIx)) / sq);
+  const farZ = 0.5 * (dHz + dIz + (diff * (dHz - dIz)) / sq);
+  if (far >= PAD_FADE_HI) return false;
+  smootherstepInto(PAD_FADE_LO, PAD_FADE_HI, far);
+  const wt0 = 1 - STEP.v;
+  const wt = wt0 * wu;
+  const wtX = -STEP.d * farX * wu + wt0 * wuX;
+  const wtZ = -STEP.d * farZ * wu + wt0 * wuZ;
+  smoothPosInto(far - PAD_FLAT, PAD_SOFT_Q);
+  const cap = 0.5 * (gH + g) + POS.v / PAD_SLOPE;
+  const capX = 0.5 * gD + (POS.d * farX) / PAD_SLOPE;
+  const capZ = 0.5 * gHDz + (POS.d * farZ) / PAD_SLOPE;
+  smoothPosInto(h - cap, PAD_SOFT_H);
+  if (POS.v === 0) return false;
+  const cut = POS.v;
+  PADDED.h = h - wt * cut;
+  PADDED.dx = dx - wt * POS.d * (dx - capX) - cut * wtX;
+  PADDED.dz = dz - wt * POS.d * (dz - capZ) - cut * wtZ;
   return true;
 }
 

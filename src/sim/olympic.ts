@@ -44,7 +44,7 @@ import { NO_FEATURE_MASK, type FeatureMask } from "./features.js";
 import { beachTunables, resolveShape } from "./beach.js";
 import { bayMaskInto, BAY, beachShapeInto, SHAPE_HI, SHAPE_LO, SHAPED } from "./beachShape.js";
 import {
-  CHANNEL_REACH, LOOK, LOOK_LIFT, LOOK_MASK, LOOK_STAMP, ROAD, ROADED, roadInto, roadStageInto, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, lookInto, lookMaskInto, makeValley, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
+  CHANNEL_REACH, LOOK, LOOK_LIFT, LOOK_MASK, LOOK_STAMP, ROAD, ROADED, PADDED, PAD_REACH, PAD_WEST, padInto, roadInto, roadStageInto, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, lookInto, lookMaskInto, makeValley, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
   type ResolvedValleys, type Valley, type ValleyOptions,
 } from "./valleys.js";
 import { MOUTH_HALF } from "./valleyCalm.js";
@@ -1272,6 +1272,16 @@ function olympicSample(seed: number, x: number, z: number): TerrainSample {
     sDx = placed.dx;
     sDz = placed.dz;
   }
+  // The pad of the bend where the road inland leaves the highway: the hill between the two roads cut to a cone at their grade, under both corridors.
+  if (valley !== null && u < PAD_REACH && u > -PAD_WEST) {
+    gradeFor(seed, z);
+    if (padInto(valley, x, z, u, uDz, GRADE.h, GRADE.dz, sH, sDx, sDz)) {
+      sH = PADDED.h;
+      sDx = PADDED.dx;
+      sDz = PADDED.dz;
+      placed = null;
+    }
+  }
   if (!corridorOver(seed, valley, z, u, uDz, sH, sDx, sDz)) {
     // The road inland, the last stage, over whatever the coast made (a valley is the only place it is).
     if (valley !== null && roadStageInto(valley, x, z, sH, sDx, sDz)) return { h: ROADED.h, dx: ROADED.dx, dz: ROADED.dz };
@@ -1296,6 +1306,22 @@ export function valleyGroundOver(seed: number, x: number, z: number, u: number, 
   const d = x - FRAME.coastlineX;
   if (!valleyInto(valley, x, z, d, FRAME.dDz, ground.h, ground.dx, ground.dz)) return ground;
   return { h: VALLEYED.h, dx: VALLEYED.dx, dz: VALLEYED.dz };
+}
+
+/**
+ * `ground` (the valley's ground over the coast's, `valleyGroundOver`'s) with the pad of the bend where the road inland leaves the highway cut into it, as the sample cuts it: the last of the ground's stages
+ * before the highway's and the road inland's corridors. `ground` itself where the pad does nothing (nearly everywhere: it is local to the bend, and only a hill between the two roads is cut).
+ */
+export function valleyPadOver(seed: number, x: number, z: number, ground: TerrainSample): TerrainSample {
+  const valley = valleyNear(seed, z);
+  if (valley === null) return ground;
+  frameFor(seed, z);
+  const uH = x - FRAME.coastlineX - ROAD_OFFSET.dr;
+  if (uH >= PAD_REACH || uH <= -PAD_WEST) return ground;
+  const uDz = FRAME.dDz - ROAD_OFFSET.drDz;
+  gradeFor(seed, z);
+  if (!padInto(valley, x, z, uH, uDz, GRADE.h, GRADE.dz, ground.h, ground.dx, ground.dz)) return ground;
+  return { h: PADDED.h, dx: PADDED.dx, dz: PADDED.dz };
 }
 
 /**
