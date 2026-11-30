@@ -15,9 +15,11 @@ export type ReadoutStep = "check" | "download" | "graphics" | "build";
 /** Whether a step is finished, running, or yet to start. */
 export type StepState = "done" | "now" | "waiting";
 
-/** What the readout is told. `name` is the game's short name, for the building step's label. */
+/** What the readout is told. `name` is the game's short name, for the building step's label (`Building <name>`). */
 export interface ReadoutInput {
   name: string;
+  /** The download step's label, in the game's words ("Downloading the town"): the engine has none of its own. */
+  downloadLabel: string;
   /** Whether the check for a newer version is still running. */
   checking: boolean;
   /** How long the check has taken, or took. A check under 500 ms is not worth a line. */
@@ -31,8 +33,12 @@ export interface ReadoutInput {
    * `skip` leaves the step out.
    */
   graphics: { made: number; total: number | null; done: boolean; estimate: number | null; skip: boolean };
-  /** The world's building: units done of units to do. */
-  build: { done: number; total: number };
+  /**
+   * The world's building: units done of units to do; null while its total is not yet known (`LoadFeed.built` tells
+   * nothing before it is fixed). Null, the step is shown unfinished with no count and moves the bar not at all; it
+   * keeps its place in the bar all the same (`createReadout`), so its share is filled in once the total comes.
+   */
+  build: { done: number; total: number } | null;
 }
 
 /** One line of the readout. */
@@ -86,7 +92,7 @@ function compute(input: ReadoutInput, latched: readonly WeightedStep[] | null): 
     const finished = dl.loaded >= dl.total;
     rows.push({
       step: "download",
-      label: "Downloading the town",
+      label: input.downloadLabel,
       detail: `${megabyteNumber(Math.min(dl.loaded, dl.total))} of ${megabytes(dl.total)}`,
       finished,
       share: finished ? 1 : fraction(dl.loaded, dl.total),
@@ -109,13 +115,13 @@ function compute(input: ReadoutInput, latched: readonly WeightedStep[] | null): 
     });
   }
   const b = input.build;
-  const buildDone = b.total <= 0 || b.done >= b.total;
+  const buildDone = b !== null && (b.total <= 0 || b.done >= b.total);
   rows.push({
     step: "build",
     label: `Building ${input.name}`,
-    detail: `${b.total > 0 ? Math.min(b.done, b.total) : b.done} of ${b.total}`,
+    detail: b === null ? "" : `${b.total > 0 ? Math.min(b.done, b.total) : b.done} of ${b.total}`,
     finished: buildDone,
-    share: buildDone ? 1 : fraction(b.done, b.total),
+    share: b === null ? 0 : buildDone ? 1 : fraction(b.done, b.total),
   });
 
   let nowSet = false;
@@ -152,6 +158,8 @@ export function readoutView(input: ReadoutInput): Readout {
  * A readout that remembers. The steps its bar is weighted by, and their shares, are fixed by its first
  * call, so a line appearing or vanishing mid-load never makes the bar jump (a fixed step that leaves
  * counts as complete; a step that was not there at first carries no weight). The bar never moves back.
+ * The building step is always among them, its total known or not: one still null at the first call holds
+ * its fixed share at nothing done, and fills it as its count comes, so no share is renormalised after.
  */
 export function createReadout(): (input: ReadoutInput) => Readout {
   let bar = 0;

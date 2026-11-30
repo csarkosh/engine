@@ -11,6 +11,7 @@ import {
 
 const base = (): ReadoutInput => ({
   name: "Port Ashton",
+  downloadLabel: "Downloading the town",
   checking: false,
   checkMs: 2000,
   download: { loaded: 0, total: 117_000_000 },
@@ -27,6 +28,33 @@ describe("readout", () => {
       "Preparing the graphics",
       "Building Port Ashton",
     ]);
+  });
+  it("labels the download in the game's words", () => {
+    expect(readoutView({ ...base(), downloadLabel: "Fetching the valley" }).lines.find((l) => l.step === "download")?.label).toBe("Fetching the valley");
+  });
+  it("shows a building step whose total is not yet known as unfinished, with no count, and moving the bar not at all", () => {
+    const view = readoutView({ ...base(), checkMs: 0, download: null, graphics: { ...base().graphics, skip: true }, build: null });
+    expect(view.lines).toEqual([{ step: "build", label: "Building Port Ashton", detail: "", state: "now" }]);
+    expect(view.bar).toBe(0);
+    const after = readoutView({ ...base(), checking: true, build: null }).lines.find((l) => l.step === "build");
+    expect([after?.state, after?.detail]).toEqual(["waiting", ""]);
+    // Every other step done, the bar still waits on the building.
+    const rest = readoutView({ ...base(), download: { loaded: 117_000_000, total: 117_000_000 }, graphics: { made: 310, total: 310, done: true, estimate: null, skip: false }, build: null });
+    expect(rest.bar).toBeCloseTo(0.75, 5);
+    expect(rest.lines.find((l) => l.step === "build")?.state).toBe("now");
+  });
+  it("keeps a building step latched while its total is unknown, and fills its share once it comes, never back and never jumping", () => {
+    const read = createReadout();
+    const graphics = { made: 0, total: null, done: false, estimate: null, skip: true };
+    const first = read({ ...base(), download: { loaded: 58_500_000, total: 117_000_000 }, graphics, build: null }).bar;
+    // Download 0.6 at half, build 0.25 unknown: weighted over 0.85 from the first.
+    expect(first).toBeCloseTo(0.3 / 0.85, 5);
+    const done = { loaded: 117_000_000, total: 117_000_000 };
+    expect(read({ ...base(), download: done, graphics, build: null }).bar).toBeCloseTo(0.6 / 0.85, 5);
+    // The total comes with nothing built: the bar stands where it was.
+    expect(read({ ...base(), download: done, graphics, build: { done: 0, total: 40 } }).bar).toBeCloseTo(0.6 / 0.85, 5);
+    expect(read({ ...base(), download: done, graphics, build: { done: 20, total: 40 } }).bar).toBeCloseTo((0.6 + 0.125) / 0.85, 5);
+    expect(read({ ...base(), download: done, graphics, build: { done: 40, total: 40 } }).bar).toBe(1);
   });
   it("writes sizes as people read them", () => {
     expect(megabytes(48_200_000)).toBe("48 MB");
