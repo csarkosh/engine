@@ -1349,7 +1349,7 @@ export function startShell<
       onConnectPanel: () => {
         opening?.connectPanel();
       },
-      deferClipmap: opening !== null,
+      deferClipmap: opening !== null && opening.deferClipmap !== false,
       loadFeed: loadFeeding,
       takePrepared: takeSampled,
       patchWork,

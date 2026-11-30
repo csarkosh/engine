@@ -69,6 +69,14 @@ export type Opening = {
    * is as it was.
    */
   told?(): ReadoutTold;
+  /**
+   * Whether the world's first clipmap is built a slice at a time under the opening (absent or true, as for every opening
+   * until now) so that a film plays through it, or at once as with no opening (false). In slices, the render loop, which
+   * the rest of the load runs from, starts only once the last slice is in, and the slices wait behind every other task the
+   * load puts on the page: on a desktop GPU this held Port Ashton's start back by 15 to 30 seconds. At once, the page
+   * stops for the one build instead.
+   */
+  readonly deferClipmap?: boolean;
   /** Before the engine is made: what the opening waits for first. */
   beforeEngine(): Promise<void>;
   /** Before the build, which stops the page while it runs. */
