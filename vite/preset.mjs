@@ -271,7 +271,7 @@ export function engineLoadManifest(options, decoders) {
       const always = [];
       for (const [key, file] of Object.entries(bundle)) {
         const name = file.fileName ?? key;
-        if (name === 'sw.js' || /\.(html|map)$/.test(name) || /(^|\/)load-manifest[^/]*\.json$/.test(name)) continue;
+        if (name === 'sw.js' || /\.(html|map)$/.test(name) || /(^|\/)load-files[^/]*\.json$/.test(name)) continue;
         const content = file.type === 'chunk' ? file.code : file.source;
         const kind = fileKind(name, decoders);
         files[name] = { bytes: Buffer.byteLength(content), kind };
@@ -291,7 +291,7 @@ export function engineLoadManifest(options, decoders) {
       };
       const load = { low: tier(loadSet.low), medium: tier(loadSet.medium), high: tier(loadSet.high) };
       const manifest = { version: 1, files, load };
-      const ref = this.emitFile({ type: 'asset', name: 'load-manifest.json', source: JSON.stringify(manifest) });
+      const ref = this.emitFile({ type: 'asset', name: 'load-files.json', source: JSON.stringify(manifest) });
       const address = `${base}${this.getFileName(ref)}`;
       for (const file of Object.values(bundle)) {
         if (file.type !== 'asset' || !String(file.fileName).endsWith('.html')) continue;

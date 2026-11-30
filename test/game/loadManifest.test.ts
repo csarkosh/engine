@@ -28,7 +28,7 @@ function build(options: Parameters<typeof engineLoadManifest>[0], bundle: Record
   const errors: string[] = [];
   const context = {
     emitFile: (file: Emitted) => (emitted.push(file), "ref1"),
-    getFileName: () => "assets/load-manifest-9z.json",
+    getFileName: () => "assets/load-files-9z.json",
     error: (message: string) => {
       errors.push(message);
       throw new Error(message);
@@ -47,7 +47,7 @@ function build(options: Parameters<typeof engineLoadManifest>[0], bundle: Record
 describe("the build's load manifest", () => {
   it("lists every emitted file with its built size and kind", () => {
     const { manifest, emitted } = build({}, fakeBundle());
-    expect(emitted[0]?.name).toBe("load-manifest.json");
+    expect(emitted[0]?.name).toBe("load-files.json");
     expect(manifest.version).toBe(1);
     expect(manifest.files).toEqual({
       "assets/index-a1.js": { bytes: 2400, kind: "code" },
@@ -91,7 +91,7 @@ describe("the build's load manifest", () => {
       "sw.js": chunk("sw.js", 10),
       "assets/index-a1.js.map": asset("assets/index-a1.js.map", 9),
       "index.html": asset("index.html", 300),
-      "assets/load-manifest-old.json": asset("assets/load-manifest-old.json", 5),
+      "assets/load-files-old.json": asset("assets/load-files-old.json", 5),
     };
     const { manifest } = build({}, bundle);
     expect(Object.keys(manifest.files)).not.toEqual(expect.arrayContaining(["sw.js"]));
@@ -109,8 +109,8 @@ describe("the build's load manifest", () => {
 
     const page = { type: "asset", fileName: "index.html", source: `<head><script id="engine-load-manifest">${tags[0]?.children}</script></head>` };
     const hook = plugin.generateBundle as unknown as (this: unknown, o: unknown, b: unknown) => void;
-    hook.call({ emitFile: () => "r", getFileName: () => "assets/load-manifest-9z.json", error: () => undefined }, {}, { "index.html": page });
-    expect(page.source).toContain('"url":"/assets/load-manifest-9z.json"');
+    hook.call({ emitFile: () => "r", getFileName: () => "assets/load-files-9z.json", error: () => undefined }, {}, { "index.html": page });
+    expect(page.source).toContain('"url":"/assets/load-files-9z.json"');
   });
 
   it("puts the texture decoder's files in every tier's set", () => {
@@ -139,7 +139,7 @@ describe("the build's load manifest", () => {
 describe("the runtime reader", () => {
   it("reads the manifest's address from the page", () => {
     const page = (text: string | null) => ({ getElementById: (id: string) => (id === "engine-load-manifest" && text !== null ? ({ textContent: text } as HTMLElement) : null) });
-    expect(loadManifestUrl(page('{"url":"/g/assets/load-manifest-a.json"}'))).toBe("/g/assets/load-manifest-a.json");
+    expect(loadManifestUrl(page('{"url":"/g/assets/load-files-a.json"}'))).toBe("/g/assets/load-files-a.json");
     expect(loadManifestUrl(page(null))).toBeNull();
     expect(loadManifestUrl(page(""))).toBeNull();
     expect(loadManifestUrl(page("not json"))).toBeNull();
