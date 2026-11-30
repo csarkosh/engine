@@ -273,6 +273,12 @@ export type WorldRenderer<S> = {
 };
 
 export type RendererOptions = {
+  /**
+   * Whether the game's walkers float in deep water (`Rules.floatsInWater`, `sim/float.ts`): the local camera then rides the
+   * sea's surface as it is drawn, with the bob of a body in water (`floatView.ts`). The game says it here and in its rules
+   * from one constant. Absent or false, the camera is as it was.
+   */
+  floatsInWater?: boolean;
   tier?: QualityTier;
   /** The game's look (`gameLook`): the paint, the far softening, the exposure, the palette and the weather and hour the renderer starts under. Absent, the engine's own (`ENGINE_LOOK`). */
   look?: GameLook;

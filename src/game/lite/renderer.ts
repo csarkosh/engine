@@ -398,7 +398,8 @@ import {
   type PluginUniformBlock, type RenderTaskBreak, type SceneContext, type SpotLight,
 } from "@babylonjs/lite";
 import { gameIdentity } from "../../identity.js";
-import { MAX_PLAYERS, PLAYER_EYE_OFFSET } from "../../sim/constants.js";
+import { MAX_PLAYERS, PLAYER_EYE_OFFSET, PLAYER_HALF } from "../../sim/constants.js";
+import { isFloating } from "../../sim/float.js";
 import type { Forest } from "../../sim/forest.js";
 import { FOG_DISTANCE } from "../../sim/forestConstants.js";
 import type { Level } from "../../sim/level.js";
@@ -460,6 +461,7 @@ import { createSyncJobs, finish, jobClockOf, stepSlices, syncJobsRecord, type Sy
 import { followRoadCentre, terrainTablesFor, type TerrainTables } from "../terrainTables.js";
 import { terrainCoverFor, terrainSurfaceUnder, terrainUniforms, type TerrainUniformInputs } from "../terrainUniforms.js";
 import { createViewBob } from "../viewBob.js";
+import { createFloatView, type FloatView } from "../floatView.js";
 import { wetSurfaceUnder } from "../weather.js";
 import { wingTime } from "../wingParams.js";
 import { WATER_ROWS, lakeWaterRow } from "../waterShading.js";
@@ -832,6 +834,8 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   const cullPose: CullPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, fov: lens.fov, aspect: 1 };
   let freecam: FreecamView | null = null;
   const bob = createViewBob();
+  // A walker afloat rides the sea as it is drawn (`floatView.ts`), made once the sea stands and only where the game floats its walkers.
+  let floatView: FloatView | null = null;
   const eyeScratch: EyePose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
   const listenerPose: ListenerPose = { x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 1, ux: 0, uy: 1, uz: 0 };
   let wind: WindRecord = windRecordUnder(light.weather, 0);
@@ -1874,6 +1878,23 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           pose.yaw = eye.yaw;
           pose.pitch = eye.pitch;
           pose.roll = offset.roll;
+          if (options.floatsInWater === true && standing !== null && standing.sea !== null && waterLevel !== undefined) {
+            // The camera rides the surface as the sea's vertex stage draws it here and now, and bobs on it.
+            floatView ??= createFloatView(standing.sea.surface, waterLevel);
+            const ride = floatView.step({
+              afloat: isFloating(local.pos, local.grounded, PLAYER_HALF, waterLevel),
+              x: eye.x,
+              z: eye.z,
+              yaw: eye.yaw,
+              speed: Math.sqrt(local.vel.x * local.vel.x + local.vel.z * local.vel.z),
+              eyeY: pose.y,
+              seconds: sharedNow,
+              dt: frame.dt,
+            });
+            pose.y += ride.dy;
+            pose.pitch += ride.pitch;
+            pose.roll += ride.roll;
+          }
           // A scene of the game's may take the camera from the eye just placed, with its lens, and says whom the world
           // is built round and whether the rain's cover goes with the camera (Day Hike's scenes and endings).
           const shot = side.shot(seconds, pose, local, state, localId, alpha);

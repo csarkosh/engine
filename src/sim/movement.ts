@@ -20,6 +20,7 @@ import {
   WADE_CHEST_DEPTH,
   WADE_FLOOR,
 } from "./constants.js";
+import { FLOAT_ACCEL, FLOAT_DRAG, FLOAT_STOP, FLOAT_SPEED, floatLine, isAfloat } from "./float.js";
 
 export type MoveState = { pos: Vec3; vel: Vec3; grounded: boolean };
 
@@ -249,8 +250,11 @@ export function stepMovement(
   half: Vec3 = PLAYER_HALF,
   waterLevel: number | null = null,
   ground: GroundField | null = null,
+  floats: boolean = false,
 ): MoveState {
   const vel: Vec3 = { x: state.vel.x, y: state.vel.y, z: state.vel.z };
+  // Floating (`float.ts`), where the game has it on: derived from where the hull is, so the walk below needs no new state.
+  const afloat = floats && isAfloat(state.pos, half, ground, waterLevel);
 
   // Wading: purely polynomial, reads only sim state. feet =
   // pos.y − half.y because pos is the hull centre.
@@ -269,7 +273,18 @@ export function stepMovement(
   // cannot be used to gain speed you did not already have.
   const topSpeed = (input.buttons & MoveButton.Sprint) !== 0 ? SPRINT_SPEED : WALK_SPEED;
 
-  if (state.grounded) {
+  if (afloat) {
+    // Water's drag in place of friction, and one top speed for a walk and a sprint.
+    const drag = 1 - FLOAT_DRAG * dt;
+    vel.x *= drag;
+    vel.z *= drag;
+    // A hull that has all but stopped stops, as friction's does.
+    if (vel.x * vel.x + vel.z * vel.z < FLOAT_STOP * FLOAT_STOP) {
+      vel.x = 0;
+      vel.z = 0;
+    }
+    if (wishLen > EPSILON) accelerate(vel, wish.x / wishLen, wish.z / wishLen, wishLen * FLOAT_SPEED, FLOAT_ACCEL, dt);
+  } else if (state.grounded) {
     applyFriction(vel, dt);
     if (wishLen > EPSILON) {
       accelerate(
@@ -286,7 +301,7 @@ export function stepMovement(
   }
 
   let jumped = false;
-  if (state.grounded && (input.buttons & MoveButton.Jump) !== 0) {
+  if (state.grounded && !afloat && (input.buttons & MoveButton.Jump) !== 0) {
     vel.y = JUMP_SPEED;
     jumped = true;
   }
@@ -354,6 +369,18 @@ export function stepMovement(
       boxes,
     );
     if (onGround) grounded = true;
+  }
+
+  // The float line is a floor made of water: a hull whose feet went under it, over a bed that lies below it, is
+  // lifted onto it and its fall is cancelled, so it does not dunk on entry and the eye never goes under. It is not
+  // standing, so it cannot jump; where the bed rises over the line, `resolveGround` has stood it as ever.
+  if (floats && waterLevel !== null && ground !== null) {
+    const line = floatLine(waterLevel);
+    if (finalPos.y - half.y < line && ground.heightAt(finalPos.x, finalPos.z) < line) {
+      finalPos.y = line + half.y;
+      if (vel.y < 0) vel.y = 0;
+      grounded = false;
+    }
   }
 
   return { pos: finalPos, vel, grounded };

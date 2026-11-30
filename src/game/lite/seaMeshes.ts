@@ -62,7 +62,8 @@ import {
 } from "@babylonjs/lite";
 import { lookWater, lookWaterBed, type LookWater, type SeaWaterLook } from "../gameLook.js";
 import { boxInPlanes, cornersPastBox, type ViewPlane } from "../lakeSeen.js";
-import { createOceanFrame } from "../oceanFrame.js";
+import { createOceanFrame, type WindSeaDrawn } from "../oceanFrame.js";
+import { createSeaSurface, type SeaSurface } from "../seaSurface.js";
 import { OCEAN_ATLAS_ROWS, OCEAN_ROW_COAST, OCEAN_TABLE_SAMPLES } from "../oceanTables.js";
 import type { OceanField } from "../oceanWaves.js";
 import { startLoopWorker, type LoopStarter } from "../oceanLoopStart.js";
@@ -160,6 +161,8 @@ export type LiteSea = {
   readonly edge: SeaEdgeStep;
   /** The swell's significant height (m). */
   readonly hs: number;
+  /** The surface as the CPU reads it, as this sea draws it (`seaSurface.ts`), after each `update`. */
+  readonly surface: SeaSurface;
   /** A frame: the rings, the swell and the wind sea, the edge, and whether the sea is shown. */
   update(frame: SeaFrame): void;
   /** Whether the last `update` showed the sea, and the rings it found water in. */
@@ -225,6 +228,7 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
   // Held to the bed, the lip's tracker reads the same depth the rings do: the ground's elevation under the still level.
   const edge = createSeaEdgeStep(seed, ocean.field, held ? (x, z) => waterLevel - elevationAt(seed, x, z) : undefined);
   const surface = createWaterSurface(WATER_ROWS.sea);
+  const reading = createSeaSurface(seed, ocean.field, waterLevel, held ? (x, z) => waterLevel - elevationAt(seed, x, z) : null);
   // The sea's skin stays off; its offset seeds the white water's lace and whitecaps, so two worlds' foam differs.
   surface.skin = [0, waterSkinOffset(seed)];
   surface.bedTexels = bed.texels;
@@ -387,6 +391,7 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
     ride,
     frame: frameValues,
     edge,
+    surface: reading,
     get hs() {
       return ocean.numbers.swell[3];
     },
@@ -457,10 +462,15 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
       if (f.cover !== null) options.cover?.show?.(mesh, covered);
       // The swell's phases and the wind sea's state, the sea following its wind a minute behind.
       const stepsBefore = fft?.steps ?? 0;
+      let seaDrawn: WindSeaDrawn | null = null;
       const rowWritten = ocean.update(f.centreZ, f.seconds, f.wind.speed, windDir, f.hour, (blowing) => {
         const sea = field.update(blowing, f.seconds, held);
-        return { sea, mode: field.mode, loopTime: field.loopTime, stats: field.stats };
+        seaDrawn = { sea, mode: field.mode, loopTime: field.loopTime, stats: field.stats };
+        return seaDrawn;
       });
+      // The CPU's twin of the surface reads what this frame draws (`seaSurface.ts`).
+      const drawnNow = seaDrawn as WindSeaDrawn | null;
+      if (drawnNow !== null) reading.frame(ocean.numbers, drawnNow);
       fftStepped = (fft?.steps ?? 0) !== stepsBefore;
       if (rowWritten) {
         updateTextureRegion(engine, atlas, tables.data, coastRow);

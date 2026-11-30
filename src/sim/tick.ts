@@ -76,6 +76,12 @@ export type Rules<W extends SimWorld<P>, P extends PlayerCore> = {
    * lakes' own walls. Inside the step and on every peer, so a client predicts it exactly.
    */
   constrain?(world: W, pos: Vec3, vel: Vec3): void;
+  /**
+   * Whether a walking hull floats in deep water (`float.ts`): the feet ride `FLOAT_DRAFT` below the water's level, with
+   * the head and shoulders above it, and the walker wades out where the bed rises. Absent or false, a hull in deep
+   * water walks the bed as it always has. Read by every peer, as `constrain` is.
+   */
+  floatsInWater?: boolean;
   /** The game's own step, on the host alone, after every player has moved. */
   hostStep(world: W, inputs: Map<number, InputCommand>): void;
 };
@@ -104,6 +110,7 @@ function movePlayer<W extends SimWorld<P>, P extends PlayerCore>(world: W, playe
     PLAYER_HALF,
     waterLevelAt(world, player.pos.x, player.pos.z),
     world.ground,
+    rules.floatsInWater === true,
   );
   rules.constrain?.(world, after.pos, after.vel);
   containInLakes(world, after.pos, after.vel, PLAYER_HALF);
