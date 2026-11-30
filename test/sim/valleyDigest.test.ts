@@ -125,11 +125,14 @@ describe("the pinned deck of a coast with valleys", () => {
  * are unmoved. The bed's own pin (`riverBed.test.ts`) is unmoved: the riffles and pools are laid over the level, not in it.
  * Round 5 (the pad's depth limit, `PAD_CUT_MAX` 35 m): the arithmetic digest is unmoved (the pad is not in it); the sample's moved (`6e2960b8f497708d` -> `0af9140dff7ff9f3`, bay `8d7fd44656665499` -> `0f379c3cd17469db`) and the deck's, because
  * the pad's cut (254 m deep in a canyon) is now held to 35 m, and 157 of 200 valleys have ground standing in the bend that the cone would have cut away; the pad is under the highway's corridor and the sample's points here are in its reach.
+ * Round 8 (the pad's depth limit reconsidered: `PAD_CUT_MAX` 35 m -> 90 m): the uncapped cut's deepest point per valley, over the 200 valleys, has p50 58 m, p75 90 m, p90 124 m, p95 143 m, max 254 m; at 35 m the limit
+ * acted on 157 valleys and brought back the bare mound the pad was made to remove, at 90 m on 50 (25%: "fewer than 1 in 10" needs 125 m, over the 90 m the designer set as the most). The deck's digests return to round 4's
+ * (`2a93083a97b32a5e`, bay `e1d354d8b1357446`: the highway's own points never meet a cut over 90 m), the sample's: `57226000682100c3` -> `d07d33752168332d` (bay `6916dc6d3938cbe1` -> `26cc27b8669ac1f0`).
  */
 const PIN = {
   arithmetic: { count: 107682, digest: "1e4fe2a0330d7203" },
-  sample: { plain: { count: 28260, digest: "57226000682100c3" }, bay: { count: 28260, digest: "6916dc6d3938cbe1" } },
-  deck: { plain: { count: 30480, digest: "fd49a40cb34c8b82" }, bay: { count: 30480, digest: "54746a7a008d2102" } },
+  sample: { plain: { count: 28260, digest: "d07d33752168332d" }, bay: { count: 28260, digest: "26cc27b8669ac1f0" } },
+  deck: { plain: { count: 30480, digest: "2a93083a97b32a5e" }, bay: { count: 30480, digest: "e1d354d8b1357446" } },
 } as {
   arithmetic: { count: number; digest: string };
   sample: Record<"plain" | "bay", { count: number; digest: string }>;

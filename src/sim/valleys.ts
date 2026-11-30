@@ -321,8 +321,8 @@ export const PAD_SLOPE = 3;
 export const PAD_SOFT = 6;
 export const PAD_SOFT_Q = 6;
 export const PAD_SOFT_H = 3;
-/** The pad never cuts deeper than `PAD_CUT_MAX` m (a soft minimum, softened over `PAD_CUT_SOFT` m): in a canyon the wall between the roads is left standing past it, not cut away to the cone. */
-export const PAD_CUT_MAX = 35;
+/** The pad never cuts deeper than `PAD_CUT_MAX` m (a soft minimum, softened over `PAD_CUT_SOFT` m): in a canyon the wall between the roads is left standing past it, not cut away to the cone. Over the 200 valleys the cone's deepest cut has p50 58 m, p90 124 m, max 254 m: at 90 m the limit acts on 50 of them (it acted on 157 at 35 m, and brought the bare mound back). */
+export const PAD_CUT_MAX = 90;
 export const PAD_CUT_SOFT = 5;
 /** The road's table (`roadInto`): a knot every this many metres. */
 export const ROAD_KNOT = 16;
