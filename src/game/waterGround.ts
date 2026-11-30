@@ -8,7 +8,11 @@ import { marshWeightAt } from "../sim/features.js";
 import { lakeShoreInto, newLakeShore } from "../sim/lakeShape.js";
 import { activeTerrainVariant } from "../sim/terrain.js";
 
-export type WaterGround = { bed: number; murk: number; marsh: number; cove: number };
+/**
+ * `river` is the share of a valley's river cut here (its bed and banks, 1 in the bed) and `gravel` its bar's, `core` how far toward the bed's centre: the paint makes them gravel, wetter toward the
+ * centre. Left out, 0: a world with no valleys never sets them.
+ */
+export type WaterGround = { bed: number; murk: number; marsh: number; cove: number; river?: number; gravel?: number; core?: number };
 export const NO_WATER_GROUND: WaterGround = Object.freeze({ bed: 0, murk: 0, marsh: 0, cove: 0 });
 
 /** The bed's paint comes in from this far above a lake's waterline (m)… */
@@ -35,6 +39,10 @@ export function waterGroundAt(seed: number, x: number, z: number, h: number): Wa
       murk = b.murk;
       marsh = marshWeightAt(b.shape, b.lobe, x, z);
     }
+  }
+  if (variant.valleyLook !== undefined) {
+    const look = variant.valleyLook(seed, x, z);
+    if (look !== null && (look.cut > 0 || look.bar > 0)) return { bed, murk, marsh, cove, river: look.cut, gravel: look.bar, core: look.core };
   }
   return cove === 0 && bed === 0 && marsh === 0 ? NO_WATER_GROUND : { bed, murk, marsh, cove };
 }

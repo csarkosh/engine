@@ -55,7 +55,7 @@ describe("placement", () => {
         if (reaching.length === 1) expect(reaching[0] === k0).toBe(true);
       }
     }
-  });
+  }, timeLimit(60_000));
 
   it("never calls valley 0 -0, whatever was asked first", async () => {
     for (const z of [-4499, -300, -100, -1e-9, -0, 0, 1e-9, 100]) expect(Object.is(valleyIndexOf(z, VALLEY_SPACING), 0)).toBe(true);

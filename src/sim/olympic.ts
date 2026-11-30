@@ -40,11 +40,11 @@ import { UNIT_KEEP } from "./cliffs.js";
 import {
   registerTerrainVariant, type LakeSource, type TerrainSample, type TerrainVariant, type WaterBodySource,
 } from "./terrain.js";
-import type { FeatureMask } from "./features.js";
+import { NO_FEATURE_MASK, type FeatureMask } from "./features.js";
 import { beachTunables, resolveShape } from "./beach.js";
 import { bayMaskInto, BAY, beachShapeInto, SHAPE_HI, SHAPE_LO, SHAPED } from "./beachShape.js";
 import {
-  CHANNEL_REACH, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, makeValley, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
+  CHANNEL_REACH, LOOK, LOOK_LIFT, LOOK_MASK, LOOK_STAMP, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, lookInto, lookMaskInto, makeValley, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
   type ResolvedValleys, type Valley, type ValleyOptions,
 } from "./valleys.js";
 import { MOUTH_HALF } from "./valleyCalm.js";
@@ -1028,6 +1028,56 @@ function featureMaskOf(place: CoastOverlay): TerrainVariant["featureMask"] {
 }
 
 /**
+ * What the valley is at (x, z), for the paint and the growth (`TerrainVariant.valleyLook`): the record of the valley that reaches the point, with the coast's own distance read from the coast's frame as
+ * `valleyGroundOver` does it. The paint and the masks are asked outside the sample, never from inside it, so the valley's record may be made here. Null where none reaches. Read at once.
+ */
+function valleyLookHook(seed: number, x: number, z: number): typeof LOOK | null {
+  // The shore's strip, the water's paint and the feature mask ask of one place one after another: the last answer is kept (a pure function of the seed and the place, so bit-transparent).
+  if (sameKey(LOOKED.seed, seed) && LOOKED.x === x && LOOKED.z === z && LOOKED.stamp === LOOK_STAMP.n) return LOOKED.hit ? LOOK : null;
+  LOOKED.seed = seed;
+  LOOKED.x = x;
+  LOOKED.z = z;
+  LOOKED.hit = false;
+  LOOKED.stamp = LOOK_STAMP.n;
+  const valley = valleyNear(seed, z);
+  if (valley === null) return null;
+  frameFor(seed, z);
+  LOOKED.hit = lookInto(valley, x, z, x - FRAME.coastlineX);
+  LOOKED.stamp = LOOK_STAMP.n;
+  return LOOKED.hit ? LOOK : null;
+}
+/** The place `valleyLookHook` answered last, and whether a valley reached it. */
+const LOOKED = { seed: NaN, x: NaN, z: NaN, hit: false, stamp: -1 };
+
+/** The lift the valley's floor gives the shore's rules (`TerrainVariant.valleyStrip`). */
+const VALLEY_STRIP: NonNullable<TerrainVariant["valleyStrip"]> = {
+  lift: LOOK_LIFT,
+  at(seed: number, x: number, z: number, h: number): number {
+    if (valleyLookHook(seed, x, z) === null) return 0;
+    lookMaskInto(seed, x, z, h);
+    return LOOK_MASK.strip;
+  },
+};
+
+/** The strip of alder along the river at a place (`TerrainVariant.valleyAlder`). */
+function valleyAlderHook(seed: number, x: number, z: number, h: number): number {
+  if (valleyLookHook(seed, x, z) === null) return 0;
+  lookMaskInto(seed, x, z, h);
+  return LOOK_MASK.alder;
+}
+
+/** The place's feature mask with the valley's laid over it: its trees and ground cover thinned or let stand by the floor, the river's cut and its alder strip, `bare` where the cut is. Where no valley reaches, the place's own. */
+function withValleyMask(place: CoastOverlay): NonNullable<TerrainVariant["featureMask"]> {
+  const inner = featureMaskOf(place);
+  return (seed: number, x: number, z: number, h?: number): FeatureMask => {
+    const base = inner === undefined ? NO_FEATURE_MASK : inner(seed, x, z, h);
+    if (valleyLookHook(seed, x, z) === null) return base;
+    lookMaskInto(seed, x, z, h ?? olympicSample(seed, x, z).h);
+    return { tree: base.tree * LOOK_MASK.tree, clutter: base.clutter * LOOK_MASK.clutter, meadow: base.meadow, bare: base.bare > LOOK_MASK.bare ? base.bare : LOOK_MASK.bare, ...(base.loose === undefined ? {} : { loose: base.loose }) };
+  };
+}
+
+/**
  * Where `groundBeforeValleyInto` leaves its answer: the coast's ground with the beach's own relief laid on it
  * where a place asked for one, the ground a valley's stage and then the place's `shapeD` are laid over. The road's
  * frame it was made in is in `COAST`.
@@ -1470,7 +1520,7 @@ export function registerOlympic(place: CoastOverlay | null): void {
     trailGraph: place?.trailGraph,
     sceneryLandmarks: place?.sceneryLandmarks,
     landmarkMask: place?.landmarkMask,
-    featureMask: place === null ? undefined : featureMaskOf(place),
+    featureMask: place === null ? undefined : valleys === null ? featureMaskOf(place) : withValleyMask(place),
     prepare: place?.prepare,
     install: place?.install,
     isPrepared: place?.isPrepared,
@@ -1481,6 +1531,9 @@ export function registerOlympic(place: CoastOverlay | null): void {
     beach: place?.beach,
     pavedGround: place?.pavedGround,
     valleyMouth: valleys === null ? undefined : valleyMouthHook,
+    valleyLook: valleys === null ? undefined : valleyLookHook,
+    valleyStrip: valleys === null ? undefined : VALLEY_STRIP,
+    valleyAlder: valleys === null ? undefined : valleyAlderHook,
     sample: olympicSample,
   });
   overlay = place;
@@ -1491,6 +1544,7 @@ export function registerOlympic(place: CoastOverlay | null): void {
   beachShape = place?.beach === undefined ? 0 : resolveShape(place.beach);
   valleyOptions = valleys;
   VALLEY_RECORDS.clear();
+  LOOKED.seed = NaN;
   NEAR.seed = NaN;
   NEAR.kSeed = NaN;
 }

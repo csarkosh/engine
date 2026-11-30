@@ -191,7 +191,12 @@ export function forestDensityUnmasked(seed: number, x: number, z: number, sample
   // The shore's rule reads the strip's height (the terrain's `shoreStrip`): the ground's own, but inland of the pad.
   const lifted = variant.shoreStrip;
   const strip = lifted === undefined ? 0 : lifted.at(seed, x, z, s.h);
-  const sh = lifted === undefined || strip === 0 ? s.h : s.h + lifted.lift * strip;
+  let sh = lifted === undefined || strip === 0 ? s.h : s.h + lifted.lift * strip;
+  // A world with valleys lifts the shore's rules over a valley's floor and flats too (`TerrainVariant.valleyStrip`), so that they carry trees where 3 m over the sea would not.
+  if (variant.valleyStrip !== undefined) {
+    const v = variant.valleyStrip.at(seed, x, z, s.h);
+    if (v !== 0 && s.h + variant.valleyStrip.lift * v > sh) sh = s.h + variant.valleyStrip.lift * v;
+  }
   if (sh < SHORE_ALT || d < SHORE_D || r < ROAD_CLEAR) return 0;
   const slope = Math.sqrt(s.dx * s.dx + s.dz * s.dz);
   const alt = 1 - smoothstep(TREELINE_LO, TREELINE_HI, s.h);
@@ -310,10 +315,16 @@ export function alderHabitat(seed: number, x: number, z: number, sample?: Terrai
   // None in the strip at the trailhead: the wood that stands at the pad is
   // the forest's own, placed for the arrival, and stays as it was.
   if ((variant.shoreStrip?.at(seed, x, z, s.h) ?? 0) > 0) return 0;
-  if (s.h < SHORE_ALT || d < SHORE_D || r < ROAD_CLEAR) return 0;
+  // A valley's floor lifts the shore's rules (`TerrainVariant.valleyStrip`): its flats stand 3 m over the sea and are alder ground all the same.
+  let sh = s.h;
+  if (variant.valleyStrip !== undefined) {
+    const v = variant.valleyStrip.at(seed, x, z, s.h);
+    if (v !== 0) sh = s.h + variant.valleyStrip.lift * v;
+  }
+  if (sh < SHORE_ALT || d < SHORE_D || r < ROAD_CLEAR) return 0;
   const slope = Math.sqrt(s.dx * s.dx + s.dz * s.dz);
   const grade = 1 - smoothstep(SLOPE_LO, SLOPE_HI, slope);
-  const shore = smoothstep(SHORE_ALT, SHORE_ALT + SHORE_ALT_FADE, s.h) * smoothstep(SHORE_D, SHORE_D + SHORE_D_FADE, d);
+  const shore = smoothstep(SHORE_ALT, SHORE_ALT + SHORE_ALT_FADE, sh) * smoothstep(SHORE_D, SHORE_D + SHORE_D_FADE, d);
   const ground = grade * shore * lowland * (variant.featureMask?.(seed, x, z, s.h)?.tree ?? 1);
   if (ground === 0) return 0;
   const verge =
@@ -334,7 +345,9 @@ export function alderHabitat(seed: number, x: number, z: number, sample?: Terrai
     }
   }
   const seep = 1 - smoothstep(ALDER_SEEP_HALF, ALDER_SEEP_EDGE, seepOffset(seed, x, z));
-  return Math.max(verge, lakeside, seep) * ground;
+  // The strip of alder and willow along a valley's river (`sim/valleys.ts` `lookMaskInto`): its share, broken, within about 25 m of the banks.
+  const riverside = variant.valleyAlder === undefined ? 0 : variant.valleyAlder(seed, x, z, s.h);
+  return Math.max(verge, lakeside, seep, riverside) * ground;
 }
 
 /**

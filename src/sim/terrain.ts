@@ -148,6 +148,19 @@ export type TerrainVariant = {
    * function, so no part of the level id.
    */
   valleyMouth?(seed: number): { z: number; half: number } | null;
+  /**
+   * What a world with valleys is at a place, for the paint and the growth (`sim/valleys.ts` `lookInto`): the floor's weight, the river's cut and bar and the bed's centre as shares, and the metres to
+   * the top of its bank. Null where no valley reaches the place; the answer is read at once (a shared record). Absent where the coast has no valleys: nothing of paint or growth is then asked, and the
+   * world is what it was. A function, so no part of the level id.
+   */
+  valleyLook?(seed: number, x: number, z: number): { floor: number; cut: number; bar: number; core: number; top: number; river: number } | null;
+  /**
+   * The valley's lift of the shore's rules (`valleyStrip.lift` m, by the weight `at`), read beside `shoreStrip` and added to it: where a valley's floor and flats stand the shore's rules read the ground
+   * `lift * at` higher, so that they paint as soil and grass and carry trees where a floor 3 m over the sea would be sand. A function of the world: its numbers are in the tunables.
+   */
+  /** The strip of alder along a valley's river at a place, in [0, 1] (`valleyLook`'s own): read by the alder habitat. Present where `valleyLook` is. */
+  valleyAlder?(seed: number, x: number, z: number, h: number): number;
+  valleyStrip?: { lift: number; at(seed: number, x: number, z: number, h: number): number };
   sample(worldSeed: number, x: number, z: number): TerrainSample;
 };
 
@@ -219,8 +232,36 @@ export function shoreStrip(seed: number, x: number, z: number): number {
  * Everything else is computed from `h` either way.
  */
 export function shoreHeight(seed: number, x: number, z: number, h: number, handed = true): number {
-  const strip = VARIANTS.get(activeName)?.shoreStrip;
+  const variant = VARIANTS.get(activeName);
+  const strip = variant?.shoreStrip;
+  const valley = variant?.valleyStrip;
+  if (valley !== undefined) {
+    const lifted = valleyLifted(strip, valley, seed, x, z, h, handed);
+    if (lifted !== h) return lifted;
+  }
   if (strip === undefined) return h;
   const s = handed ? strip.at(seed, x, z, h) : strip.at(seed, x, z);
   return s === 0 ? h : h + strip.lift * s;
+}
+
+/** The height the shore's rules read at a place of a world with valleys: the higher of the place's strip's and the valley's. */
+function valleyLifted(
+  strip: TerrainVariant["shoreStrip"], valley: NonNullable<TerrainVariant["valleyStrip"]>, seed: number, x: number, z: number, h: number, handed: boolean,
+): number {
+  let best = h;
+  if (strip !== undefined) {
+    const s = handed ? strip.at(seed, x, z, h) : strip.at(seed, x, z);
+    if (s !== 0) best = h + strip.lift * s;
+  }
+  const v = valley.at(seed, x, z, h);
+  if (v !== 0) {
+    const lifted = h + valley.lift * v;
+    if (lifted > best) best = lifted;
+  }
+  return best;
+}
+
+/** The valley the active terrain has at a place, for the paint and the growth (`TerrainVariant.valleyLook`), or null where there is none or none is registered. Read at once. */
+export function valleyLookOf(seed: number, x: number, z: number): ReturnType<NonNullable<TerrainVariant["valleyLook"]>> {
+  return VARIANTS.get(activeName)?.valleyLook?.(seed, x, z) ?? null;
 }

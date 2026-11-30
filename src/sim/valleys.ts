@@ -10,7 +10,7 @@
  * there is no cycle. It follows the simulation's rules: `+ - * /`, `floor`, `round`, `abs`, `min`, `max`, `sqrt`, `imul`; no
  * trigonometry, `pow`, `exp`, `hypot` or `**`; no collection walked; answers left in registers, read by number at once.
  */
-import { fbm2dInto, hash3, NOISE } from "./field.js";
+import { fbm2dInto, hash3, NOISE, valueNoise2 } from "./field.js";
 
 // ---- Placement ---------------------------------------------------------------
 /** Metres between one valley's mouth and the next, along the coast, and how far (m, either way) a mouth may stand off its place. */
@@ -97,8 +97,8 @@ export const BASIN_RUN = 32;
  * Every slope is under the one at which the engine paints rock (0.55), which is 1 in 1.8.
  */
 export const RIVER_DEPTH = 2.2;
-export const RIVER_WANDER = 0.2;
-export const RIVER_WAVELENGTH = 900;
+export const RIVER_WANDER = 0.32;
+export const RIVER_WAVELENGTH = 700;
 export const RIVER_BED_MID = 11;
 export const RIVER_BED_VAR = 4;
 export const RIVER_BED_WAVELENGTH = 300;
@@ -106,7 +106,7 @@ export const RIVER_BANK_MID = 8;
 export const RIVER_BANK_VAR = 2;
 export const RIVER_BANK_CUT = 3;
 export const RIVER_BANK_BAR = 12;
-export const RIVER_BEND = 0.0005;
+export const RIVER_BEND = 0.0012;
 export const RIVER_BAR_HEIGHT = 1;
 export const RIVER_BAR_AT = 0.35;
 export const RIVER_BAR_HALF = 0.45;
@@ -186,6 +186,37 @@ export const SPAN_BISECT = 40;
 export const FILL_EDGE = 40;
 /** The head of tide's window: the estuary's basin and the dredged channel end, and the river's own channel begins, over this half-width (m) about it. */
 export const HEAD_HALF = 100;
+
+/**
+ * What a valley is made to look like and grow (section 7 of its design), read by the engine's own paint and masks: nothing here shapes the ground, but each number is in the level id, as the
+ * trees and the ground cover that stand by it are the simulation's. The flats and the valley floor lift the shore's rules by `LOOK_LIFT` m (so that they paint as soil and grass and carry
+ * trees, which a 3 m floor would not), except the margin of the estuary under `LOOK_MUD` m (plus or minus `LOOK_MUD_NOISE`, by a noise of `LOOK_MUD_WAVELENGTH` m, so that its edge is not a
+ * contour line), which stays wet sand. Within `LOOK_ALDER` m of the river's banks a strip of alder and willow stands, broken by a noise of `LOOK_ALDER_WAVELENGTH` m. The floor is pasture
+ * (a tree share of `LOOK_PASTURE` is left: lone trees), brush (`LOOK_BRUSH`) or the wood's own, by a slow noise of `LOOK_PATCH_WAVELENGTH` m; the wood's edge against the floor is a threshold
+ * shifted by a noise of `LOOK_EDGE_WAVELENGTH` m (tongues and bays of 30 to 120 m).
+ */
+export const LOOK_LIFT = 10;
+export const LOOK_MUD = 0.9;
+export const LOOK_MUD_NOISE = 0.6;
+export const LOOK_MUD_FADE = 0.35;
+export const LOOK_MUD_WAVELENGTH = 40;
+export const LOOK_ALDER = 25;
+export const LOOK_ALDER_FADE = 6;
+export const LOOK_ALDER_WAVELENGTH = 55;
+export const LOOK_ALDER_LO = 0.3;
+export const LOOK_ALDER_HI = 0.55;
+export const LOOK_PASTURE = 0.03;
+export const LOOK_BRUSH = 0.22;
+export const LOOK_PATCH_WAVELENGTH = 380;
+export const LOOK_PATCH_OPEN = 0.5;
+export const LOOK_PATCH_BRUSH = 0.28;
+export const LOOK_EDGE_WAVELENGTH = 85;
+export const LOOK_EDGE_LO = 0.7;
+export const LOOK_EDGE_HI = 0.95;
+export const LOOK_EDGE_SHIFT = 0.22;
+export const LOOK_GRAVEL_FADE = 0.12;
+export const LOOK_CORE = 0.6;
+export const SALT_LOOK = 0x7a1b;
 
 export const SALT_PLACE = 0x7a11;
 export const SALT_VALLEY = 0x7a12;
@@ -357,6 +388,28 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_SALT_BANK: SALT_BANK,
   VALLEYS_SALT_BANK_FLOOR: SALT_BANK_FLOOR,
   VALLEYS_SALT_BED: SALT_BED,
+  VALLEYS_SALT_LOOK: SALT_LOOK,
+  VALLEYS_LOOK_LIFT: LOOK_LIFT,
+  VALLEYS_LOOK_MUD: LOOK_MUD,
+  VALLEYS_LOOK_MUD_NOISE: LOOK_MUD_NOISE,
+  VALLEYS_LOOK_MUD_FADE: LOOK_MUD_FADE,
+  VALLEYS_LOOK_MUD_WAVELENGTH: LOOK_MUD_WAVELENGTH,
+  VALLEYS_LOOK_ALDER: LOOK_ALDER,
+  VALLEYS_LOOK_ALDER_FADE: LOOK_ALDER_FADE,
+  VALLEYS_LOOK_ALDER_WAVELENGTH: LOOK_ALDER_WAVELENGTH,
+  VALLEYS_LOOK_ALDER_LO: LOOK_ALDER_LO,
+  VALLEYS_LOOK_ALDER_HI: LOOK_ALDER_HI,
+  VALLEYS_LOOK_PASTURE: LOOK_PASTURE,
+  VALLEYS_LOOK_BRUSH: LOOK_BRUSH,
+  VALLEYS_LOOK_PATCH_WAVELENGTH: LOOK_PATCH_WAVELENGTH,
+  VALLEYS_LOOK_PATCH_OPEN: LOOK_PATCH_OPEN,
+  VALLEYS_LOOK_PATCH_BRUSH: LOOK_PATCH_BRUSH,
+  VALLEYS_LOOK_EDGE_WAVELENGTH: LOOK_EDGE_WAVELENGTH,
+  VALLEYS_LOOK_EDGE_LO: LOOK_EDGE_LO,
+  VALLEYS_LOOK_EDGE_HI: LOOK_EDGE_HI,
+  VALLEYS_LOOK_EDGE_SHIFT: LOOK_EDGE_SHIFT,
+  VALLEYS_LOOK_GRAVEL_FADE: LOOK_GRAVEL_FADE,
+  VALLEYS_LOOK_CORE: LOOK_CORE,
   VALLEYS_LINE_X: LINE_X,
   VALLEYS_WF_UP_OCTAVES: WF_UP_OCTAVES,
   VALLEYS_PLATEAU_OCTAVES: PLATEAU_OCTAVES,
@@ -1001,6 +1054,153 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
   VALLEYED.dx = RUN.dx;
   VALLEYED.dz = RUN.dz;
   return true;
+}
+
+
+// ---- What a valley looks like and grows ----------------------------------------------------------
+/**
+ * Where `lookInto` leaves what the paint and the masks ask of a point: `floor` the floor's body weight (the ground's own window, 1 on the floor and 0 beyond the sides), `cut` how much of the
+ * river's cut is here (1 in its bed, 0 at the top of its banks), `bar` the gravel bar's share, `core` the share toward the bed's centre, `top` the metres to the top of the bank (negative inside the cut,
+ * `Infinity` where no river is), and `river` the river's window. Read at once.
+ */
+export const LOOK = { floor: 0, cut: 0, bar: 0, core: 0, top: Infinity, river: 0 };
+/** How many times `lookInto` has written `LOOK`: a caller that keeps an answer knows by it that nobody has written it since. */
+export const LOOK_STAMP = { n: 0 };
+
+/**
+ * What the valley of `v` is, at (x, z) whose own coast distance is `d`: the same arithmetic as the ground's body window and the river's cut, without their derivatives. Returns false, writing
+ * nothing, where the valley does not reach the point. No register of the coast is read.
+ */
+export function lookInto(v: Valley, x: number, z: number, d: number): boolean {
+  LOOK_STAMP.n++;
+  const s = x - v.cx;
+  if (s <= -CHANNEL_SEA) return false;
+  axisInto(v, s);
+  const vv = z - AXIS.a;
+  const av = vv < 0 ? -vv : vv;
+  if (av >= WF_MAX + WS_MAX) return false;
+  const sg = vv < 0 ? -1 : 1;
+  profileInto(v, s);
+  const river = PRO.wRiver;
+  let wf = PRO.wf;
+  if (PRO.wS > 0) {
+    floorBankInto(v, s, sg);
+    wf = PRO.wf * BANK.kf;
+  }
+  const t = (av - wf) / PRO.ws;
+  let floor = 0;
+  if (t < 1 && PRO.wS > 0) {
+    smootherstepInto(BODY_D_LO, BODY_D_HI, d);
+    const wd = STEP.v;
+    smootherstepInto(0, 1, t);
+    floor = PRO.wS * wd * (1 - STEP.v);
+  }
+  LOOK.floor = floor;
+  LOOK.river = river;
+  LOOK.cut = 0;
+  LOOK.bar = 0;
+  LOOK.core = 0;
+  LOOK.top = Infinity;
+  if (river > 0 && av < RIVER_WANDER * PRO.wf + RIVER_REACH_MAX) {
+    lineFbmInto(s / RIVER_WAVELENGTH, v.salt ^ SALT_WANDER, RIVER_OCTAVES);
+    const nw = LINE.v;
+    const nw2 = LINE.dd;
+    const ac = RIVER_WANDER * PRO.wf;
+    const off = vv - ac * nw;
+    const ao = off < 0 ? -off : off;
+    const so = off < 0 ? -1 : 1;
+    const kap = ac * nw2 * BEND_K;
+    lineFbmInto(s / RIVER_BED_WAVELENGTH, v.salt ^ SALT_BED, 1);
+    const nb = LINE.v;
+    const bed = RIVER_BED_MID + RIVER_BED_VAR * nb;
+    const kmid = RIVER_BANK_MID - RIVER_BANK_VAR * nb;
+    smootherstepInto(0, 1, -so * kap);
+    const outer = STEP.v;
+    smootherstepInto(0, 1, so * kap);
+    const inner = STEP.v;
+    const kb = kmid + (RIVER_BANK_CUT - kmid) * outer + (RIVER_BANK_BAR - kmid) * inner;
+    const run = RIVER_DEPTH * RIVER_PEAK * kb;
+    const tau = (ao - bed) / run;
+    LOOK.top = ao - bed - run;
+    if (tau < 1) {
+      smootherstepInto(0, 1, tau);
+      LOOK.cut = river * (1 - STEP.v);
+      const p = (tau - RIVER_BAR_AT) / RIVER_BAR_HALF;
+      smootherstepInto(0, 1, p < 0 ? -p : p);
+      LOOK.bar = river * inner * (1 - STEP.v);
+      smootherstepInto(0, 1, ao / (LOOK_CORE * bed));
+      LOOK.core = river * (1 - STEP.v);
+    }
+  }
+  return true;
+}
+
+/** Where `lookMaskInto` leaves the valley's share of the feature mask and the strip's weight, and the alder band. Read at once. */
+export const LOOK_MASK = { tree: 1, clutter: 1, bare: 0, alder: 0, strip: 0 };
+
+/**
+ * What the valley does to the trees and the ground cover and the shore strip at (x, z), from `look` (`LOOK`, read just now) and the ground's own height `h`:
+ * - `strip`: the weight of the lift (`LOOK_LIFT`) the shore's rules read, the floor's (so that flats and floors are soil and grass and may carry trees), less the estuary's margin under
+ *   about a metre over the sea, which stays wet sand with an edge drawn by a noise on the height;
+ * - `tree` and `clutter`: the share of the wood and the ground cover that grows: none in the river's cut, the strip of alder beside its banks (broken), and on the floor pasture, brush or the wood's own
+ *   by a slow noise, the wood's edge an irregular threshold on the floor's weight (tongues and bays), a few lone trees left in the pasture;
+ * - `bare`: the cut's share, where nothing grows and the paint is gravel;
+ * - `alder`: the strip's share, which the alder habitat reads.
+ */
+export function lookMaskInto(seed: number, x: number, z: number, h: number): void {
+  const floor = LOOK.floor;
+  LOOK_MASK.tree = 1;
+  LOOK_MASK.clutter = 1;
+  LOOK_MASK.bare = 0;
+  LOOK_MASK.alder = 0;
+  LOOK_MASK.strip = 0;
+  if (floor <= 0 && LOOK.cut <= 0 && LOOK.top >= LOOK_ALDER) return;
+  const salt = seed ^ SALT_LOOK;
+  // The strip: the floor's weight over a wet margin whose edge is not a contour.
+  let strip = 0;
+  if (floor > 0) {
+    const edge = LOOK_MUD + LOOK_MUD_NOISE * (2 * valueNoise2(x / LOOK_MUD_WAVELENGTH, z / LOOK_MUD_WAVELENGTH, salt) - 1);
+    smootherstepInto(edge - LOOK_MUD_FADE, edge + LOOK_MUD_FADE, h);
+    strip = floor * STEP.v;
+  }
+  LOOK_MASK.strip = strip;
+  // The floor's wood: pasture, brush or the wood's own, by a slow noise; the wood's edge a threshold on the floor's weight, shifted by a noise of the tongues' size.
+  let tree = 1;
+  let clutter = 1;
+  if (floor > 0) {
+    const patch = valueNoise2(x / LOOK_PATCH_WAVELENGTH, z / LOOK_PATCH_WAVELENGTH, salt ^ 0x51);
+    smootherstepInto(LOOK_PATCH_OPEN, LOOK_PATCH_OPEN + 0.1, patch);
+    const open = STEP.v;
+    smootherstepInto(LOOK_PATCH_BRUSH, LOOK_PATCH_BRUSH + 0.1, patch);
+    const kept = LOOK_BRUSH + (1 - LOOK_BRUSH) * (1 - STEP.v);
+    const floorTree = LOOK_PASTURE + (kept - LOOK_PASTURE) * (1 - open);
+    const shift = LOOK_EDGE_SHIFT * (2 * valueNoise2(x / LOOK_EDGE_WAVELENGTH, z / LOOK_EDGE_WAVELENGTH, salt ^ 0x77) - 1);
+    smootherstepInto(LOOK_EDGE_LO + shift, LOOK_EDGE_HI + shift, floor);
+    tree = 1 + (floorTree - 1) * STEP.v;
+  }
+  // The strip of alder beside the river's banks, broken: a share of the habitat, and the trees are let stand there.
+  const top = LOOK.top;
+  if (top < LOOK_ALDER) {
+    smootherstepInto(0, LOOK_ALDER_FADE, top);
+    const near = STEP.v;
+    smootherstepInto(LOOK_ALDER - LOOK_ALDER_FADE, LOOK_ALDER, top);
+    const far = 1 - STEP.v;
+    const gap = valueNoise2(x / LOOK_ALDER_WAVELENGTH, z / LOOK_ALDER_WAVELENGTH, salt ^ 0xa1);
+    smootherstepInto(LOOK_ALDER_LO, LOOK_ALDER_HI, gap);
+    // Not a hedge: where the gap noise is low the strip is open.
+    const broken = near * far * LOOK.river * STEP.v;
+    LOOK_MASK.alder = broken;
+    if (broken > tree) tree = broken;
+  }
+  // The cut: nothing grows in it, and its top banks are open.
+  if (LOOK.cut > 0) {
+    smootherstepInto(0, LOOK_GRAVEL_FADE, LOOK.cut);
+    tree *= 1 - STEP.v;
+    clutter *= 1 - STEP.v;
+  }
+  LOOK_MASK.bare = LOOK.cut;
+  LOOK_MASK.tree = tree;
+  LOOK_MASK.clutter = clutter;
 }
 
 
