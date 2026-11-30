@@ -22,6 +22,10 @@ export const FLOAT_DRAFT = 1.3;
  * (`WALK_SPEED` × `WADE_FLOOR`), so there is no seam in speed where the bed drops away under a wader.
  */
 export const FLOAT_SPEED = WALK_SPEED * WADE_FLOOR;
+/** Top speed in deep water, m/s: a floating body's, for a walk and a sprint alike. */
+export const FLOAT_SPEED_DEEP = 1.2;
+/** How far under the float line (m) the bed must lie for the deep speed to be whole. */
+export const FLOAT_DEEP_RANGE = 0.6;
 /** The acceleration toward the wish afloat, 1/s (the ground's is `GROUND_ACCEL`). */
 export const FLOAT_ACCEL = 6;
 /** Water's drag in place of ground friction, 1/s: the hull coasts a little, a third of a second to lose most of its speed. */
@@ -54,4 +58,13 @@ export function isFloating(pos: Vec3, grounded: boolean, half: Vec3, waterLevel:
   if (waterLevel === null || grounded) return false;
   const feet = pos.y - half.y - (waterLevel - FLOAT_DRAFT);
   return feet <= FLOAT_REACH && feet >= -FLOAT_REACH * 5;
+}
+
+/**
+ * The top speed afloat over a bed `below` metres under the float line: `FLOAT_SPEED` where the bed leaves the feet (so
+ * wading hands over with no jump), easing by a smootherstep of the extra depth to `FLOAT_SPEED_DEEP` at `FLOAT_DEEP_RANGE`.
+ */
+export function floatTopSpeed(below: number): number {
+  const t = below <= 0 ? 0 : below >= FLOAT_DEEP_RANGE ? 1 : below / FLOAT_DEEP_RANGE;
+  return FLOAT_SPEED + (FLOAT_SPEED_DEEP - FLOAT_SPEED) * (t * t * t * (t * (t * 6 - 15) + 10));
 }

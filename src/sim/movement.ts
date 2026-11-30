@@ -20,7 +20,7 @@ import {
   WADE_CHEST_DEPTH,
   WADE_FLOOR,
 } from "./constants.js";
-import { FLOAT_ACCEL, FLOAT_DRAG, FLOAT_STOP, FLOAT_SPEED, floatLine, isAfloat } from "./float.js";
+import { FLOAT_ACCEL, FLOAT_DRAG, FLOAT_STOP, floatTopSpeed, floatLine, isAfloat } from "./float.js";
 
 export type MoveState = { pos: Vec3; vel: Vec3; grounded: boolean };
 
@@ -283,7 +283,7 @@ export function stepMovement(
       vel.x = 0;
       vel.z = 0;
     }
-    if (wishLen > EPSILON) accelerate(vel, wish.x / wishLen, wish.z / wishLen, wishLen * FLOAT_SPEED, FLOAT_ACCEL, dt);
+    if (wishLen > EPSILON) accelerate(vel, wish.x / wishLen, wish.z / wishLen, wishLen * floatTopSpeed(floatLine(waterLevel as number) - (ground as GroundField).heightAt(state.pos.x, state.pos.z)), FLOAT_ACCEL, dt);
   } else if (state.grounded) {
     applyFriction(vel, dt);
     if (wishLen > EPSILON) {

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterAll } from "vitest";
-import { FLOAT_SPEED, floatLine, isAfloat } from "../../src/sim/float.js";
+import { FLOAT_SPEED, FLOAT_SPEED_DEEP, floatTopSpeed, floatLine, isAfloat } from "../../src/sim/float.js";
 import { GROUND_ACCEL, PLAYER_EYE_OFFSET, PLAYER_HALF, TICK_DT, WALK_SPEED, WADE_FLOOR } from "../../src/sim/constants.js";
 import { MoveButton, type InputCommand } from "../../src/sim/core.js";
 import type { GroundField } from "../../src/sim/ground.js";
@@ -115,11 +115,39 @@ describe("floating", () => {
       p.pos = { x: 60, y: floatLine(SEA) + PLAYER_HALF.y, z: 0 };
       let seq = 0;
       for (let i = 0; i < 60 * 5; i++) tickPlayers(world, new Map([[p.id, cmd(++seq, { moveZ: 1, buttons })]]), rules);
-      expect(speedOf(p)).toBeCloseTo(FLOAT_SPEED, 2);
+      expect(speedOf(p)).toBeCloseTo(FLOAT_SPEED_DEEP, 2);
       expect(FLOAT_SPEED).toBe(WALK_SPEED * WADE_FLOOR);
       for (let i = 0; i < 60 * 2; i++) tickPlayers(world, new Map([[p.id, cmd(++seq)]]), rules);
       expect(speedOf(p)).toBe(0);
     }
+  });
+
+  it("eases the top speed from the wading floor's to 1.2 m/s over the first 0.6 m of extra depth, both ways, with no jump", () => {
+    expect(floatTopSpeed(0)).toBe(FLOAT_SPEED);
+    expect(floatTopSpeed(0.6)).toBe(FLOAT_SPEED_DEEP);
+    expect(floatTopSpeed(5)).toBe(FLOAT_SPEED_DEEP);
+    let prev = floatTopSpeed(0);
+    for (let d = 0.001; d <= 0.7; d += 0.001) {
+      const v = floatTopSpeed(d);
+      expect(v).toBeLessThanOrEqual(prev + 1e-12);
+      expect(prev - v).toBeLessThan(0.02);
+      prev = v;
+    }
+    // Swimming out over the shoal and back, no tick changes speed by more than the acceleration allows.
+    const { world, rules } = makeWorld(true);
+    const p = addPlayer(world, rules);
+    p.pos = { x: 20, y: beachHeight(20) + PLAYER_HALF.y, z: 0 };
+    let seq = 0;
+    let last = 0;
+    let worst = 0;
+    for (const yaw of [Math.PI / 2, -Math.PI / 2]) {
+      for (let i = 0; i < 60 * 40; i++) {
+        tickPlayers(world, new Map([[p.id, cmd(++seq, { moveZ: 1, yaw })]]), rules);
+        if (seq > 60) worst = Math.max(worst, Math.abs(speedOf(p) - last));
+        last = speedOf(p);
+      }
+    }
+    expect(worst).toBeLessThan(0.3);
   });
 
   it("has no jump afloat", () => {
