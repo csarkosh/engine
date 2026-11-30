@@ -98,7 +98,8 @@ describe("a bridge's span, over 200 valleys", () => {
         const mid = world.olympic.roadCenterX(seed, z + inward * FILL_EDGE / 2);
         expect(world.sample(seed, mid, z + inward * FILL_EDGE / 2).h).toBeLessThanOrEqual(grade + 1e-9);
       }
-      for (let z = span.zB + 3; z < span.zB + GRADE_BUMP_REACH; z += 25) {
+      // (From 45 m beyond the span's end: the road inland leaves the highway there, on one bank, and its corridor is over the bed for its first 30 m.)
+      for (let z = span.zB + 45; z < span.zB + GRADE_BUMP_REACH; z += 25) {
         const x = world.olympic.roadCenterX(seed, z);
         // On the bed the corridor makes the grade, to the bit: nothing of the valley is there.
         expect(world.sample(seed, x, z).h).toBe(world.olympic.roadGradeAt(seed, z).h);
@@ -214,7 +215,9 @@ describe("valleyGroundOver, for a game's site", () => {
         const x = coast + (rand() - 0.3) * (i % 2 === 0 ? 1500 : 12000);
         const c = world.olympic.coastGround(seed, x, z);
         const over = world.olympic.valleyGroundOver(seed, x, z, c.u, c.uDz, c.ground);
-        if (Math.abs(c.u) >= 36) {
+        // Not where the road inland is cut into it (the sample has its corridor over the valley's ground, and `valleyGroundOver` is the valley's stage alone).
+        const inland = world.olympic.inlandRoadFrameAt(seed, x, z);
+        if (Math.abs(c.u) >= 36 && (inland === null || Math.abs(inland.u) >= 31)) {
           const s = world.sample(seed, x, z);
           expect(Object.is(over.h, s.h) && Object.is(over.dx, s.dx) && Object.is(over.dz, s.dz)).toBe(true);
         }
@@ -240,6 +243,9 @@ describe("valleyGroundOver, for a game's site", () => {
         const over = world.olympic.valleyGroundOver(seed, x, z, c.u, c.uDz, c.ground);
         const cut = world.olympic.roadCorridorOverD(seed, z, c.u, c.uDz, over);
         const s = world.sample(seed, x, z);
+        // The road inland leaves the highway at the end of the span, and its corridor is over the highway's there.
+        const inland = world.olympic.inlandRoadFrameAt(seed, x, z);
+        if (inland !== null && Math.abs(inland.u) < 31) continue;
         expect(Object.is(cut.h, s.h) && Object.is(cut.dx, s.dx) && Object.is(cut.dz, s.dz)).toBe(true);
       }
     }

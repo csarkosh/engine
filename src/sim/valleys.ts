@@ -11,6 +11,7 @@
  * trigonometry, `pow`, `exp`, `hypot` or `**`; no collection walked; answers left in registers, read by number at once.
  */
 import { fbm2dInto, hash3, NOISE, valueNoise2 } from "./field.js";
+import { CORRIDOR, ROAD_CORRIDOR_HALF, corridorAcrossInto } from "./road.js";
 
 // ---- Placement ---------------------------------------------------------------
 /** Metres between one valley's mouth and the next, along the coast, and how far (m, either way) a mouth may stand off its place. */
@@ -226,6 +227,23 @@ export const LOOK_GRAVEL_FADE = 0.12;
 export const LOOK_CORE = 0.6;
 export const SALT_LOOK = 0x7a1b;
 
+/**
+ * The road inland (step 2 of the valleys' plan): one road a valley, on the bank `Valley.side`, its centre at `ROAD_OFF_K` of the floor's half-width (that bank's own, with its wander) plus `ROAD_OFF_C` m from the
+ * axis, its grade the floor's height plus `ROAD_BENCH` m; it leaves the coast highway at the end of the bridge's span on its bank (the offset and the grade eased over `ROAD_JOIN` m from the highway's own there) and its
+ * earthworks come in over `ROAD_START_FADE` m. The river is held off its side of the valley (`valleyInto`'s hold): the cut's top stays `ROAD_RIVER_CLEAR` m (softly, over `ROAD_HOLD_SOFT`) from the corridor's edge.
+ */
+export const ROAD_OFF_K = 0.7;
+export const ROAD_OFF_C = 18;
+export const ROAD_BENCH = 2.5;
+export const ROAD_JOIN = 220;
+export const ROAD_START_FADE = 30;
+export const ROAD_RIVER_CLEAR = 12;
+export const ROAD_HOLD_SOFT = 10;
+/** The road's table (`roadInto`): a knot every this many metres. */
+export const ROAD_KNOT = 16;
+/** How much farther than the wander's amplitude the held river may stand from the axis, toward the side away from the road (m): the search window's allowance. */
+export const RIVER_HOLD_EXTRA = 40;
+
 export const SALT_PLACE = 0x7a11;
 export const SALT_VALLEY = 0x7a12;
 export const SALT_AXIS = 0x7a13;
@@ -403,6 +421,15 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_SALT_BANK_FLOOR: SALT_BANK_FLOOR,
   VALLEYS_SALT_BED: SALT_BED,
   VALLEYS_SALT_LOOK: SALT_LOOK,
+  VALLEYS_ROAD_OFF_K: ROAD_OFF_K,
+  VALLEYS_ROAD_OFF_C: ROAD_OFF_C,
+  VALLEYS_ROAD_BENCH: ROAD_BENCH,
+  VALLEYS_ROAD_JOIN: ROAD_JOIN,
+  VALLEYS_ROAD_START_FADE: ROAD_START_FADE,
+  VALLEYS_ROAD_RIVER_CLEAR: ROAD_RIVER_CLEAR,
+  VALLEYS_ROAD_HOLD_SOFT: ROAD_HOLD_SOFT,
+  VALLEYS_ROAD_KNOT: ROAD_KNOT,
+  VALLEYS_RIVER_HOLD_EXTRA: RIVER_HOLD_EXTRA,
   VALLEYS_LOOK_LIFT: LOOK_LIFT,
   VALLEYS_LOOK_MUD: LOOK_MUD,
   VALLEYS_LOOK_MUD_NOISE: LOOK_MUD_NOISE,
@@ -497,15 +524,17 @@ export type Valley = {
   readonly wobble: number;
   readonly flats: number;
   readonly deck: number;
+  /** The road inland's table of knots (`roadInto`): chunks made when first asked. */
+  readonly roadTable: (Float64Array | undefined)[];
   /** Where the coast highway's bridge begins and ends: set once, when the valley is made, by the coast that knows the ground along the highway. */
   span: Span | null;
 };
 
 /**
  * The span of the coast highway's bridge over a valley's mouth, along z: `zA` below the axis and `zB` above it, where the ground along the
- * highway crosses the deck's height less half a metre, and the extent of the water under it (`wetA`, `wetB`, where the ground along the highway rises over the sea).
+ * highway crosses the deck's height less half a metre, and the extent of the water under it (`wetA`, `wetB`, where the ground along the highway rises over the sea), and, set by the coast once the valley is made, the highway's x and grade at each end (`xA`, `xB`, `gradeA`, `gradeB`: where the road inland leaves it).
  */
-export type Span = { zA: number; zB: number; wetA: number; wetB: number };
+export type Span = { zA: number; zB: number; wetA: number; wetB: number; xA: number; xB: number; gradeA: number; gradeB: number };
 
 /** Which side of the axis the river's wander puts it on at `s` (+1 or -1), by the river's own noise. */
 function entrySide(salt: number, s: number): number {
@@ -533,6 +562,7 @@ export function makeValley(seed: number, k: number, z: number, cx: number, sb: n
     wobble: r.wobble,
     flats: r.flats,
     deck: r.deck,
+    roadTable: [],
     span: null,
   };
 }
@@ -675,7 +705,13 @@ function channelBankInto(v: Valley, s: number, sg: number, hw: number, hwD: numb
 }
 
 /** The wander of the floor's half-width on side `sg` of valley `v`, `s` metres inland: `kf` in [1 - BANK_FLOOR, 1]. Left in `BANK`. */
+/** Which valley, at which `s`, on which side `floorBankInto` last made `BANK.kf` for: `holdInto` reuses it (the road's side is the point's own side half the time) rather than make the noise twice. */
+const KEPT = { v: null as Valley | null, s: NaN, sg: 0 };
+
 function floorBankInto(v: Valley, s: number, sg: number): void {
+  KEPT.v = v;
+  KEPT.s = s;
+  KEPT.sg = sg;
   lineFbmInto(s / BANK_FLOOR_WAVELENGTH, v.salt ^ SALT_BANK_FLOOR ^ (sg > 0 ? 0x5a5a : 0xa5a5), BANK_OCTAVES);
   bankShareInto(LINE.v, LINE.d / BANK_FLOOR_WAVELENGTH, BANK_FLOOR_GAIN);
   BANK.kf = 1 - BANK_FLOOR * (0.5 + 0.5 * SHARE.v);
@@ -829,6 +865,27 @@ function carve(m: number, mx: number, mz: number, bed: number, bedDx: number, be
   RUN.dx = RUN.dx - mx * pv - m * pd * (RUN.dx - bedDx);
   RUN.dz = RUN.dz - mz * pv - m * pd * (RUN.dz - bedDz);
   RUN.h = RUN.h - m * pv;
+}
+
+/** Where `holdInto` leaves the river's centre line (its offset from the axis and its slope along the valley) once it is held off the road's side. Read at once. */
+const HELD = { vc: 0, vcD: 0 };
+
+/**
+ * The river's wander held off the road inland's side of the valley, asymmetrically: toward the road its centre may come no nearer than `cap` (the road's centre offset less the corridor's half-width, the
+ * clearance and the cut's longest reach), by a soft minimum (so that every derivative is exact and nothing creases), and toward the other side it keeps its whole wander. So the cut's top is at least
+ * `ROAD_RIVER_CLEAR` m from the road's corridor wherever the river is, canyons included. `PRO.wf` and `PRO.wfD` are the profile's at `s` (as `profileInto` left them), `vc` and `vcD` the wander's. Left in `HELD`.
+ * Writes `BANK`, `LINE` and `POS` (the river's own noises are read into locals before it is asked).
+ */
+function holdInto(v: Valley, s: number, vc: number, vcD: number): void {
+  if (KEPT.v !== v || KEPT.s !== s || KEPT.sg !== v.side) floorBankInto(v, s, v.side);
+  const wfe = PRO.wf * BANK.kf;
+  const wfeD = PRO.wfD * BANK.kf + PRO.wf * BANK.kfD;
+  const cap = ROAD_OFF_K * wfe + ROAD_OFF_C - ROAD_CORRIDOR_HALF - ROAD_RIVER_CLEAR - RIVER_REACH_MAX;
+  const capD = ROAD_OFF_K * wfeD;
+  const x = v.side * vc;
+  smoothPosInto(cap - x, ROAD_HOLD_SOFT);
+  HELD.vc = v.side * (cap - POS.v);
+  HELD.vcD = v.side * (capD - POS.d * (capD - v.side * vcD));
 }
 
 /**
@@ -985,7 +1042,7 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
 
   // ---- The river above the head of tide: a cut `RIVER_DEPTH` m under the floor's own ground, wandering across it, its bed and banks drawn by the bend. The cut is
   // subtracted from the ground the floor made, not from a level of its own, so that its depth is the same wherever the floor's relief stands.
-  if (river > 0 && av < RIVER_WANDER * PRO.wf + RIVER_REACH_MAX) {
+  if (river > 0 && av < RIVER_WANDER * PRO.wf + RIVER_REACH_MAX + RIVER_HOLD_EXTRA) {
     lineFbmInto(s / RIVER_WAVELENGTH, v.salt ^ SALT_WANDER, RIVER_OCTAVES);
     const nw = LINE.v;
     const nw1 = LINE.d / RIVER_WAVELENGTH;
@@ -994,8 +1051,9 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
     // The wander's amplitude is the profile's nominal half-width, the same on both sides of the axis (the floor's wander is each side's own, and would break the line at the axis).
     const ac = RIVER_WANDER * PRO.wf;
     const acD = RIVER_WANDER * PRO.wfD;
-    const vc = ac * nw;
-    const vcD = acD * nw + ac * nw1;
+    holdInto(v, s, ac * nw, acD * nw + ac * nw1);
+    const vc = HELD.vc;
+    const vcD = HELD.vcD;
     // The cut's edge is moved a little by a noise, so that it is not two parallel lines.
     fbm2dInto(x / RIVER_EDGE_WAVELENGTH, z / RIVER_EDGE_WAVELENGTH, v.salt ^ SALT_BED ^ 0x33, 1);
     const edgeX = (RIVER_EDGE_AMP * NOISE.dx) / RIVER_EDGE_WAVELENGTH;
@@ -1138,13 +1196,14 @@ export function lookInto(v: Valley, x: number, z: number, d: number): boolean {
   LOOK.bar = 0;
   LOOK.core = 0;
   LOOK.top = Infinity;
-  if (river > 0 && av < RIVER_WANDER * PRO.wf + RIVER_REACH_MAX) {
+  if (river > 0 && av < RIVER_WANDER * PRO.wf + RIVER_REACH_MAX + RIVER_HOLD_EXTRA) {
     lineFbmInto(s / RIVER_WAVELENGTH, v.salt ^ SALT_WANDER, RIVER_OCTAVES);
     const nw = LINE.v;
     const nw2 = LINE.dd;
     const ac = RIVER_WANDER * PRO.wf;
+    holdInto(v, s, ac * nw, 0);
     fbm2dInto(x / RIVER_EDGE_WAVELENGTH, z / RIVER_EDGE_WAVELENGTH, v.salt ^ SALT_BED ^ 0x33, 1);
-    const off = vv - ac * nw + RIVER_EDGE_AMP * NOISE.v;
+    const off = vv - HELD.vc + RIVER_EDGE_AMP * NOISE.v;
     const ao = off < 0 ? -off : off;
     const so = off < 0 ? -1 : 1;
     const kap = ac * nw2 * BEND_K;
@@ -1244,6 +1303,246 @@ export function lookMaskInto(seed: number, x: number, z: number, h: number): voi
 }
 
 
+// ---- The road inland --------------------------------------------------------------------------------
+/** Where `stepDDInto` leaves a smootherstep with its first two derivatives. */
+const STEP2 = { v: 0, d: 0, dd: 0 };
+
+/** Quintic smootherstep from `edge0` to `edge1` with its first and second derivatives, left in `STEP2`. */
+function stepDDInto(edge0: number, edge1: number, x: number): void {
+  if (x <= edge0) { STEP2.v = 0; STEP2.d = 0; STEP2.dd = 0; return; }
+  if (x >= edge1) { STEP2.v = 1; STEP2.d = 0; STEP2.dd = 0; return; }
+  const span = edge1 - edge0;
+  const t = (x - edge0) / span;
+  STEP2.v = t * t * t * (t * (t * 6 - 15) + 10);
+  STEP2.d = (30 * t * t * (t - 1) * (t - 1)) / span;
+  STEP2.dd = (60 * t * (1 - t) * (1 - 2 * t)) / (span * span);
+}
+
+/**
+ * Where `roadInto` leaves the road inland at one `s`: `zc` its centre's z with its slope `zcD` and curvature `zcDD` along the valley, `g` its grade line's height with its slope `gD`, `s0` where it leaves
+ * the coast highway, `e` how far its offset and grade have eased from the highway's, and the three parts of the centre (`a` the axis, `off` its offset from it, with their slopes and curvatures).
+ */
+export const ROAD = { zc: 0, zcD: 0, zcDD: 0, g: 0, gD: 0, s0: 0 };
+
+/** Where `roadExactInto` leaves the road's centre and grade at one `s`, from the functions themselves (the table's knots are made of it). */
+const EXACT = { zc: 0, zcD: 0, zcDD: 0, g: 0, gD: 0, e: 0, a: 0, aD: 0, aDD: 0, off: 0, offD: 0, offDD: 0 };
+
+/**
+ * The road inland of valley `v` at `s` metres inland of the coast line, left in `ROAD` with every derivative exact, or false (writing nothing) where there is none: before the coast highway's end of the bridge
+ * (the road's start) or where the valley's span is not made yet. The centre is the axis plus `side` times the offset: the floor's half-width on the road's bank (`Valley.side`) times `ROAD_OFF_K` plus `ROAD_OFF_C`,
+ * eased from the offset of the span's end over `ROAD_JOIN` m; the grade is the floor's height plus `ROAD_BENCH`, eased from the highway's own at the span's end.
+ *
+ * It writes the registers it reads its pieces through (each re-evaluated here, with the second derivative the slope correction needs): `AXIS`'s noise (`NOISE`), `LINE`, `STEP`, `STEP2`, `PRO` (`profileInto`'s, for the floor's height) and
+ * `ROAD`. It never writes `GRADE`, `VALLEYED` or `RUN`, and `PRO` and `AXIS` are rewritten at an `s` of its own: a caller that holds them reads them into locals first.
+ */
+function roadExactInto(v: Valley, s: number): boolean {
+  const span = v.span;
+  if (span === null) return false;
+  const side = v.side;
+  const xEnd = side > 0 ? span.xB : span.xA;
+  const s0 = xEnd - v.cx;
+  if (s < s0) return false;
+  const zEnd = side > 0 ? span.zB : span.zA;
+  const gEnd = side > 0 ? span.gradeB : span.gradeA;
+  const j0 = side * (zEnd - v.Z);
+  // The axis, with its second derivative.
+  let a = v.Z;
+  let aD = 0;
+  let aDD = 0;
+  if (s > v.calm && v.wobble !== 0) {
+    stepDDInto(v.calm, v.calm + WOBBLE_RISE, s);
+    const win = STEP2.v;
+    const winD = STEP2.d;
+    const winDD = STEP2.dd;
+    fbm2dInto(LINE_X, s / WOBBLE_WAVELENGTH, v.salt, WOBBLE_OCTAVES);
+    const n = NOISE.v;
+    const n1 = NOISE.dz / WOBBLE_WAVELENGTH;
+    const n2 = NOISE.dzz / (WOBBLE_WAVELENGTH * WOBBLE_WAVELENGTH);
+    a = v.Z + v.wobble * win * n;
+    aD = v.wobble * (winD * n + win * n1);
+    aDD = v.wobble * (winDD * n + 2 * winD * n1 + win * n2);
+  }
+  // The floor's half-width (nominal), with its first two derivatives.
+  const sigma = s - v.sb;
+  const head = v.le;
+  stepDDInto(NARROWS_HALF, NARROWS_HALF + OPEN_LEN, sigma);
+  const wfa = WF_N + (v.wfe - WF_N) * STEP2.v;
+  const wfaD = (v.wfe - WF_N) * STEP2.d;
+  const wfaDD = (v.wfe - WF_N) * STEP2.dd;
+  let wf = wfa;
+  let wfD = wfaD;
+  let wfDD = wfaDD;
+  stepDDInto(head, head + WF_UP_BLEND, sigma);
+  const up = STEP2.v;
+  if (up > 0) {
+    const upD = STEP2.d;
+    const upDD = STEP2.dd;
+    fbm2dInto(LINE_X, s / WF_UP_WAVELENGTH, v.salt ^ SALT_WF, WF_UP_OCTAVES);
+    const wr = WF_UP_MIN + WF_UP_SPAN * (0.5 + 0.5 * NOISE.v);
+    const wrD = (WF_UP_SPAN * 0.5 * NOISE.dz) / WF_UP_WAVELENGTH;
+    const wrDD = (WF_UP_SPAN * 0.5 * NOISE.dzz) / (WF_UP_WAVELENGTH * WF_UP_WAVELENGTH);
+    wf = wfa + up * (wr - wfa);
+    wfD = wfaD * (1 - up) + upD * (wr - wfa) + up * wrD;
+    wfDD = wfaDD * (1 - up) - 2 * wfaD * upD - wfa * upDD + upDD * wr + 2 * upD * wrD + up * wrDD;
+  }
+  // This bank's wander of it (`floorBankInto`'s, with the second derivative).
+  lineFbmInto(s / BANK_FLOOR_WAVELENGTH, v.salt ^ SALT_BANK_FLOOR ^ (side > 0 ? 0x5a5a : 0xa5a5), BANK_OCTAVES);
+  const u = BANK_FLOOR_GAIN * LINE.v;
+  const n1 = LINE.d / BANK_FLOOR_WAVELENGTH;
+  const n2 = LINE.dd / (BANK_FLOOR_WAVELENGTH * BANK_FLOOR_WAVELENGTH);
+  let share = u < 0 ? -1 : 1;
+  let shareD = 0;
+  let shareDD = 0;
+  if (u > -1 && u < 1) {
+    const u2 = u * u;
+    share = (u * (15 + u2 * (-10 + 3 * u2))) / 8;
+    const p1 = (15 * (1 - u2) * (1 - u2)) / 8;
+    const p2 = (-15 * u * (1 - u2)) / 2;
+    shareD = p1 * BANK_FLOOR_GAIN * n1;
+    shareDD = p2 * BANK_FLOOR_GAIN * n1 * BANK_FLOOR_GAIN * n1 + p1 * BANK_FLOOR_GAIN * n2;
+  }
+  const kf = 1 - BANK_FLOOR * (0.5 + 0.5 * share);
+  const kfD = -BANK_FLOOR * 0.5 * shareD;
+  const kfDD = -BANK_FLOOR * 0.5 * shareDD;
+  const wfe = wf * kf;
+  const wfeD = wfD * kf + wf * kfD;
+  const wfeDD = wfDD * kf + 2 * wfD * kfD + wf * kfDD;
+  // The offset, eased from the span's end.
+  stepDDInto(s0, s0 + ROAD_JOIN, s);
+  const e = STEP2.v;
+  const eD = STEP2.d;
+  const eDD = STEP2.dd;
+  const far = ROAD_OFF_K * wfe + ROAD_OFF_C;
+  const farD = ROAD_OFF_K * wfeD;
+  const farDD = ROAD_OFF_K * wfeDD;
+  const off = (1 - e) * j0 + e * far;
+  const offD = eD * (far - j0) + e * farD;
+  const offDD = eDD * (far - j0) + 2 * eD * farD + e * farDD;
+  profileInto(v, s);
+  const bench = PRO.fl + ROAD_BENCH;
+  EXACT.zc = a + side * off;
+  EXACT.zcD = aD + side * offD;
+  EXACT.zcDD = aDD + side * offDD;
+  EXACT.g = (1 - e) * gEnd + e * bench;
+  EXACT.gD = eD * (bench - gEnd) + e * PRO.flD;
+  EXACT.e = e;
+  EXACT.a = a;
+  EXACT.aD = aD;
+  EXACT.aDD = aDD;
+  EXACT.off = off;
+  EXACT.offD = offD;
+  EXACT.offDD = offDD;
+  return true;
+}
+
+/** The road's table: a knot every `ROAD_KNOT` m of `s`, chunks of `ROAD_CHUNK` knots made when first asked (the centre's z, its slope and curvature, the grade and its slope at each). */
+const ROAD_CHUNK = 64;
+const ROAD_VALUES = 5;
+
+/**
+ * The road inland at `s`, left in `ROAD` with its derivatives exact: the quintic Hermite of the exact centre (its value, slope and curvature at the knots) and the cubic Hermite of the grade (value and slope), so that the
+ * centre is C2 and the grade C1 and every derivative is the interpolant's own. A sample asks it for a few flops: the knots, which cost the noises, are made once a valley (a chunk at a time), as the span's search is.
+ * Returns false where there is no road (`roadExactInto`'s). The first asks of a chunk write `PRO`, `AXIS`, `NOISE`, `LINE` and `STEP`: the road's stage is the sample's last, which reads none of them after.
+ */
+export function roadInto(v: Valley, s: number): boolean {
+  const span = v.span;
+  if (span === null) return false;
+  const s0 = (v.side > 0 ? span.xB : span.xA) - v.cx;
+  if (s < s0) return false;
+  const f = (s - s0) / ROAD_KNOT;
+  const i = Math.floor(f);
+  const t = f - i;
+  const c = Math.floor(i / ROAD_CHUNK);
+  let chunk = v.roadTable[c];
+  if (chunk === undefined) {
+    chunk = new Float64Array((ROAD_CHUNK + 1) * ROAD_VALUES);
+    for (let j = 0; j <= ROAD_CHUNK; j++) {
+      roadExactInto(v, s0 + (c * ROAD_CHUNK + j) * ROAD_KNOT);
+      const at = j * ROAD_VALUES;
+      chunk[at] = EXACT.zc;
+      chunk[at + 1] = EXACT.zcD;
+      chunk[at + 2] = EXACT.zcDD;
+      chunk[at + 3] = EXACT.g;
+      chunk[at + 4] = EXACT.gD;
+    }
+    v.roadTable[c] = chunk;
+  }
+  const j = (i - c * ROAD_CHUNK) * ROAD_VALUES;
+  const h = ROAD_KNOT;
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const t4 = t3 * t;
+  const t5 = t4 * t;
+  // Quintic Hermite basis: value, slope and curvature at 0 (h0, h1, h2) and at 1 (h3, h4, h5), and their slopes and curvatures in t.
+  const h0 = 1 - 10 * t3 + 15 * t4 - 6 * t5;
+  const h1 = t - 6 * t3 + 8 * t4 - 3 * t5;
+  const h2 = 0.5 * t2 - 1.5 * t3 + 1.5 * t4 - 0.5 * t5;
+  const h3 = 10 * t3 - 15 * t4 + 6 * t5;
+  const h4 = -4 * t3 + 7 * t4 - 3 * t5;
+  const h5 = 0.5 * t3 - t4 + 0.5 * t5;
+  const d0 = -30 * t2 + 60 * t3 - 30 * t4;
+  const d1 = 1 - 18 * t2 + 32 * t3 - 15 * t4;
+  const d2 = t - 4.5 * t2 + 6 * t3 - 2.5 * t4;
+  const d3 = 30 * t2 - 60 * t3 + 30 * t4;
+  const d4 = -12 * t2 + 28 * t3 - 15 * t4;
+  const d5 = 1.5 * t2 - 4 * t3 + 2.5 * t4;
+  const e0 = -60 * t + 180 * t2 - 120 * t3;
+  const e1 = -36 * t + 96 * t2 - 60 * t3;
+  const e2 = 1 - 9 * t + 18 * t2 - 10 * t3;
+  const e3 = 60 * t - 180 * t2 + 120 * t3;
+  const e4 = -24 * t + 84 * t2 - 60 * t3;
+  const e5 = 3 * t - 12 * t2 + 10 * t3;
+  const z0 = chunk[j] as number;
+  const z1 = (chunk[j + 1] as number) * h;
+  const z2 = (chunk[j + 2] as number) * h * h;
+  const y0 = chunk[j + ROAD_VALUES] as number;
+  const y1 = (chunk[j + ROAD_VALUES + 1] as number) * h;
+  const y2 = (chunk[j + ROAD_VALUES + 2] as number) * h * h;
+  ROAD.zc = z0 * h0 + z1 * h1 + z2 * h2 + y0 * h3 + y1 * h4 + y2 * h5;
+  ROAD.zcD = (z0 * d0 + z1 * d1 + z2 * d2 + y0 * d3 + y1 * d4 + y2 * d5) / h;
+  ROAD.zcDD = (z0 * e0 + z1 * e1 + z2 * e2 + y0 * e3 + y1 * e4 + y2 * e5) / (h * h);
+  // The grade: cubic Hermite of its value and slope.
+  const g0 = chunk[j + 3] as number;
+  const g1 = (chunk[j + 4] as number) * h;
+  const q0 = chunk[j + ROAD_VALUES + 3] as number;
+  const q1 = (chunk[j + ROAD_VALUES + 4] as number) * h;
+  ROAD.g = g0 * (1 - 3 * t2 + 2 * t3) + g1 * (t - 2 * t2 + t3) + q0 * (3 * t2 - 2 * t3) + q1 * (-t2 + t3);
+  ROAD.gD = (g0 * (-6 * t + 6 * t2) + g1 * (1 - 4 * t + 3 * t2) + q0 * (6 * t - 6 * t2) + q1 * (-2 * t + 3 * t2)) / h;
+  ROAD.s0 = s0;
+  return true;
+}
+
+/** Where `roadStageInto` leaves the ground with the road inland cut into it. Read at once. */
+export const ROADED = { h: 0, dx: 0, dz: 0 };
+
+/**
+ * The road inland's stage of the sample, the last: its corridor (the coast highway's own cut and fill, across the valley) laid over the ground `(bh, bdx, bdz)` the rest of the sample made, at (x, z).
+ * The offset is the perpendicular one (`u2 / sqrt(1 + zc'^2)`, with `u2 = z - zc`), exact in both partials; the earthworks come in over `ROAD_START_FADE` m from the highway's end of the span.
+ * Returns false, writing nothing, where the road does not reach the point; true after leaving the ground in `ROADED`.
+ */
+export function roadStageInto(v: Valley, x: number, z: number, bh: number, bdx: number, bdz: number): boolean {
+  const s = x - v.cx;
+  if (v.span === null) return false;
+  const s0 = (v.side > 0 ? v.span.xB : v.span.xA) - v.cx;
+  if (s < s0) return false;
+  if (!roadInto(v, s)) return false;
+  const m = ROAD.zcD;
+  const u2 = z - ROAD.zc;
+  const q = 1 / Math.sqrt(1 + m * m);
+  const u = u2 * q;
+  if ((u < 0 ? -u : u) >= ROAD_CORRIDOR_HALF) return false;
+  const uDx = -m * q - u2 * m * ROAD.zcDD * q * q * q;
+  if (!corridorAcrossInto(u, uDx, q, ROAD.g, ROAD.gD, 0, bh, bdx, bdz)) return false;
+  stepDDInto(s0, s0 + ROAD_START_FADE, s);
+  const ww = STEP2.v;
+  if (ww === 0) return false;
+  ROADED.h = bh + ww * (CORRIDOR.h - bh);
+  ROADED.dx = bdx + ww * (CORRIDOR.dx - bdx) + STEP2.d * (CORRIDOR.h - bh);
+  ROADED.dz = bdz + ww * (CORRIDOR.dz - bdz);
+  return true;
+}
+
+
 // ---- The bridge --------------------------------------------------------------
 /**
  * Where the valley's bridge begins and ends, from the ground along the coast highway: `heightAt(z)` is that ground (the valley laid over the
@@ -1269,7 +1568,7 @@ export function findSpan(v: Valley, heightAt: (z: number) => number): Span {
     }
     return SPAN_SCAN;
   };
-  return { zA: v.Z - out(-1, level), zB: v.Z + out(1, level), wetA: v.Z - out(-1, 0), wetB: v.Z + out(1, 0) };
+  return { zA: v.Z - out(-1, level), zB: v.Z + out(1, level), wetA: v.Z - out(-1, 0), wetB: v.Z + out(1, 0), xA: 0, xB: 0, gradeA: 0, gradeB: 0 };
 }
 
 /** Where `gradeRaiseInto` leaves the grade line raised to the deck: its height and slope in z. */

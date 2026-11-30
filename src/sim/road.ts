@@ -181,3 +181,37 @@ export function corridorInto(
   CORRIDOR.dz = w * gdz + dWdu * uDz * diff + (1 - w) * bdz;
   return true;
 }
+
+/**
+ * `corridorInto` for a road whose offset `u` depends on x as well as z (a road that runs across the coast highway's frame: the valleys' road inland): `uDx` and `uDz` are the offset's
+ * partials, and the grade's are `gdx` and `gdz`. The same cut-and-fill blend (the same bed and corridor half-widths), so that at `uDx = 0` and `gdx = 0` it is `corridorInto` to the bit.
+ * Returns false, writing nothing, outside the corridor; true after writing `CORRIDOR`.
+ */
+export function corridorAcrossInto(
+  u: number,
+  uDx: number,
+  uDz: number,
+  gh: number,
+  gdx: number,
+  gdz: number,
+  bh: number,
+  bdx: number,
+  bdz: number,
+): boolean {
+  const a = Math.abs(u);
+  if (a >= ROAD_CORRIDOR_HALF) return false;
+  if (a <= ROAD_BED_HALF) {
+    CORRIDOR.h = gh;
+    CORRIDOR.dx = gdx;
+    CORRIDOR.dz = gdz;
+    return true;
+  }
+  smootherstepInto(ROAD_BED_HALF, ROAD_CORRIDOR_HALF, a);
+  const dWdu = u >= 0 ? -STEP.d : STEP.d;
+  const w = 1 - STEP.v;
+  const diff = gh - bh;
+  CORRIDOR.h = w * gh + (1 - w) * bh;
+  CORRIDOR.dx = dWdu * uDx * diff + w * gdx + (1 - w) * bdx;
+  CORRIDOR.dz = w * gdz + dWdu * uDz * diff + (1 - w) * bdz;
+  return true;
+}

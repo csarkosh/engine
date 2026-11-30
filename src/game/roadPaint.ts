@@ -72,6 +72,25 @@ export function roadTableStale(centreZ: number, camZ: number): boolean {
 }
 
 /**
+ * The road inland's table (the second row of the road's texture): texel i holds the road's centre z at
+ * `roadTableZ0(centreX) + i * ROAD_TABLE_STEP` in x, of the valley `k` the eye is nearest, or `ROAD_NONE` (far past every band) where it has no road
+ * there (before its start). The fragment stage reads the signed offset across it as `(z - zc) / sqrt(1 + zc'^2)`, with the slope from two texels.
+ */
+export const ROAD_NONE = 1e9;
+
+export type InlandCentreZ = (seed: number, k: number, x: number) => number | null;
+
+/** Fill (or refill) the inland row: texel i the hook of valley `k` at `x0 + i * step`, or `ROAD_NONE`. */
+export function buildInlandTable(seed: number, k: number, centreX: number, hook: InlandCentreZ, out: Float32Array, at = 0): Float32Array {
+  const x0 = roadTableZ0(centreX);
+  for (let i = 0; i < ROAD_TABLE_N; i++) {
+    const z = hook(seed, k, x0 + i * ROAD_TABLE_STEP);
+    out[at + i] = z === null ? ROAD_NONE : z;
+  }
+  return out;
+}
+
+/**
  * Per-dash wear: does dash `dashIndex` (floor(z / 12)) survive? The same
  * 32-bit unsigned multiply/xor-shift the shader runs — `Math.imul` and `>>>`
  * reproduce uint arithmetic exactly, including the two's-complement wrap of

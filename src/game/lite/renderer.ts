@@ -1632,7 +1632,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     redrawSky(made);
     if (!chained) scene.imageProcessing.exposure = shownExposure() * lookGain();
     // The road's table follows the eye before the uniforms are made: they carry where it is centred.
-    if (tables.road !== null && made.road !== null && followRoadCentre(tables.road, pose.z)) {
+    if (tables.road !== null && made.road !== null && followRoadCentre(tables.road, pose.z, pose.x)) {
       made.road.write();
       uploads.stream("textures", made.road.bytes);
     }

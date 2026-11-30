@@ -115,14 +115,14 @@ describe("the pinned deck of a coast with valleys", () => {
 /**
  * Re-pinned for the look of round 1 (the unreleased branch; each moved on purpose), for round 2's walls (the floor's edge no longer sheared into scarps), its river (a wander of 0.32 of the floor's half-width
  * over 700 m, not 0.2 over 900) and its harbour's head (the estuary 660 m longer, its banks tapering over 480 m and ending in different places). Before and after, in order (round 0, round 1, the walls, the river, the head):
- * - arithmetic: 108244 numbers `a26d6da8a06087d8` -> 107726 `1da00e9ddb10d5a3` -> 107684 `09f9b61dd34f0fe8` -> 107684 `ecb6bef71cec5494` -> 107682 `0803726287231f5a` -> 107682 `80ce4dbf71c0de88` (round 3: the river's bed width and edge).
- * - sample, plain: `ef28113fee8d7fe3` -> `162088aec4428c6a` -> `d79592f36e822bcc` -> `9f8d60260ce1eb6e` -> `1a144b155a3291af` -> `ca19ea352b6dd616`; bay: `14d8ed6f89531398` -> `39dc35f228bc3f78` -> `cc3b0da6934f38eb` -> `b932ecf4b422e302` -> `dc31f253bcc835ce` -> `d0b61d83ae056c32` (the same counts).
- * - deck, plain: `736d36fe2d9170a6` -> `a1adab19ad41e43b` -> `bba507178b8f74c3` (unmoved after round 1: neither the river nor the head is near the highway); bay: `925774a2a44c836b` -> `5c8bd1eaafe85304` -> `8ff42cf75185f6c2` (unmoved after round 1).
+ * - arithmetic: 108244 numbers `a26d6da8a06087d8` -> 107726 `1da00e9ddb10d5a3` -> 107684 `09f9b61dd34f0fe8` -> 107684 `ecb6bef71cec5494` -> 107682 `0803726287231f5a` -> 107682 `80ce4dbf71c0de88` (round 3: the river's bed width and edge) -> `acc988d45c4f2252` (round 3: the river held off the road inland's side).
+ * - sample, plain: `ef28113fee8d7fe3` -> `162088aec4428c6a` -> `d79592f36e822bcc` -> `9f8d60260ce1eb6e` -> `1a144b155a3291af` -> `ca19ea352b6dd616` -> `79644f924126f55a` (the road inland's corridor, and the river held off it); bay: `14d8ed6f89531398` -> `39dc35f228bc3f78` -> `cc3b0da6934f38eb` -> `b932ecf4b422e302` -> `dc31f253bcc835ce` -> `d0b61d83ae056c32` -> `42d18443e69e62e1` (the same counts).
+ * - deck, plain: `736d36fe2d9170a6` -> `a1adab19ad41e43b` -> `bba507178b8f74c3` (unmoved after round 1: neither the river nor the head is near the highway) -> `ad6224cdecdf7a4e` (round 3: the road inland leaves the highway at the end of the span, and its corridor is laid over the highway's ground for the first 30 m); bay: `925774a2a44c836b` -> `5c8bd1eaafe85304` -> `8ff42cf75185f6c2` (unmoved after round 1) -> `c8d5c6f47eb64eda` (round 3, as plain).
  */
 const PIN = {
-  arithmetic: { count: 107682, digest: "80ce4dbf71c0de88" },
-  sample: { plain: { count: 28260, digest: "ca19ea352b6dd616" }, bay: { count: 28260, digest: "d0b61d83ae056c32" } },
-  deck: { plain: { count: 30480, digest: "bba507178b8f74c3" }, bay: { count: 30480, digest: "8ff42cf75185f6c2" } },
+  arithmetic: { count: 107682, digest: "acc988d45c4f2252" },
+  sample: { plain: { count: 28260, digest: "79644f924126f55a" }, bay: { count: 28260, digest: "42d18443e69e62e1" } },
+  deck: { plain: { count: 30480, digest: "ad6224cdecdf7a4e" }, bay: { count: 30480, digest: "c8d5c6f47eb64eda" } },
 } as {
   arithmetic: { count: number; digest: string };
   sample: Record<"plain" | "bay", { count: number; digest: string }>;

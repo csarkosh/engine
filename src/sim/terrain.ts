@@ -63,6 +63,10 @@ export type TerrainVariant = {
    * road. Pure and deterministic like sample. A function, not a tunable, so
    * it never enters the level id. */
   roadCenterX?: (seed: number, z: number) => number;
+  /** The index of the valley whose road inland is nearest `z` (a place with valleys), or absent. Pure and deterministic. */
+  inlandRoadValley?: (seed: number, z: number) => number;
+  /** The road inland of valley `k`'s centre z at world `x`, or null where it has none there (before its start). With `inlandRoadValley`, what the paint's table is made of. */
+  inlandRoadCentreZ?: (seed: number, k: number, x: number) => number | null;
   /** Distance (m) to the nearest trail edge, or absent = no trail (consumers
    * treat as Infinity). Pure and deterministic like sample. */
   trailDistance?: (seed: number, x: number, z: number) => number;

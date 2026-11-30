@@ -83,7 +83,7 @@ const PLACES: readonly [string, () => CoastOverlay | null, (c: Coast, seed: numb
   ["a place with valleys", () => ({ ...place(600, 0), valleys: {} }), (c, seed) => { c.sample(seed, 0, -1500); }],
 ];
 
-describe.each(PLACES)("a row of one z (%s)", (_name, overlay, warmValley) => {
+describe.each(PLACES)("a row of one z (%s)", (name, overlay, warmValley) => {
   it("works the frame out once for 129 points, the grade at most once, and gives what scattered asks give", async () => {
     const seed = 4242;
     const z = 1234.5;
@@ -116,7 +116,8 @@ describe.each(PLACES)("a row of one z (%s)", (_name, overlay, warmValley) => {
     // Measured 6: the row's own frame (1), the four lattice rows the first corridor point misses (z / 480 floors
     // to 2, so rows 1 to 4: 4 frames, the last of which replaces the kept frame), and the next point's frame (1)
     // worked out again for z. Afterwards the lattice is warm and the rest of the row is served from the kept copy.
-    expect(after.frames - before.frames).toBe(6);
+    // A place with valleys: 4 since the road inland (a valley's record reads the grade at the ends of its span, which warms the lattice rows of z = 0 that this row shares); the others 6.
+    expect(after.frames - before.frames).toBe(name === "a place with valleys" ? 4 : 6);
     expect(after.grades - before.grades).toBe(1);
     same(got, scattered(await coast(overlay()), seed, z));
   });

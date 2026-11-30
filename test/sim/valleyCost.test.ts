@@ -34,12 +34,15 @@ const octaves = (): number => calls.reduce((a, b) => a + b, 0);
 let lastLines = 0;
 /** The octaves the valleys add at a point: what the world with them costs over the world without, asked in the same state. */
 function extra(x: number, z: number): number {
+  // Three asks, the first two warming whatever the world keeps (the two worlds share the coast's lattice, which a world's ask can displace).
+  off.sample(SEED, x, z);
   off.sample(SEED, x, z);
   calls.length = 0;
   lineHashes = 0;
   off.sample(SEED, x, z);
   const without = octaves();
   const withoutHashes = lineHashes;
+  on.sample(SEED, x, z);
   on.sample(SEED, x, z);
   calls.length = 0;
   lineHashes = 0;
@@ -89,7 +92,7 @@ describe("the cost of valleys", () => {
     expect(worst).toBe(6);
   }, timeLimit(120_000));
 
-  it("counts the 1-D noises of the banks and the river: none outside every reach, four at most beside the axis, six where the river's cut meets the basin's banks, a few tenths over the land a camera sees", () => {
+  it("counts the 1-D noises of the banks and the river: none outside every reach, four at most beside the axis, six (eight with the road's hold, on the far side) where the river's cut meets the basin's banks, a few tenths over the land a camera sees", () => {
     const rand2 = rng(21);
     let n = 0;
     while (n < 3000) {
@@ -110,8 +113,8 @@ describe("the cost of valleys", () => {
       total += lastLines;
       count++;
     }
-    // The channel's and the basin's noise (two octaves), the floor's (two) and, within the river's reach, its wander and its bed (one each): at most six.
-    expect(worstLines).toBeLessThanOrEqual(6);
+    // The channel's and the basin's noise (two octaves), the floor's (two) and, within the river's reach, its wander and its bed (one each): six; with the road inland the river is held off the road's side, which asks the floor's noise of that side (two more, only where the point is on the other side): at most eight.
+    expect(worstLines).toBeLessThanOrEqual(8);
     // Measured 0.65 a sample over this land, beside 1.03 gradient octaves (1.12 before the banks and the river's bends, the river's wander being one of them).
     expect(total / count).toBeGreaterThan(0.4);
     expect(total / count).toBeLessThan(1);

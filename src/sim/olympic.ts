@@ -44,7 +44,7 @@ import { NO_FEATURE_MASK, type FeatureMask } from "./features.js";
 import { beachTunables, resolveShape } from "./beach.js";
 import { bayMaskInto, BAY, beachShapeInto, SHAPE_HI, SHAPE_LO, SHAPED } from "./beachShape.js";
 import {
-  CHANNEL_REACH, LOOK, LOOK_LIFT, LOOK_MASK, LOOK_STAMP, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, lookInto, lookMaskInto, makeValley, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
+  CHANNEL_REACH, LOOK, LOOK_LIFT, LOOK_MASK, LOOK_STAMP, ROAD, ROADED, roadInto, roadStageInto, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, lookInto, lookMaskInto, makeValley, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
   type ResolvedValleys, type Valley, type ValleyOptions,
 } from "./valleys.js";
 import { MOUTH_HALF } from "./valleyCalm.js";
@@ -1205,6 +1205,14 @@ function valleyRecord(seed: number, k: number, options: ResolvedValleys): Valley
       return valleyInto(valley, HIGHWAY_D.x, zz, HIGHWAY_D.d, HIGHWAY_D.dDz, BASE.h, BASE.dx, BASE.dz) ? VALLEYED.h : Infinity;
     });
     perSeed.set(k, valley);
+    // Where the road inland leaves the highway: its x and its raised grade at each end of the span (the record is found, now it is kept, by the grade's own ask).
+    const made = valley.span;
+    made.xA = roadCenterX(seed, made.zA);
+    made.xB = roadCenterX(seed, made.zB);
+    gradeFor(seed, made.zA);
+    made.gradeA = GRADE.h;
+    gradeFor(seed, made.zB);
+    made.gradeB = GRADE.h;
     return valley;
   } finally {
     BUILDING.seed = NaN;
@@ -1264,7 +1272,12 @@ function olympicSample(seed: number, x: number, z: number): TerrainSample {
     sDx = placed.dx;
     sDz = placed.dz;
   }
-  if (!corridorOver(seed, valley, z, u, uDz, sH, sDx, sDz)) return placed === null ? { h: sH, dx: sDx, dz: sDz } : placed;
+  if (!corridorOver(seed, valley, z, u, uDz, sH, sDx, sDz)) {
+    // The road inland, the last stage, over whatever the coast made (a valley is the only place it is).
+    if (valley !== null && roadStageInto(valley, x, z, sH, sDx, sDz)) return { h: ROADED.h, dx: ROADED.dx, dz: ROADED.dz };
+    return placed === null ? { h: sH, dx: sDx, dz: sDz } : placed;
+  }
+  if (valley !== null && roadStageInto(valley, x, z, CORRIDOR.h, CORRIDOR.dx, CORRIDOR.dz)) return { h: ROADED.h, dx: ROADED.dx, dz: ROADED.dz };
   return { h: CORRIDOR.h, dx: CORRIDOR.dx, dz: CORRIDOR.dz };
 }
 
@@ -1351,6 +1364,66 @@ function roadDistance(seed: number, x: number, z: number): number {
   frameFor(seed, z);
   const coastlineX = FRAME.coastlineX;
   return Math.abs(x - coastlineX - ROAD_OFFSET.dr);
+}
+
+/**
+ * `roadDistance` of a world with valleys: the nearer of the coast highway and the road inland (the perpendicular distance to its centre). The valley's record is asked first, as every entry that goes on to read a register does.
+ */
+function roadDistanceWithInland(seed: number, x: number, z: number): number {
+  const valley = valleyNear(seed, z);
+  const d = roadDistance(seed, x, z);
+  if (valley === null || !roadInto(valley, x - valley.cx)) return d;
+  const m = ROAD.zcD;
+  const u2 = z - ROAD.zc;
+  const inland = (u2 < 0 ? -u2 : u2) / Math.sqrt(1 + m * m);
+  return inland < d ? inland : d;
+}
+
+/** The road inland of valley `k` of this seed at world `x`: where it leaves the highway (`startX`, `startZ`), and at `x` its centre's z and slope, its grade and the grade's slope; null before its start or where the place has no valleys. */
+export type InlandRoad = { k: number; side: number; startX: number; startZ: number; centreZ: number; centreDz: number; centreDDz: number; grade: number; gradeDx: number };
+
+/** The road inland at world `x` of valley `k` (the centre, its slope and curvature, the grade and its slope), or null where it has none there. */
+export function inlandRoadAt(seed: number, k: number, x: number): InlandRoad | null {
+  const options = valleyOptions;
+  if (options === null) return null;
+  const valley = valleyRecord(seed, k, options);
+  if (!roadInto(valley, x - valley.cx)) return null;
+  const span = valley.span as NonNullable<Valley["span"]>;
+  return {
+    k, side: valley.side, startX: valley.side > 0 ? span.xB : span.xA, startZ: valley.side > 0 ? span.zB : span.zA,
+    centreZ: ROAD.zc, centreDz: ROAD.zcD, centreDDz: ROAD.zcDD, grade: ROAD.g, gradeDx: ROAD.gD,
+  };
+}
+
+/** The index of the valley whose road inland is nearest `z` (the one a camera at `z` is nearest the axis of). */
+export function inlandRoadValley(seed: number, z: number): number {
+  const options = valleyOptions;
+  return options === null ? 0 : valleyIndexOf(z, options.spacing);
+}
+
+/** The road inland's centre z at world `x` of valley `k`, or null (`inlandRoadAt`'s, alone). */
+export function inlandRoadCentreZ(seed: number, k: number, x: number): number | null {
+  const r = inlandRoadAt(seed, k, x);
+  return r === null ? null : r.centreZ;
+}
+
+/** The road inland's grade line at world `x` of valley `k`: its height and its slope along x, or null. */
+export function inlandRoadGradeAt(seed: number, k: number, x: number): { h: number; dx: number } | null {
+  const r = inlandRoadAt(seed, k, x);
+  return r === null ? null : { h: r.grade, dx: r.gradeDx };
+}
+
+/**
+ * The road inland's frame at a world point, of the valley that reaches it: the perpendicular offset `u` from its centre (the |u| the corridor takes) and its partials in x and z, or null where no road inland is near.
+ * What the coast highway's `roadFrameAt` gives, for the road a game paves beside the river.
+ */
+export function inlandRoadFrameAt(seed: number, x: number, z: number): { k: number; u: number; uDx: number; uDz: number } | null {
+  const valley = valleyNear(seed, z);
+  if (valley === null || !roadInto(valley, x - valley.cx)) return null;
+  const m = ROAD.zcD;
+  const u2 = z - ROAD.zc;
+  const q = 1 / Math.sqrt(1 + m * m);
+  return { k: valley.k, u: u2 * q, uDx: -m * q - u2 * m * ROAD.zcDD * q * q * q, uDz: q };
 }
 
 /** World x of the road centerline at z — where `roadDistance` is zero. The
@@ -1514,8 +1587,10 @@ export function registerOlympic(place: CoastOverlay | null): void {
     waterBodies: waterBodiesHook,
     coveMask: coveMaskHook,
     coastDistance: signedCoastDistance,
-    roadDistance,
+    roadDistance: valleys === null ? roadDistance : roadDistanceWithInland,
     roadCenterX,
+    inlandRoadValley: valleys === null ? undefined : inlandRoadValley,
+    inlandRoadCentreZ: valleys === null ? undefined : inlandRoadCentreZ,
     trailDistance: place?.trailDistance,
     trailGraph: place?.trailGraph,
     sceneryLandmarks: place?.sceneryLandmarks,

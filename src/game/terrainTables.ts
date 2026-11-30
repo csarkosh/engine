@@ -14,7 +14,7 @@ import type { Feature } from "../sim/features.js";
 import { activeTerrainVariant } from "../sim/terrain.js";
 import type { TrailGraph } from "../sim/trail.js";
 import { FEATURE_PAINT_MAX, FEATURE_TEX_ROWS, FEATURE_TEX_WIDTH, featureTable, paintedLakes } from "./featureTable.js";
-import { ROAD_TABLE_N, buildRoadTable, roadTableStale, type RoadCenterX } from "./roadPaint.js";
+import { ROAD_TABLE_N, buildInlandTable, buildRoadTable, roadTableStale, type InlandCentreZ, type RoadCenterX } from "./roadPaint.js";
 import { bakeShoreAtlas } from "./shoreAtlas.js";
 import { TRAIL_PAINT_MAX_SEGMENTS, TRAIL_PAINT_TABLE_ROWS, buildTrailTable, trailSegments } from "./trailPaint.js";
 
@@ -38,11 +38,24 @@ export type RoadCentreTable = FloatTable & {
   centerX: RoadCenterX;
   /** The world z the table is centred on. */
   centreZ: number;
+  /** The road inland (a place with valleys): the second row, texel i its centre's z at x = `roadTableZ0(inlandX)` + i · ROAD_TABLE_STEP, of the valley `inlandK`. Null where the place has none. */
+  inland: { nearest: (seed: number, z: number) => number; centreZ: InlandCentreZ } | null;
+  inlandX: number;
+  inlandK: number;
 };
 
 /** The table of `seed`'s road, centred on z = 0. */
-export function roadCentreTable(seed: number, centerX: RoadCenterX): RoadCentreTable {
-  return { data: buildRoadTable(seed, 0, centerX), width: ROAD_TABLE_N, height: 1, channels: 1, seed, centerX, centreZ: 0 };
+export function roadCentreTable(
+  seed: number, centerX: RoadCenterX, inland: RoadCentreTable["inland"] = null,
+): RoadCentreTable {
+  const data = new Float32Array(ROAD_TABLE_N * (inland === null ? 1 : 2));
+  buildRoadTable(seed, 0, centerX, data);
+  const table: RoadCentreTable = { data, width: ROAD_TABLE_N, height: inland === null ? 1 : 2, channels: 1, seed, centerX, centreZ: 0, inland, inlandX: 0, inlandK: 0 };
+  if (inland !== null) {
+    table.inlandK = inland.nearest(seed, 0);
+    buildInlandTable(seed, table.inlandK, 0, inland.centreZ, data, ROAD_TABLE_N);
+  }
+  return table;
 }
 
 /**
@@ -51,11 +64,25 @@ export function roadCentreTable(seed: number, centerX: RoadCenterX): RoadCentreT
  * and filled again, in place. True when it was, and its texture is to be
  * written again.
  */
-export function followRoadCentre(table: RoadCentreTable, eyeZ: number): boolean {
-  if (!roadTableStale(table.centreZ, eyeZ)) return false;
-  table.centreZ = eyeZ;
-  buildRoadTable(table.seed, eyeZ, table.centerX, table.data);
-  return true;
+export function followRoadCentre(table: RoadCentreTable, eyeZ: number, eyeX = 0): boolean {
+  let moved = false;
+  if (roadTableStale(table.centreZ, eyeZ)) {
+    table.centreZ = eyeZ;
+    buildRoadTable(table.seed, eyeZ, table.centerX, table.data);
+    moved = true;
+  }
+  const inland = table.inland;
+  if (inland !== null) {
+    // The inland row follows the eye in x, and changes valley with the eye's z (the nearest valley's road is the one painted).
+    const k = inland.nearest(table.seed, eyeZ);
+    if (k !== table.inlandK || roadTableStale(table.inlandX, eyeX)) {
+      table.inlandK = k;
+      table.inlandX = eyeX;
+      buildInlandTable(table.seed, k, eyeX, inland.centreZ, table.data, ROAD_TABLE_N);
+      moved = true;
+    }
+  }
+  return moved;
 }
 
 /**
@@ -119,7 +146,10 @@ export function terrainTablesFor(seed: number, features?: Float32Array | null): 
   const variant = activeTerrainVariant();
   const graph = variant.trailGraph?.(seed);
   return {
-    road: variant.roadCenterX === undefined ? null : roadCentreTable(seed, variant.roadCenterX),
+    road: variant.roadCenterX === undefined ? null : roadCentreTable(
+      seed, variant.roadCenterX,
+      variant.inlandRoadValley === undefined || variant.inlandRoadCentreZ === undefined ? null : { nearest: variant.inlandRoadValley, centreZ: variant.inlandRoadCentreZ },
+    ),
     trail: graph === undefined ? null : trailPaintTable(graph),
     features: graph === undefined ? null : featurePaintTable(graph.features, features),
   };
