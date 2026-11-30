@@ -4,7 +4,7 @@
 // with `?valleys=1` (or not) and `?drive=<m/s>` (`empty/src/measure.ts`), the route injected before the page's own scripts as `globalThis.__driveRoute`.
 //
 //   node tools/frame-budget/drive.mjs --base <https://.../emptyvalleys/> --out <dir> [--routes tools/frame-budget/valley-routes.json]
-//        [--remote 9222] [--route hwy,inland] [--valleys on,off] [--light day,night] [--runs 3] [--speed 30] [--settle 45] [--tier high]
+//        [--remote 9222] [--route hwy,inland] [--valleys on,off] [--light day,night] [--runs 3] [--speed 30] [--settle 90] [--tier high]
 //        [--engine webgpu] [--any-os] [--weather default|clear] [--warm | --warm-only]
 //        [--stills <dir> [--still-every 12]]       the dry run: not timed
 //
@@ -15,7 +15,7 @@
 //   --route, --valleys, --light   which of the routes (hwy, inland), valleys on and off, and light (day: 12 h, night: 23 h) are run; all by default
 //   --runs <n>        runs of each (route, valleys, light), taken round by round so a drift of the machine falls on all of them (3)
 //   --speed <m/s>     the camera's speed along the route (30)
-//   --settle <s>      seconds the camera is held at the route's start before it moves, the world standing up meanwhile (45)
+//   --settle <s>      seconds the camera is held at the route's start before it moves, the world standing up meanwhile (90)
 //   --weather <w>     default: the game's own weather for the hour (what a player meets); clear: `weather clear` (default: default)
 //   --warm-only       the warm-up alone (one untimed run, valleys on, a minute of the first route), then exit: the first step of a rig job
 //   --warm            first one untimed run (valleys on, the first route, a minute of it): the first run of a build on a rig is an outlier
@@ -59,7 +59,7 @@ const LOOK_FN = `() => {
 const RECORDER = `(() => {
   if (window.__rec) return;
   window.__driveLook = (${LOOK_FN});
-  const r = (window.__rec = { on: false, done: false, start: null, end: null, ts: [], s: [], stalls: [], jobs: { frames: 0, ms: 0, lateMs: 0, overdueMs: 0, slices: 0, owners: {}, atOnce: {}, atOnceMs: {} }, up: { frames: 0, streamed: 0, held: 0, heldFrames: 0, over2MB: 0, byKind: {} }, errors: [] });
+  const r = (window.__rec = { n: 0, on: false, done: false, start: null, end: null, ts: [], s: [], stalls: [], load: [], gpu: [], jobs: { frames: 0, ms: 0, lateMs: 0, overdueMs: 0, slices: 0, owners: {}, atOnce: {}, atOnceMs: {} }, up: { frames: 0, streamed: 0, held: 0, heldFrames: 0, over2MB: 0, byKind: {} }, errors: [] });
   const add = (into, from) => { if (from) for (const k in from) into[k] = (into[k] || 0) + from[k]; };
   const copy = (f) => { try { return typeof f === "function" ? JSON.parse(JSON.stringify(f())) : null; } catch { return null; } };
   let prev = null;
@@ -91,6 +91,10 @@ const RECORDER = `(() => {
         r.stalls.push({ ms: Math.round(gap * 10) / 10, s: Math.round(d.s), x: Math.round(d.x), z: Math.round(d.z), jobsMs: j ? Math.round(j.ms * 10) / 10 : null, lateMs: j ? Math.round(j.lateMs * 10) / 10 : null, overdueMs: j ? Math.round(j.overdueMs * 10) / 10 : null, owners: j ? j.owners : null, streamed: u ? u.streamed : null, held: u ? u.held : null });
       }
     }
+    // The first minute of the page's life (performance.now() counts from its navigation), kept apart: every build is janky in it.
+    if (prev !== null && t < 60000) r.load.push(Math.round((t - prev) * 100) / 100);
+    // The GPU's time of the frame (the readout of ?gpuTime), every sixth frame of the walk, with the metres along the route.
+    if (r.on && d && d.phase === "walk" && ++r.n % 6 === 0 && typeof globalThis.__gpuTime === "function") { const g = globalThis.__gpuTime(); if (g && g.supported) r.gpu.push([Math.round(d.s), g.frameMs, g.mainMs]); }
     prev = t;
     requestAnimationFrame(tick);
   };
@@ -194,7 +198,7 @@ export function parseOptions(argv) {
     light: list(values.light, ["day", "night"], "--light"),
     runs: num(values.runs, 3, "--runs", 1, 20),
     speed: num(values.speed, 30, "--speed", 1, 100),
-    settle: num(values.settle, 45, "--settle", 0, 600),
+    settle: num(values.settle, 90, "--settle", 0, 600),
     tier: values.tier ?? "high",
     engine: values.engine,
     anyOs: values["any-os"] === true,
@@ -299,7 +303,7 @@ async function runOne(session, o, routes, run, { timed, stillsDir }) {
     return {
       run, timed, url, readyS, env,
       smoke: o.smoke !== undefined, route: { name: run.route, length: route.length, speed: o.speed, settleS: o.settle, wallS: round(wallS, 1), travelledM: round((end.drive?.s ?? NaN) - (start.drive?.s ?? 0), 1), meanSpeedMs: round(((end.drive?.s ?? NaN) - (start.drive?.s ?? 0)) / wallS, 2) },
-      frames: summarise(rec.ts), byDistance: byDistance(rec.ts, rec.s),
+      frames: summarise(rec.ts), load60: summarise(rec.load), walkStartedPageS: round(start.now / 1000, 1), gpuSeries: rec.gpu, byDistance: byDistance(rec.ts, rec.s),
       busy: busyShare(start, end), sampleCost,
       jobs: rec.jobs, uploads: rec.up, stalls: rec.stalls, errors: rec.errors,
       gpuTime: { start: start.gpuTime, end: end.gpuTime },

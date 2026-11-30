@@ -47,9 +47,11 @@
         "--light",
         "day",
         "--runs",
-        "3"
+        "3",
+        "--settle",
+        "90"
       ],
-      "minutes": 60,
+      "minutes": 75,
       "tries": 2
     },
     {
@@ -68,9 +70,11 @@
         "--light",
         "night",
         "--runs",
-        "3"
+        "3",
+        "--settle",
+        "90"
       ],
-      "minutes": 60,
+      "minutes": 75,
       "tries": 2
     },
     {
@@ -89,9 +93,11 @@
         "--light",
         "day",
         "--runs",
-        "3"
+        "3",
+        "--settle",
+        "90"
       ],
-      "minutes": 75,
+      "minutes": 90,
       "tries": 2
     },
     {
@@ -110,9 +116,11 @@
         "--light",
         "night",
         "--runs",
-        "3"
+        "3",
+        "--settle",
+        "90"
       ],
-      "minutes": 75,
+      "minutes": 90,
       "tries": 2
     }
   ]

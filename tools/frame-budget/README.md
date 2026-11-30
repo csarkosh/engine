@@ -351,7 +351,7 @@ node tools/frame-budget/rig/job.mjs collect valleys-drive --bucket csarko-rig-ru
 ```
 
 The job's steps are `warm` (one untimed run: the first run of a build on a rig is an outlier) and `hwy-day`, `hwy-night`, `inland-day`, `inland-night`: each three rounds of valleys on and off (the order alternates round by round), so 24 timed
-runs. A run is a page load, 45 s of settle at the route's start, then 200 s (`hwy`) or 267 s (`inland`) of drive: about 2.3 hours in all, 0.7 dollars an hour. After `collect`, each step's folder has:
+runs. A run is a page load, 90 s of settle at the route's start (the walk begins after the page's first, janky minute; `load60` reports that minute apart and `walkStartedPageS` says when the walk began), then 200 s (`hwy`) or 267 s (`inland`) of drive: about 3 hours in all, 0.7 dollars an hour. After `collect`, each step's folder has:
 
 - `rows.jsonl`: a row a run: the frames over the drive (`n`, `mean`, `median`, `p95`, `p99`, `max`, the counts over 16.7, 33 and 100 ms and their shares), the same by 500 m of route (`byDistance`), the world workers' busy share
   (`busy`: the rings', the clutter's and the rock faces' summed reply milliseconds over the drive's wall time, and the share of each worker, by `worldWork.routes`), what a terrain sample cost along the route in nanoseconds (`sampleCost`: 20 passes over the route's points 2 m apart in route order, on the page's thread, read after the drive; the valleys' budget is 6 percent on its mean, on against off), the scheduler's job totals (`jobs`: milliseconds, late and overdue milliseconds,

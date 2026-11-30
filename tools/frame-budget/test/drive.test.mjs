@@ -23,7 +23,7 @@ describe("drive.mjs", () => {
     const o = parseOptions(["--base", BASE, "--out", "/tmp/x"]);
     const on = pageUrl(o, { token: "valleyrun" }, { route: "hwy", light: "night", valleys: "on" });
     const off = pageUrl(o, { token: "valleyrun" }, { route: "hwy", light: "day", valleys: "off" });
-    expect(on).toBe(`${BASE}game/valleyrun?cmd=time%2023&tier=high&telemetry=off&gpuTime&drive=30&drivewait=45&valleys=1`);
+    expect(on).toBe(`${BASE}game/valleyrun?cmd=time%2023&tier=high&telemetry=off&gpuTime&drive=30&drivewait=90&valleys=1`);
     expect(off).not.toContain("valleys=1");
     expect(off).toContain("time%2012");
     expect(pageUrl(parseOptions(["--base", BASE, "--out", "/x", "--weather", "clear"]), { token: "t" }, { light: "day", valleys: "off" })).toContain("cmd=weather%20clear;time%2012");
