@@ -15,7 +15,11 @@
  * - **Drawn only where it is read.** The map follows the player by the
  *   game's step rule whatever the weather, but it is drawn only on a frame
  *   that reads it (`update`'s `read`: a streak, a drip or a splash is
- *   shown), once for the place it then stands at.
+ *   shown), once for the place it then stands at, and again after a mesh
+ *   is registered or taken out: a map that holds still for a shot (a grown
+ *   one, `splashCoverMap`) had kept what stood when it was first drawn, so a
+ *   stand-in car that gave way to its model, or a part that landed late,
+ *   stood in it wrongly for the whole shot.
  * - **A texel is the height shader's**: the top surface's world height, its
  *   transmission and its ceiling's lift, written in place of the lit colour
  *   by a plugin on a plain material, last in its fragment. The terrain's
@@ -198,15 +202,19 @@ export function createLiteRainMap(engine: EngineContext, scene: SceneContext, ti
     get draws() {
       return draws;
     },
-    register(mesh, kind, place) {
+    register(mesh, kind, placed) {
       // A mesh is in the list once.
       if (disposed || registered.has(mesh)) return;
       registered.add(mesh);
-      addMeshToTask(task, mesh, { material: place === undefined ? ofKind(kind) : material(kind, place) });
+      addMeshToTask(task, mesh, { material: placed === undefined ? ofKind(kind) : material(kind, placed) });
+      // What it covers is not in the map drawn before it came: the next frame that reads the map draws it again.
+      place.redraw();
     },
     unregister(mesh) {
       if (disposed || !registered.delete(mesh)) return;
       removeMeshFromTask(task, mesh);
+      // Nor is its going: a map drawn with it would keep it until it moved.
+      place.redraw();
     },
     show(mesh, shown) {
       if (!disposed && registered.has(mesh)) setTaskMeshVisible(task, mesh, shown);

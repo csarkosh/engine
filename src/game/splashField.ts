@@ -12,7 +12,7 @@ import { clamp01 } from "./colour.js";
 import type { QualityTier } from "./quality.js";
 import type { RainLamp } from "./rainField.js";
 import { rainMapOnSea, type RainMapTexel } from "./rainCover.js";
-import { RAIN_LAMP_GAIN, RAIN_MAP, SPLASH_TIERS, rainSeeds, splashCountUnder, splashFold, type Vec3 } from "./rainParams.js";
+import { RAIN_LAMP_GAIN, RAIN_MAP, SPLASH_PLANE, SPLASH_TIERS, rainSeeds, splashCountUnder, splashFold, type Vec3 } from "./rainParams.js";
 import { SEA_RING_FLOATS, SEA_SIDE } from "./seaLattice.js";
 import { WATER_RING_CELLS, WATER_RING_COUNT, waterRingSpacing } from "./water.js";
 import type { WeatherParams } from "./weather.js";
@@ -179,6 +179,49 @@ export function splashPlace(texel: Pick<RainMapTexel, "height" | "mark">, x: num
   out.y = sea.level + moved.height;
   out.z = z + moved.dz;
   return out;
+}
+
+/** Whether two rises a texel apart are one plane (`SPLASH_PLANE`). The splash stage's `splashFlat`, mirrored. */
+function onePlane(a: number, b: number): boolean {
+  return Math.abs(a - b) <= Math.max(SPLASH_PLANE.abs, SPLASH_PLANE.rel * Math.max(Math.abs(a), Math.abs(b)));
+}
+
+/**
+ * The height a splash at the cover map's continuous texel place (`cu`, `cv`: the place times the texels, so a texel's centre is
+ * at its index and a half) lands at: its texel's height, raised along each axis by the rise to the next texel on its side times
+ * how far it is toward it, where the texel past that rises by as much; else by the rise from the texel on the other side, where
+ * that side's two do; else not at all. `height(i, j)` is a texel's height, its index held to the map. The splash stage's
+ * `splashPlaneY`, mirrored (`lite/rainSplash.ts`, `planeWgsl`).
+ */
+export function splashPlaneHeight(height: (i: number, j: number) => number, texels: number, cu: number, cv: number): number {
+  return splashPlaneAt(height, texels, cu, cv).height;
+}
+
+/**
+ * `splashPlaneHeight`, and whether the ring is drawn there: not over the half of its texel toward a fall of more than
+ * `SPLASH_PLANE.drop` that is no plane (an edge, where the texel's surface ends somewhere in it). The splash stage's `splashPlane`, mirrored.
+ */
+export function splashPlaneAt(height: (i: number, j: number) => number, texels: number, cu: number, cv: number): { height: number; drawn: boolean } {
+  const last = texels - 1;
+  const at = (i: number, j: number): number => height(Math.min(Math.max(i, 0), last), Math.min(Math.max(j, 0), last));
+  const i = Math.trunc(Math.min(Math.max(cu, 0), last));
+  const j = Math.trunc(Math.min(Math.max(cv, 0), last));
+  const h0 = at(i, j);
+  const rise = (si: number, sj: number, f: number): { by: number; drawn: boolean } => {
+    const n1 = at(i + si, j + sj);
+    const a1 = n1 - h0;
+    if (onePlane(a1, at(i + 2 * si, j + 2 * sj) - n1)) return { by: a1 * f, drawn: true };
+    const b0 = at(i - si, j - sj);
+    const b1 = h0 - b0;
+    const drawn = a1 >= -SPLASH_PLANE.drop;
+    if (onePlane(b1, b0 - at(i - 2 * si, j - 2 * sj))) return { by: b1 * f, drawn };
+    return { by: 0, drawn };
+  };
+  const ou = cu - (i + 0.5);
+  const ov = cv - (j + 0.5);
+  const u = rise(ou >= 0 ? 1 : -1, 0, Math.abs(ou));
+  const v = rise(0, ov >= 0 ? 1 : -1, Math.abs(ov));
+  return { height: h0 + u.by + v.by, drawn: u.drawn && v.drawn };
 }
 
 /**

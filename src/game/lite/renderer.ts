@@ -1454,7 +1454,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     }
     // The splashes, which land on the map, after the sea, whose waves a ring that lands on it rides. Their clocks ride in the
     // frame's block, with the motes' and the rain's.
-    const splash = rainMap === null ? null : createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained, rainLook === null ? 0 : rainLook.splashes, sea?.ride ?? null);
+    const splash = rainMap === null ? null : createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained, rainLook === null ? 0 : rainLook.splashes, sea?.ride ?? null, rainLook === null ? 1 : rainLook.splashFar);
     frameValues.clocks = [motes?.clocks, rain.clocks, splash?.clocks].filter((clocks): clocks is StageRecord => clocks !== undefined);
     const made: Standing = {
       engine, scene, camera, sun, fill, lamp, dome, capture, shared, chain, line, materials, terrain, road, cloudGround, forest: trees, blades, clutter, duff, cliffs, props, brushes, mist, motes,

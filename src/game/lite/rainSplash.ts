@@ -42,7 +42,7 @@ import {
 import type { AtmosphereRecord } from "../atmosphereParams.js";
 import type { QualityTier } from "../quality.js";
 import type { RainLamp } from "../rainField.js";
-import { RAIN_MAP, SPLASH, SPLASH_CYCLES, SPLASH_LOOK, splashLookGain } from "../rainParams.js";
+import { RAIN_MAP, SPLASH, SPLASH_CYCLES, SPLASH_LOOK, SPLASH_PLANE, splashLookGain, splashNearShare } from "../rainParams.js";
 import { WATER_RING_CELLS, WATER_RING_COUNT } from "../water.js";
 import { emptySplashStageUniforms, splashInstances, splashStageUniforms, splashUniforms, splashesDrawn } from "../splashField.js";
 import type { WeatherParams } from "../weather.js";
@@ -67,6 +67,7 @@ import atMapSource from "../shaders/rainSplash/atMap.wgsl?raw";
 import atSeaSource from "../shaders/rainSplash/atSea.wgsl?raw";
 import seaSource from "../shaders/rainSplash/sea.wgsl?raw";
 import seaBedSource from "../shaders/rainSplash/seaBed.wgsl?raw";
+import planeSource from "../shaders/rainSplash/plane.wgsl?raw";
 import { fill, wgsl } from "../shaders/shaderText.js";
 
 const f = wgslFloat;
@@ -113,6 +114,34 @@ export function splashSeaSamplers(look: SeaLook): ShaderSamplerDecl[] {
 }
 
 /**
+ * How far out a ring of the wedge lands, from its first hash: over the whole wedge at the engine's spread (`far` 1); else the first
+ * `splashNearShare` of the hashes within the near radius and the rest over the whole wedge, so the rings lie at the engine's spread
+ * near the eye and at `far` of it past (`LookRain.splashFar`).
+ */
+function radial(reach: number, far: number): string {
+  const near = splashNearShare(reach, far);
+  if (near <= 0) return `${f(reach)}*sqrt(sH.x)`;
+  return `select(${f(reach)}*sqrt((sH.x-${f(near)})/${f(1 - near)}),${f(SPLASH_LOOK.near)}*sqrt(sH.x/${f(near)}),sH.x<${f(near)})`;
+}
+
+/**
+ * A ring's height on the plane through its texel (`plane.wgsl`), not the texel's own: a texel holds the surface's height at its
+ * centre, and a ring lands anywhere in it, so on a slope (a pitched roof, a car's bonnet, a bank) a ring at the texel's height
+ * hung over the surface or sank under it by up to the slope times half a texel, and the rings on a slope stood in level rows. Along
+ * each axis the rise to the next texel on the ring's side is taken where the texel past it rises by as much (`SPLASH_PLANE`: the
+ * two make one plane), else the rise from the texel on the other side where that side's two do; neither, as at a kerb, a roof's
+ * edge or a car's side, where the next texel is another surface, and the ring stands at the texel's own height, as it always did.
+ * On level ground every rise is nothing and the height is the texel's. A ring over the half of its texel toward a drop of more than
+ * `SPLASH_PLANE.drop` (a roof's edge, a car's side, a quay's edge) is not drawn: the surface the texel holds ends somewhere in it,
+ * and a ring past that end hung in the air beside it.
+ */
+function planeWgsl(texels: number): string {
+  return fill(wgsl(planeSource), {
+    rainMapLastTexel: texels - 1, rainMapLast: f(texels - 1), splashPlaneAbs: f(SPLASH_PLANE.abs), splashPlaneRel: f(SPLASH_PLANE.rel), splashPlaneDrop: f(SPLASH_PLANE.drop),
+  });
+}
+
+/**
  * The vertex stage: the splash plugin's placement (`SPLASH_VERTEX_POSITION`,
  * `rainSplash.ts`), then the Standard material's own, the position taken as
  * the world's (the mesh and every instance stand at the origin) and the
@@ -121,12 +150,12 @@ export function splashSeaSamplers(look: SeaLook): ShaderSamplerDecl[] {
  * world has a sea (`sea`, the look of its vertex stage), a ring on the sea's
  * texel stands on the sea's live surface (`seaWgsl`).
  */
-const vertex = (reach: number, texels: number = RAIN_MAP.texels, sea: SeaLook | null = null): string => fill(wgsl(rainSplashVertexSource), {
-  varyings: VARYINGS, sea: sea === null ? "" : seaWgsl(sea), splashAt: wgsl(sea === null ? atMapSource : atSeaSource),
+const vertex = (reach: number, texels: number = RAIN_MAP.texels, sea: SeaLook | null = null, far = 1): string => fill(wgsl(rainSplashVertexSource), {
+  varyings: VARYINGS, sea: sea === null ? "" : seaWgsl(sea), plane: planeWgsl(texels), splashAt: wgsl(sea === null ? atMapSource : atSeaSource),
   splashLife: f(SPLASH.life), splashCycles: f(SPLASH_CYCLES), rainMapTexels: f(texels), rainMapLast: f(texels - 1),
   splashSize0: f(SPLASH.size[0]), splashSize1: f(SPLASH.size[1]),
   // The engine's disc round the eye; under a look's reach, the view's wedge out to it, each ring grown to a few pixels and stronger (`SPLASH_LOOK`).
-  place: reach > 0 ? fill(wgsl(wedgeSource), { splashReach: f(reach), splashWedge: f(SPLASH_LOOK.wedge) }) : fill(wgsl(discSource), { splashRadius: f(SPLASH.radius) }),
+  place: reach > 0 ? fill(wgsl(wedgeSource), { splashRadial: radial(reach, far), splashWedge: f(SPLASH_LOOK.wedge) }) : fill(wgsl(discSource), { splashRadius: f(SPLASH.radius) }),
   growDef: reach > 0 ? fill(wgsl(growSource), { splashMinPixels: f(SPLASH_LOOK.minPixels), splashSize0: f(SPLASH.size[0]), splashSize1: f(SPLASH.size[1]) }) : "",
   grow: reach > 0 ? "*sGrow" : "",
   growAlpha: reach > 0 ? `*${f(SPLASH_LOOK.alpha)}` : "",
@@ -152,10 +181,11 @@ export const SPLASH_WGSL = { vertex: VERTEX, fragment: FRAGMENT } as const;
  * quarter), grown to at least
  * `SPLASH_LOOK.minPixels` across and `SPLASH_LOOK.alpha` times as strong, and their line widened to a pixel and a half where it
  * is thinner, so a far ring is a soft speck and not a broken one. Where the world has a sea (`sea`, the look of its vertex
- * stage), a ring on the sea's texel rides the sea's live surface (`seaWgsl`); the fragment is the same.
+ * stage), a ring on the sea's texel rides the sea's live surface (`seaWgsl`); the fragment is the same. `far` is the look's
+ * `splashFar` (`radial`): 1 leaves the text as it was.
  */
-export function splashWgsl(reach: number, texels: number = RAIN_MAP.texels, sea: SeaLook | null = null): { readonly vertex: string; readonly fragment: string } {
-  if (reach > 0) return { vertex: vertex(reach, texels, sea), fragment: fragment(true) };
+export function splashWgsl(reach: number, texels: number = RAIN_MAP.texels, sea: SeaLook | null = null, far = 1): { readonly vertex: string; readonly fragment: string } {
+  if (reach > 0) return { vertex: vertex(reach, texels, sea, far), fragment: fragment(true) };
   return sea === null ? SPLASH_WGSL : { vertex: vertex(0, texels, sea), fragment: FRAGMENT };
 }
 
@@ -196,13 +226,13 @@ export type LiteRainSplash = {
 /** The tier's splashes in `scene` on the map `cover`, reading `frame`, the frame's block; hidden until a frame draws a
  * ring; null on a tier that draws none. `reach` is a look's (`LookRain.splashes`, metres): 0, the engine's disc round the eye.
  * `sea` is the world's sea as a splash rides it (`LiteSea.ride`), made before them: a ring that lands on it stands on its live
- * surface; null for a world with none, or a sea not in the map. */
+ * surface; null for a world with none, or a sea not in the map. `far` is the look's `splashFar`: 1, the engine's spread out to the reach. */
 export function createLiteRainSplash(
   engine: EngineContext, scene: SceneContext, tier: QualityTier, cover: RainCover, frame: PluginUniformBlock, uploads?: FrameUploads, linear = false, reach = 0,
-  sea: SeaRide | null = null,
+  sea: SeaRide | null = null, far = 1,
 ): LiteRainSplash | null {
-  const gain = splashLookGain(reach);
-  const stages = splashWgsl(reach, cover.size?.texels, sea?.look ?? null);
+  const gain = splashLookGain(reach, far);
+  const stages = splashWgsl(reach, cover.size?.texels, sea?.look ?? null, far);
   const instances = splashInstances(tier, gain);
   if (instances.count === 0) return null;
   const values = emptySplashStageUniforms();
