@@ -13,7 +13,8 @@ export type TitleLoop = {
    * Gives the element on screen to the caller, the video when it is playing and else the still (null if
    * neither), and stops the loop's own timers and listeners so it swaps and restarts nothing more. The
    * element stays where it is, playing if it was (paused if the tab was hidden: the caller plays it when it shows); the caller owns it now, and `stop` and `dispose` leave
-   * it alone. Null the second time.
+   * it alone. A video not handed over (the still is, the video still loading) has its download dropped. Null the
+   * second time.
    */
   handOver(): HTMLVideoElement | HTMLImageElement | null;
 };
@@ -96,6 +97,11 @@ export function createTitleLoop(container: HTMLElement, still: string | null, vi
       handed = true;
       unlisten();
       given = state.phase === "showing" ? el : img;
+      // A video not handed over is still buffering, or will be: its download is dropped, as a stopped loop's is.
+      if (el !== null && given !== el && el.getAttribute("src") !== null) {
+        el.removeAttribute("src");
+        el.load();
+      }
       return given;
     },
   };

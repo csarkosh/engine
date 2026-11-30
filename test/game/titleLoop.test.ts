@@ -137,6 +137,21 @@ describe("the title loop on the page", () => {
     expect(container.children[0]).toBe(still);
   });
 
+  it("drops the video's download when it hands over the still while the video is still loading", () => {
+    const doc = installStandInDom();
+    const container = doc.createElement("div");
+    const loop = createTitleLoop(asHtml(container), "/s.webp", "/v.mp4", fast);
+    const video = container.children[0] as StandInVideo;
+    const still = container.children[1]!;
+    expect(video.getAttribute("src")).toBe("/v.mp4");
+    expect(loop.handOver()).toBe(still as unknown);
+    expect([video.getAttribute("src"), video.loads]).toEqual([null, 1]);
+    // Its listeners are gone with it: a late event starts nothing.
+    video.dispatch("canplaythrough");
+    expect([video.getAttribute("src"), video.paused, still.className]).toEqual([null, true, "landing-bg ready"]);
+    loop.dispose();
+  });
+
   it("hands over nothing when there is neither", () => {
     const doc = installStandInDom();
     const container = doc.createElement("div");
