@@ -12,7 +12,7 @@
  * Pure and Babylon-free; the water shell uploads the output.
  */
 import { COVE_END_BLEND, coveFor } from "../sim/olympic.js";
-import { elevationAt } from "../sim/terrain.js";
+import { seaGroundAt } from "./seaGround.js";
 import { HOLE_CELLS, blendWeight, snapOrigin } from "./clipmap.js";
 
 /** Same cell count as the terrain clipmap's RING_CELLS, so `snapOrigin` and
@@ -80,7 +80,7 @@ export function waterRingSpacing(level: number): number {
 function sampleInto(ring: WaterRingSamples, seed: number, ix: number, iz: number): void {
   const x = ring.originX + ix * ring.spacing;
   const z = ring.originZ + iz * ring.spacing;
-  ring.h[iz * SIDE + ix] = elevationAt(seed, x, z);
+  ring.h[iz * SIDE + ix] = seaGroundAt(seed, x, z);
 }
 
 export function createWaterRingSamples(

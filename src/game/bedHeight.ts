@@ -25,6 +25,7 @@
  * true, then uses it as the spare for the next bake.
  */
 import { elevationAt } from "../sim/terrain.js";
+import { seaGroundAt } from "./seaGround.js";
 import { lakeShoreInto, newLakeShore, type LakeShape } from "../sim/lakeShape.js";
 import type { QualityTier } from "./quality.js";
 
@@ -168,7 +169,7 @@ export function bakeSamples(target: BedGrid, seed: number, bake: BedBake, sample
       continue;
     }
     if (left <= 0) break;
-    heights[cell] = elevationAt(seed, bake.originX + (ix + 0.5) * target.spacing, bake.originZ + (iz + 0.5) * target.spacing);
+    heights[cell] = seaGroundAt(seed, bake.originX + (ix + 0.5) * target.spacing, bake.originZ + (iz + 0.5) * target.spacing);
     cell++;
     left--;
   }

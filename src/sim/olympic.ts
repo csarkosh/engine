@@ -38,13 +38,13 @@ import {
 } from "./cliffs.js";
 import { UNIT_KEEP } from "./cliffs.js";
 import {
-  registerTerrainVariant, type LakeSource, type TerrainSample, type TerrainVariant, type WaterBodySource,
+  registerTerrainVariant, type LakeSource, type RiverHooks, type TerrainSample, type TerrainVariant, type WaterBodySource,
 } from "./terrain.js";
 import { NO_FEATURE_MASK, type FeatureMask } from "./features.js";
 import { beachTunables, resolveShape } from "./beach.js";
 import { bayMaskInto, BAY, beachShapeInto, SHAPE_HI, SHAPE_LO, SHAPED } from "./beachShape.js";
 import {
-  CHANNEL_REACH, LOOK, LOOK_LIFT, LOOK_MASK, LOOK_STAMP, ROAD, ROADED, PADDED, PAD_REACH, PAD_WEST, padInto, roadInto, roadStageInto, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, lookInto, lookMaskInto, makeValley, riverPointInto, riverProfileInto, riverReachesIn, RIVER_POINT, RIVER_PROFILE, type RiverReach, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
+  CHANNEL_REACH, LOOK, LOOK_LIFT, LOOK_MASK, LOOK_STAMP, ROAD, ROADED, PADDED, PAD_REACH, PAD_WEST, padInto, roadInto, roadStageInto, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, lookInto, lookMaskInto, makeValley, riverPointInto, riverProfileInto, riverReachesIn, estuaryProfileInto, riverEdgeAt, ESTUARY, RIVER_POINT, RIVER_PROFILE, type RiverReach, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
   type ResolvedValleys, type Valley, type ValleyOptions,
 } from "./valleys.js";
 import { MOUTH_HALF } from "./valleyCalm.js";
@@ -1110,6 +1110,28 @@ export function riverProfileAt(seed: number, k: number, x: number): typeof RIVER
   return riverProfileInto(valley, x - valley.cx) ? RIVER_PROFILE : null;
 }
 
+/** `TerrainVariant.river` where valleys are on: what a ribbon is made from. */
+const RIVER_HOOKS: RiverHooks = {
+  valleyAt(seed, z) {
+    return valleyIndexOf(z, (valleyOptions as ResolvedValleys).spacing);
+  },
+  valley(seed, k) {
+    const v = valleyRecord(seed, k, valleyOptions as ResolvedValleys);
+    return { k, cx: v.cx, z: v.Z, sb: v.sb, le: v.le, harbour: v.harbour, side: v.side };
+  },
+  station(seed, k, x) {
+    const v = valleyRecord(seed, k, valleyOptions as ResolvedValleys);
+    return riverProfileInto(v, x - v.cx) ? RIVER_PROFILE : null;
+  },
+  estuary(seed, k, x) {
+    const v = valleyRecord(seed, k, valleyOptions as ResolvedValleys);
+    return estuaryProfileInto(v, x - v.cx) ? ESTUARY : null;
+  },
+  edge(seed, k, x, z) {
+    return riverEdgeAt(valleyRecord(seed, k, valleyOptions as ResolvedValleys), x, z);
+  },
+};
+
 /** The lift the valley's floor gives the shore's rules (`TerrainVariant.valleyStrip`). */
 const VALLEY_STRIP: NonNullable<TerrainVariant["valleyStrip"]> = {
   lift: LOOK_LIFT,
@@ -1695,6 +1717,7 @@ export function registerOlympic(place: CoastOverlay | null): void {
     valleyMouth: valleys === null ? undefined : valleyMouthHook,
     valleyLook: valleys === null ? undefined : valleyLookHook,
     riverLevel: valleys === null ? undefined : riverLevelHook,
+    river: valleys === null ? undefined : RIVER_HOOKS,
     valleyStrip: valleys === null ? undefined : VALLEY_STRIP,
     valleyAlder: valleys === null ? undefined : valleyAlderHook,
     sample: olympicSample,

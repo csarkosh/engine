@@ -1613,9 +1613,9 @@ function riverShapeInto(v: Valley, s: number, vv: number, aD: number, x: number,
 
 /**
  * Where `riverFormInto` leaves the bed's forms at a point: `bf` the metres the bed stands over the level (`B`) there, with its partials (`bfDx` along the valley, `bfDz` across it), `riffle` and `pool` their shares (0 to 1, for
- * the paint and the water's depth) and `h` the reach's stage factor (0 at a divide, 1 from `RIVER_HEAD_DROP` m of bed under it) with its slope along the valley. Read at once.
+ * the paint and the water's depth; `apex` is the pool's share before its scoop is laid across the bed) and `h` the reach's stage factor (0 at a divide, 1 from `RIVER_HEAD_DROP` m of bed under it) with its slope along the valley. Read at once.
  */
-export const FORM = { bf: 0, bfDx: 0, bfDz: 0, riffle: 0, pool: 0, h: 0, hD: 0 };
+export const FORM = { bf: 0, bfDx: 0, bfDz: 0, riffle: 0, pool: 0, apex: 0, h: 0, hD: 0 };
 
 /**
  * The bed's riffles and pools at the point `riverShapeInto` just left in `SHAPE` (s metres inland): a riffle where the bend crosses over and a noise is high, a pool on the outer half of the bed at a bend's apex (see
@@ -1675,6 +1675,7 @@ function riverFormInto(v: Valley, s: number): void {
   FORM.bfDz = g * formDz;
   FORM.riffle = riffle;
   FORM.pool = pool * scoop;
+  FORM.apex = pool;
   FORM.h = hh;
   FORM.hD = hhD;
 }
@@ -1750,13 +1751,13 @@ export function riverPointInto(v: Valley, x: number, z: number): boolean {
 }
 
 /**
- * The river along its centre line at one `s` (`riverProfileInto`), for a ribbon and a map: `zc` the centre's z and its slope `zcD`; `level` and `levelD`; `bed` the level of the bed (`B`) and its slope `bedD`; `slot` the metres a creek's bed is cut under it (0 in a river); `top` the floor's height at the centre (the cut's top there); `stage` the reach's stage factor; `bedHalf` the bed's half-width;
+ * The river along its centre line at one `s` (`riverProfileInto`), for a ribbon and a map: `zc` the centre's z and its slope `zcD`; `level` and `levelD`; `bed` the level of the bed (`B`) and its slope `bedD`; `axis` the valley's axis z there, `fl` the floor's height (the ground's top a distance `vv` from the axis is `fl + CROSSFALL * (sqrt(vv^2 + CROSSFALL_SOFT^2) - CROSSFALL_SOFT)`), `cut` the carve's weight (0 at the first station, 1 from `RIVER_CUT_WHOLE` m short of the head of tide), `window` the river's window above the head of tide, `riffleRise` the metres a riffle raises the bed on the centre line, `poolAmp` the metres a pool's scoop lowers it at the most and `poolSk` the side of the scoop (the sign of the bend), `hq` the scoop's width scale (the bed's half-width where it is a river's); `slot` the metres a creek's bed is cut under it (0 in a river); `top` the floor's height at the centre (the cut's top there); `stage` the reach's stage factor; `bedHalf` the bed's half-width;
  * `runP` and `runM` the run of the bank on the +z and the -z side (m: from the bed's edge to the floor), `bankP` and `bankM` that bank's 1 in k, `barP` and `barM` the gravel bar's height on that side (the inside of a bend);
  * `riffle` and `pool` the shares on the centre line (`pool` is the apex's share, the scoop's centre half way to the outer bank), `depth` the water's depth on the centre line, `slack` how flat the level is, `flow` +1 inland-draining and
  * -1 toward the sea, `reach` and `kind` as `REACH`, and `foamAge` the metres downstream of the nearest riffle upstream within `RIVER_FOAM_SCAN` m (that distance where there is none).
  */
 export const RIVER_PROFILE = {
-  s: 0, zc: 0, zcD: 0, level: 0, levelD: 0, bed: 0, bedD: 0, bedHalf: 0, slot: 0, top: 0, stage: 1, runP: 0, runM: 0, bankP: 0, bankM: 0, barP: 0, barM: 0,
+  s: 0, zc: 0, zcD: 0, axis: 0, fl: 0, cut: 0, window: 0, riffleRise: 0, poolAmp: 0, poolSk: 1, hq: 0, level: 0, levelD: 0, bed: 0, bedD: 0, bedHalf: 0, slot: 0, top: 0, stage: 1, runP: 0, runM: 0, bankP: 0, bankM: 0, barP: 0, barM: 0,
   riffle: 0, pool: 0, depth: 0, slack: 1, flow: -1, reach: 0, kind: 0, foamAge: RIVER_FOAM_SCAN,
 };
 
@@ -1774,6 +1775,9 @@ export function riverProfileInto(v: Valley, s: number): boolean {
   riverShapeInto(v, s, 0, aD, x, a);
   const zc = a + SHAPE.vc;
   const zcD = aD + SHAPE.vcD;
+  const fl = PRO.fl;
+  smootherstepInto(sh - RIVER_CUT_FROM, sh - RIVER_CUT_WHOLE, s);
+  const cut = STEP.v;
   riverShapeInto(v, s, SHAPE.vc + 50, aD, x, zc + 50);
   const runP = SHAPE.run;
   const bankP = SHAPE.kb;
@@ -1793,6 +1797,12 @@ export function riverProfileInto(v: Valley, s: number): boolean {
   const riffle = FORM.riffle;
   const pool = FORM.pool;
   const bf = FORM.bf;
+  const gForm = PRO.wRiver * FORM.h;
+  const riffleRise = gForm * RIVER_RIFFLE_RISE * riffle;
+  const poolAmp = gForm * RIVER_POOL_SCOUR * SHAPE.wide * FORM.apex;
+  const poolSk = SHAPE.kap < 0 ? -1 : 1;
+  const hq = SHAPE.hq;
+  const riverWindow = PRO.wRiver;
   riverLevelInto(v, s);
   const flow = REACH.kind === 1 ? 1 : -1;
   const kind = REACH.kind;
@@ -1819,6 +1829,14 @@ export function riverProfileInto(v: Valley, s: number): boolean {
   RIVER_PROFILE.s = s;
   RIVER_PROFILE.zc = zc;
   RIVER_PROFILE.zcD = zcD;
+  RIVER_PROFILE.axis = a;
+  RIVER_PROFILE.fl = fl;
+  RIVER_PROFILE.cut = cut;
+  RIVER_PROFILE.window = riverWindow;
+  RIVER_PROFILE.riffleRise = riffleRise;
+  RIVER_PROFILE.poolAmp = poolAmp;
+  RIVER_PROFILE.poolSk = poolSk;
+  RIVER_PROFILE.hq = hq;
   RIVER_PROFILE.level = level;
   RIVER_PROFILE.levelD = levelD;
   RIVER_PROFILE.bed = b;
@@ -1841,6 +1859,46 @@ export function riverProfileInto(v: Valley, s: number): boolean {
   RIVER_PROFILE.reach = reach;
   RIVER_PROFILE.kind = kind;
   RIVER_PROFILE.foamAge = foam;
+  return true;
+}
+
+/**
+ * The cut's edge is moved by a gradient noise (`RIVER_EDGE_AMP` m at `RIVER_EDGE_WAVELENGTH` m): its shift at (x, z), the amount a point's distance from the river's centre line is over its plain `z - zc`. For a ribbon, which lays its
+ * vertices by the distance the ground's cut reads. Writes `NOISE`.
+ */
+export function riverEdgeAt(v: Valley, x: number, z: number): number {
+  fbm2dInto(x / RIVER_EDGE_WAVELENGTH, z / RIVER_EDGE_WAVELENGTH, v.salt ^ SALT_BED ^ 0x33, 1);
+  return RIVER_EDGE_AMP * NOISE.v;
+}
+
+/**
+ * The estuary at one `s` for a ribbon (`estuaryProfileInto`): `a` the axis's z and `aD` its slope, `fl` the floor's height (the ground's top at distance `vv` from the axis is `fl + CROSSFALL * (sqrt(vv^2 + CROSSFALL_SOFT^2) - CROSSFALL_SOFT)`),
+ * `basin` the basin's depth window (the carve's weight, up to `BASIN_DEPTH` m under the sea) and `wbP`, `wbM` its water's half-width on the +z and -z side (the banks rise over `BASIN_RUN` m beyond), `chan` the dredged channel's weight (it is
+ * `CHANNEL_DEPTH` m under the sea) and `kcP`, `kcM` how much each side scales its flat (`CHANNEL_FLAT`) and reach (`CHANNEL_REACH`), `river` the river's window (0 below the head of tide, 1 above it).
+ */
+export const ESTUARY = { s: 0, a: 0, aD: 0, fl: 0, basin: 0, chan: 0, wbP: 0, wbM: 0, kcP: 1, kcM: 1, river: 0 };
+
+/** The estuary at `s`, left in `ESTUARY`; false short of the coast line's channel (`CHANNEL_SEA` m seaward of it). Writes `PRO`, `AXIS`, `BANK`, `LINE`, `STEP`. */
+export function estuaryProfileInto(v: Valley, s: number): boolean {
+  if (s <= -CHANNEL_SEA) return false;
+  axisInto(v, s);
+  const a = AXIS.a;
+  const aD = AXIS.aD;
+  profileInto(v, s);
+  ESTUARY.s = s;
+  ESTUARY.a = a;
+  ESTUARY.aD = aD;
+  ESTUARY.fl = PRO.fl;
+  ESTUARY.basin = PRO.wBasin;
+  ESTUARY.chan = PRO.wChan;
+  ESTUARY.river = PRO.wRiver;
+  const wb = PRO.wb;
+  channelBankInto(v, s, 1, PRO.hw, PRO.hwD);
+  ESTUARY.kcP = BANK.kc;
+  ESTUARY.wbP = wb * BANK.kb;
+  channelBankInto(v, s, -1, PRO.hw, PRO.hwD);
+  ESTUARY.kcM = BANK.kc;
+  ESTUARY.wbM = wb * BANK.kb;
   return true;
 }
 

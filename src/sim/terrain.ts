@@ -37,6 +37,31 @@ export type LakeSource = {
 /** Every body of water in a world: the sea at the variant's level, then its lakes. */
 export type WaterBodySource = { kind: "sea"; level: number } | LakeSource;
 
+/** A river's station at one x (`riverProfileInto`'s record): the centre line, the level and the bed, and the cross-section's numbers either side. Read at once. */
+export type RiverStation = {
+  readonly s: number; readonly zc: number; readonly zcD: number; readonly axis: number; readonly fl: number; readonly cut: number; readonly window: number; readonly riffleRise: number; readonly poolAmp: number; readonly poolSk: number; readonly hq: number; readonly level: number; readonly levelD: number;
+  readonly bed: number; readonly bedD: number; readonly bedHalf: number; readonly slot: number; readonly top: number; readonly stage: number;
+  readonly runP: number; readonly runM: number; readonly bankP: number; readonly bankM: number; readonly barP: number; readonly barM: number;
+  readonly riffle: number; readonly pool: number; readonly depth: number; readonly slack: number; readonly flow: number; readonly reach: number; readonly kind: number; readonly foamAge: number;
+};
+/** An estuary's station at one x (`estuaryProfileInto`'s record). Read at once. */
+export type EstuaryStation = {
+  readonly s: number; readonly a: number; readonly aD: number; readonly fl: number; readonly basin: number; readonly chan: number;
+  readonly wbP: number; readonly wbM: number; readonly kcP: number; readonly kcM: number; readonly river: number;
+};
+/** A valley's own numbers, for a ribbon: its x at the coast line, the highway's and the head of tide's distance inland of it, and where it meets the coast. */
+export type RiverValley = { readonly k: number; readonly cx: number; readonly z: number; readonly sb: number; readonly le: number; readonly harbour: boolean; readonly side: number };
+/** `TerrainVariant.river`. */
+export type RiverHooks = {
+  /** The index of the valley nearest `z`. */
+  valleyAt(seed: number, z: number): number;
+  valley(seed: number, k: number): RiverValley;
+  station(seed: number, k: number, x: number): RiverStation | null;
+  estuary(seed: number, k: number, x: number): EstuaryStation | null;
+  /** How far the cut's edge is moved at (x, z) of valley `k` (m). */
+  edge(seed: number, k: number, x: number, z: number): number;
+};
+
 export type TerrainVariant = {
   name: string;
   /** Every constant steering the pipeline, by name — the level-id contract. */
@@ -165,6 +190,11 @@ export type TerrainVariant = {
    */
   riverLevel?(seed: number, x: number, z: number): number | null;
   /**
+   * What the renderer draws a world with valleys' rivers and estuaries from (`sim/valleys.ts` `riverProfileInto`, `estuaryProfileInto`): per valley, the river's station at a world x, the estuary's, and the shift the cut's edge has at a point.
+   * Each record is read at once (a shared register). Present only where valleys are; functions of the world, no part of the level id.
+   */
+  river?: RiverHooks;
+  /**
    * The valley's lift of the shore's rules (`valleyStrip.lift` m, by the weight `at`), read beside `shoreStrip` and added to it: where a valley's floor and flats stand the shore's rules read the ground
    * `lift * at` higher, so that they paint as soil and grass and carry trees where a floor 3 m over the sea would be sand. A function of the world: its numbers are in the tunables.
    */
@@ -209,6 +239,11 @@ export function activeTerrainVariant(): TerrainVariant {
     throw new Error(`terrain variant "${activeName}" is not registered — import sim/passes/index.js first`);
   }
   return v;
+}
+
+/** The active terrain's rivers' hooks (`TerrainVariant.river`), or undefined where it has none or none is registered. */
+export function activeRiverHooks(): RiverHooks | undefined {
+  return VARIANTS.get(activeName)?.river;
 }
 
 /**
