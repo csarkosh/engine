@@ -159,6 +159,12 @@ export type TerrainVariant = {
    */
   valleyLook?(seed: number, x: number, z: number): { floor: number; cut: number; bar: number; core: number; top: number; river: number } | null;
   /**
+   * The level (m over the sea) of a river's water at a place in a river's corridor (its cut and a margin beyond it), or null outside every river's corridor (`sim/valleys.ts` `riverPointInto`): where a world with valleys has a
+   * river above its head of tide. The walker and a car read it through `waterLevelAt` before any lake's, so that they wade in a river as they do in the sea. The river's level is the sea's (0) over its tidal head, rises
+   * with its bed inland and is flat over a slough. Present only where valleys are; a function of the world, no part of the level id.
+   */
+  riverLevel?(seed: number, x: number, z: number): number | null;
+  /**
    * The valley's lift of the shore's rules (`valleyStrip.lift` m, by the weight `at`), read beside `shoreStrip` and added to it: where a valley's floor and flats stand the shore's rules read the ground
    * `lift * at` higher, so that they paint as soil and grass and carry trees where a floor 3 m over the sea would be sand. A function of the world: its numbers are in the tunables.
    */

@@ -99,10 +99,13 @@ export function containInLakes(world: Watered, pos: Vec3, vel: Vec3, half: Vec3)
 
 const WADE = newLakeShore();
 
-/** The water a hull at (x, z) wades in: a lake's level inside its shore
+/** The water a hull at (x, z) wades in: a river's level inside its corridor, a lake's level inside its shore
  * (s > 0, the marsh within it), the world's sea level elsewhere. */
 export function waterLevelAt(world: Watered, x: number, z: number): number | null {
   if (world.forest !== null) {
+    // A river's water, where the world has one at the place (a world with valleys): before the lakes'.
+    const river = activeTerrainVariant().riverLevel?.(world.forest.seed, x, z);
+    if (river !== undefined && river !== null) return river;
     const bodies = activeTerrainVariant().waterBodies?.(world.forest.seed);
     if (bodies !== undefined) {
       for (const b of bodies) {

@@ -44,7 +44,7 @@ import { NO_FEATURE_MASK, type FeatureMask } from "./features.js";
 import { beachTunables, resolveShape } from "./beach.js";
 import { bayMaskInto, BAY, beachShapeInto, SHAPE_HI, SHAPE_LO, SHAPED } from "./beachShape.js";
 import {
-  CHANNEL_REACH, LOOK, LOOK_LIFT, LOOK_MASK, LOOK_STAMP, ROAD, ROADED, PADDED, PAD_REACH, PAD_WEST, padInto, roadInto, roadStageInto, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, lookInto, lookMaskInto, makeValley, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
+  CHANNEL_REACH, LOOK, LOOK_LIFT, LOOK_MASK, LOOK_STAMP, ROAD, ROADED, PADDED, PAD_REACH, PAD_WEST, padInto, roadInto, roadStageInto, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, lookInto, lookMaskInto, makeValley, riverPointInto, riverProfileInto, riverReachesIn, RIVER_POINT, RIVER_PROFILE, type RiverReach, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
   type ResolvedValleys, type Valley, type ValleyOptions,
 } from "./valleys.js";
 import { MOUTH_HALF } from "./valleyCalm.js";
@@ -1049,6 +1049,67 @@ function valleyLookHook(seed: number, x: number, z: number): typeof LOOK | null 
 /** The place `valleyLookHook` answered last, and whether a valley reached it. */
 const LOOKED = { seed: NaN, x: NaN, z: NaN, hit: false, stamp: -1 };
 
+/**
+ * `TerrainVariant.riverLevel` where valleys are on: the level of the river's water at a place in the corridor of the river of the valley that reaches it, or null. The valley's record is asked first (every entry that goes on to
+ * read a register does), and the river's own work writes `PRO`, `STEP` and `NOISE`, never the coast's registers: so it is asked outside a sample, as the walker's and a car's wading are.
+ */
+function riverLevelHook(seed: number, x: number, z: number): number | null {
+  const valley = valleyNear(seed, z);
+  if (valley === null) return null;
+  return riverPointInto(valley, x, z) ? RIVER_POINT.level : null;
+}
+
+export type { RiverReach };
+
+/** What the river is at a place in its corridor (`riverAt`): its level, the water's depth over the ground there (0 where the ground is over the level: the bank's margin), and the rest of `RIVER_POINT`. */
+export type RiverAt = { k: number; level: number; depth: number; flow: number; slack: number; riffle: number; pool: number; reach: number; kind: number };
+const RIVER_AT: RiverAt = { k: 0, level: 0, depth: 0, flow: -1, slack: 1, riffle: 0, pool: 0, reach: 0, kind: 0 };
+
+/**
+ * The river at (x, z): null outside every river's corridor (the cut and 10 m beyond it) and where the registered place has no valleys; otherwise a record (the same object each time: read it at once) with the level, the depth of the water over the ground
+ * there, the flow along x (+1 inland-draining, -1 toward the sea), how slack the water is (0 following the bed, 1 sea's or a slough's), the riffle's and the pool's shares and the reach's number and kind. Asked outside a sample (it takes one).
+ */
+export function riverAt(seed: number, x: number, z: number): RiverAt | null {
+  const valley = valleyNear(seed, z);
+  if (valley === null || !riverPointInto(valley, x, z)) return null;
+  const level = RIVER_POINT.level;
+  RIVER_AT.k = valley.k;
+  RIVER_AT.level = level;
+  RIVER_AT.flow = RIVER_POINT.flow;
+  RIVER_AT.slack = RIVER_POINT.slack;
+  RIVER_AT.riffle = RIVER_POINT.riffle;
+  RIVER_AT.pool = RIVER_POINT.pool;
+  RIVER_AT.reach = RIVER_POINT.reach;
+  RIVER_AT.kind = RIVER_POINT.kind;
+  const h = olympicSample(seed, x, z).h;
+  RIVER_AT.depth = level > h ? level - h : 0;
+  return RIVER_AT;
+}
+
+/** Whether the river's water stands over the sea's at (x, z): inside a river's corridor with its level over 5 cm. The sea yields to the river there. */
+export function riverOwnsSea(seed: number, x: number, z: number): boolean {
+  const valley = valleyNear(seed, z);
+  return valley !== null && riverPointInto(valley, x, z) && RIVER_POINT.level > 0.05;
+}
+
+/** The reaches of valley `k`'s river that meet `[s0, s1]`, in metres inland of its coast line, in order; none where the registered place has no valleys. For maps and sound. */
+export function riverReaches(seed: number, k: number, s0: number, s1: number): RiverReach[] {
+  const options = valleyOptions;
+  if (options === null) return [];
+  return riverReachesIn(valleyRecord(seed, k, options), s0, s1);
+}
+
+/**
+ * The river of valley `k` along its centre line at world `x` (`RIVER_PROFILE`, read at once: the centre's z and slope, the level and the bed with their slopes, the bed's half-width, each bank's run, 1 in k and gravel bar, the riffle's and
+ * the pool's shares, the depth, the flow, the reach and the foam's age), or null where there is none (short of 320 m before the head of tide) or the place has no valleys. For a ribbon.
+ */
+export function riverProfileAt(seed: number, k: number, x: number): typeof RIVER_PROFILE | null {
+  const options = valleyOptions;
+  if (options === null) return null;
+  const valley = valleyRecord(seed, k, options);
+  return riverProfileInto(valley, x - valley.cx) ? RIVER_PROFILE : null;
+}
+
 /** The lift the valley's floor gives the shore's rules (`TerrainVariant.valleyStrip`). */
 const VALLEY_STRIP: NonNullable<TerrainVariant["valleyStrip"]> = {
   lift: LOOK_LIFT,
@@ -1633,6 +1694,7 @@ export function registerOlympic(place: CoastOverlay | null): void {
     pavedGround: place?.pavedGround,
     valleyMouth: valleys === null ? undefined : valleyMouthHook,
     valleyLook: valleys === null ? undefined : valleyLookHook,
+    riverLevel: valleys === null ? undefined : riverLevelHook,
     valleyStrip: valleys === null ? undefined : VALLEY_STRIP,
     valleyAlder: valleys === null ? undefined : valleyAlderHook,
     sample: olympicSample,

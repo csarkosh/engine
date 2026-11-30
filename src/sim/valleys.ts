@@ -172,6 +172,18 @@ export const RIVER_RIFFLE_WAVELENGTH = 160;
 export const RIVER_RIFFLE_LO = -0.05;
 export const RIVER_RIFFLE_HI = 0.3;
 export const RIVER_HEAD_DROP = 2;
+/**
+ * The river's level `L(s)` (`riverLevelInto`): the water is `RIVER_STAGE` m over the bed in a flowing reach, less toward a divide (its stage factor), where the bed has not risen above the sea; in the reach to the sea it is at least
+ * the sea's level (0), and in a reach that drains to a sink it is at least the sink's level, the sink's bed and `RIVER_POOL_STAGE` m: a slack slough, flat, where the two reaches meet. The maximum is softened over `RIVER_LEVEL_SOFT` m. A point is
+ * in the river's corridor within `RIVER_CORRIDOR_MARGIN` m of the cut's top. `riverProfileInto` finds the foam's age by looking `RIVER_FOAM_SCAN` m upstream, every `RIVER_FOAM_STEP`, for a riffle of `RIVER_FOAM_CREST` or more of a full one.
+ */
+export const RIVER_STAGE = 0.9;
+export const RIVER_POOL_STAGE = 1.2;
+export const RIVER_LEVEL_SOFT = 0.15;
+export const RIVER_CORRIDOR_MARGIN = 10;
+export const RIVER_FOAM_SCAN = 300;
+export const RIVER_FOAM_STEP = 15;
+export const RIVER_FOAM_CREST = 0.5;
 const RIVER_REACH_MAX = RIVER_BED_MID + RIVER_BED_VAR + RIVER_RUN_MAX + 2 * RIVER_EDGE_AMP;
 /**
  * The banks: each bank of the valley wanders by its own noise along the valley (one-dimensional: a value noise of `lineNoiseInto`, cheap, with exact derivatives). The
@@ -575,6 +587,13 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_RIVER_RIFFLE_LO: RIVER_RIFFLE_LO,
   VALLEYS_RIVER_RIFFLE_HI: RIVER_RIFFLE_HI,
   VALLEYS_RIVER_HEAD_DROP: RIVER_HEAD_DROP,
+  VALLEYS_RIVER_STAGE: RIVER_STAGE,
+  VALLEYS_RIVER_POOL_STAGE: RIVER_POOL_STAGE,
+  VALLEYS_RIVER_LEVEL_SOFT: RIVER_LEVEL_SOFT,
+  VALLEYS_RIVER_CORRIDOR_MARGIN: RIVER_CORRIDOR_MARGIN,
+  VALLEYS_RIVER_FOAM_SCAN: RIVER_FOAM_SCAN,
+  VALLEYS_RIVER_FOAM_STEP: RIVER_FOAM_STEP,
+  VALLEYS_RIVER_FOAM_CREST: RIVER_FOAM_CREST,
 };
 
 /**
@@ -1419,7 +1438,7 @@ function holdInto(v: Valley, s: number, vc: number, vcD: number): void {
  */
 export const SHAPE = {
   vc: 0, vcD: 0, ao: 0, so: 1, aoDx: 0, aoDz: 1, hw: 0, hwD: 0, run: 0, runD: 0, tau: 0, tauDx: 0, tauDz: 0,
-  inner: 0, innerD: 0, b: 0, bD: 0, rk: 1, rkX: 0, rkZ: 0, kap: 0, kapD: 0, off: 0, offDx: 0, offDz: 1,
+  inner: 0, innerD: 0, b: 0, bD: 0, rk: 1, rkX: 0, rkZ: 0, kap: 0, kapD: 0, off: 0, offDx: 0, offDz: 1, kb: 0,
 };
 
 /** Where `riverWanderInto` leaves the river's centre line, held off the road's side, with its slope, and the bend's pieces. */
@@ -1521,6 +1540,7 @@ function riverShapeInto(v: Valley, s: number, vv: number, aD: number, x: number,
   SHAPE.inner = inner;
   SHAPE.innerD = innerD;
   SHAPE.kap = kap;
+  SHAPE.kb = kb;
   SHAPE.kapD = kapD;
   SHAPE.off = off;
   SHAPE.offDx = so * aoDx;
@@ -1596,6 +1616,184 @@ function riverFormInto(v: Valley, s: number): void {
   FORM.pool = pool * scoop;
   FORM.h = hh;
   FORM.hD = hhD;
+}
+
+// ---- The river's level, and what a point of the river is -------------------------------------------
+/** Where `riverLevelInto` leaves the river's level at `s` and its slope along the valley, `slack` how flat it is (0 where it follows the bed, 1 where it is the sea's or a slough's), and `h` the stage factor. Read at once. */
+export const LEVEL = { l: 0, lD: 0, slack: 1, h: 0 };
+
+/**
+ * The river's level at `s`, left in `LEVEL`: `L = P + pos(B + RIVER_STAGE * H - P)`, `P` the sea's level (0) in the reach to the sea and the sink's bed plus `RIVER_POOL_STAGE` in a reach that drains to a sink, `H` the reach's
+ * stage factor (0 at the divide: the water there is the bed's, no deeper), `pos` the soft maximum over `RIVER_LEVEL_SOFT`. Exactly 0 (the sea's) where the bed is too far under the sea for the stage to lift the water out of it, and
+ * flat (the sink's level, to the bit) over a slough. The slope is exact. Reads what `riverReady` made; writes `STEP`, `POS` and `REACH`.
+ */
+export function riverLevelInto(v: Valley, s: number): void {
+  riverBedInto(v, s);
+  const b = RIVER_BED.b;
+  const bD = RIVER_BED.bD;
+  riverReachInto(v, s);
+  smootherstepInto(0, 1, (REACH.dB - b) / RIVER_HEAD_DROP);
+  const h = STEP.v;
+  const hD = (-STEP.d * bD) / RIVER_HEAD_DROP;
+  const p = REACH.kind === 0 ? 0 : REACH.qB + RIVER_POOL_STAGE;
+  smoothPosInto(b + RIVER_STAGE * h - p, RIVER_LEVEL_SOFT);
+  LEVEL.l = p + POS.v;
+  LEVEL.lD = POS.d * (bD + RIVER_STAGE * hD);
+  LEVEL.slack = 1 - POS.d;
+  LEVEL.h = h;
+}
+
+/**
+ * What the river is at a point inside its corridor (`riverPointInto`): the level there and its slope along the valley, the water's flow along x (+1 inland-draining, -1 toward the sea), how slack it is (`LEVEL.slack`), the
+ * bed's height under the point (its level and the forms laid on it), the riffle's and the pool's shares, the point's distance from the river's centre and the distance at which its cut ends (`edge`), and the reach's number and kind.
+ */
+export const RIVER_POINT = { level: 0, levelD: 0, flow: -1, slack: 1, bed: 0, riffle: 0, pool: 0, ao: 0, edge: 0, reach: 0, kind: 0 };
+
+/**
+ * Whether (x, z) is in the corridor of the river of valley `v` (its cut and `RIVER_CORRIDOR_MARGIN` m beyond), from `RIVER_CUT_FROM` m short of the head of tide inland; true after leaving the river there in `RIVER_POINT`.
+ * It makes the bed first (it writes `PRO`, `STEP` and `NOISE`), so it is asked outside a sample, as the paint is.
+ */
+export function riverPointInto(v: Valley, x: number, z: number): boolean {
+  const s = x - v.cx;
+  const sh = v.sb + v.le;
+  if (s <= sh - RIVER_CUT_FROM) return false;
+  riverReady(v, s);
+  axisInto(v, s);
+  const aD = AXIS.aD;
+  const vv = z - AXIS.a;
+  const av = vv < 0 ? -vv : vv;
+  profileInto(v, s);
+  if (av >= RIVER_WANDER * PRO.wf + RIVER_REACH_MAX + RIVER_HOLD_EXTRA) return false;
+  riverShapeInto(v, s, vv, aD, x, z);
+  const edge = SHAPE.hw + SHAPE.run;
+  if (SHAPE.ao >= edge + RIVER_CORRIDOR_MARGIN) return false;
+  const ao = SHAPE.ao;
+  riverFormInto(v, s);
+  const bed = SHAPE.b + FORM.bf;
+  const riffle = FORM.riffle;
+  const pool = FORM.pool;
+  riverLevelInto(v, s);
+  RIVER_POINT.level = LEVEL.l;
+  RIVER_POINT.levelD = LEVEL.lD;
+  RIVER_POINT.slack = LEVEL.slack;
+  RIVER_POINT.flow = REACH.kind === 1 ? 1 : -1;
+  RIVER_POINT.bed = bed;
+  RIVER_POINT.riffle = riffle;
+  RIVER_POINT.pool = pool;
+  RIVER_POINT.ao = ao;
+  RIVER_POINT.edge = edge;
+  RIVER_POINT.reach = REACH.n;
+  RIVER_POINT.kind = REACH.kind;
+  return true;
+}
+
+/**
+ * The river along its centre line at one `s` (`riverProfileInto`), for a ribbon and a map: `zc` the centre's z and its slope `zcD`; `level` and `levelD`; `bed` the level of the bed (`B`) and its slope `bedD`; `bedHalf` the bed's half-width;
+ * `runP` and `runM` the run of the bank on the +z and the -z side (m: from the bed's edge to the floor), `bankP` and `bankM` that bank's 1 in k, `barP` and `barM` the gravel bar's height on that side (the inside of a bend);
+ * `riffle` and `pool` the shares on the centre line (`pool` is the apex's share, the scoop's centre half way to the outer bank), `depth` the water's depth on the centre line, `slack` how flat the level is, `flow` +1 inland-draining and
+ * -1 toward the sea, `reach` and `kind` as `REACH`, and `foamAge` the metres downstream of the nearest riffle upstream within `RIVER_FOAM_SCAN` m (that distance where there is none).
+ */
+export const RIVER_PROFILE = {
+  s: 0, zc: 0, zcD: 0, level: 0, levelD: 0, bed: 0, bedD: 0, bedHalf: 0, runP: 0, runM: 0, bankP: 0, bankM: 0, barP: 0, barM: 0,
+  riffle: 0, pool: 0, depth: 0, slack: 1, flow: -1, reach: 0, kind: 0, foamAge: RIVER_FOAM_SCAN,
+};
+
+/** The river's centre line at `s`, left in `RIVER_PROFILE`; false (writing nothing) where there is none: short of `RIVER_CUT_FROM` m before the head of tide. It makes the bed first (so it is asked outside a sample). */
+export function riverProfileInto(v: Valley, s: number): boolean {
+  const sh = v.sb + v.le;
+  if (s <= sh - RIVER_CUT_FROM) return false;
+  riverReady(v, s);
+  axisInto(v, s);
+  const a = AXIS.a;
+  const aD = AXIS.aD;
+  const x = v.cx + s;
+  profileInto(v, s);
+  // The centre line, and a point on each side of it to read each bank's run, and the forms on the centre.
+  riverShapeInto(v, s, 0, aD, x, a);
+  const zc = a + SHAPE.vc;
+  const zcD = aD + SHAPE.vcD;
+  riverShapeInto(v, s, SHAPE.vc + 50, aD, x, zc + 50);
+  const runP = SHAPE.run;
+  const bankP = SHAPE.kb;
+  const barP = PRO.wRiver * RIVER_BAR_HEIGHT * SHAPE.inner;
+  riverShapeInto(v, s, SHAPE.vc - 50, aD, x, zc - 50);
+  const runM = SHAPE.run;
+  const bankM = SHAPE.kb;
+  const barM = PRO.wRiver * RIVER_BAR_HEIGHT * SHAPE.inner;
+  riverShapeInto(v, s, SHAPE.vc, aD, x, zc);
+  const hw = SHAPE.hw;
+  const b = SHAPE.b;
+  const bD = SHAPE.bD;
+  riverFormInto(v, s);
+  const riffle = FORM.riffle;
+  const pool = FORM.pool;
+  const bf = FORM.bf;
+  riverLevelInto(v, s);
+  const flow = REACH.kind === 1 ? 1 : -1;
+  const kind = REACH.kind;
+  const reach = REACH.n;
+  const depth = LEVEL.l - (b + bf) > 0 ? LEVEL.l - (b + bf) : 0;
+  // The foam: the nearest riffle upstream, found by looking along the river (upstream is toward the sea's opposite in a reach that drains seaward).
+  let foam = RIVER_FOAM_SCAN;
+  for (let d = RIVER_FOAM_STEP; d <= RIVER_FOAM_SCAN; d += RIVER_FOAM_STEP) {
+    const up = s - flow * d;
+    if (up <= sh - RIVER_CUT_FROM + 2 * RIVER_LATTICE) break;
+    riverReady(v, up);
+    axisInto(v, up);
+    profileInto(v, up);
+    riverShapeInto(v, up, 0, AXIS.aD, v.cx + up, AXIS.a);
+    riverFormInto(v, up);
+    if (FORM.riffle >= RIVER_FOAM_CREST) {
+      foam = d;
+      break;
+    }
+  }
+  RIVER_PROFILE.s = s;
+  RIVER_PROFILE.zc = zc;
+  RIVER_PROFILE.zcD = zcD;
+  RIVER_PROFILE.level = LEVEL.l;
+  RIVER_PROFILE.levelD = LEVEL.lD;
+  RIVER_PROFILE.bed = b;
+  RIVER_PROFILE.bedD = bD;
+  RIVER_PROFILE.bedHalf = hw;
+  RIVER_PROFILE.runP = runP;
+  RIVER_PROFILE.runM = runM;
+  RIVER_PROFILE.bankP = bankP;
+  RIVER_PROFILE.bankM = bankM;
+  RIVER_PROFILE.barP = barP;
+  RIVER_PROFILE.barM = barM;
+  RIVER_PROFILE.riffle = riffle;
+  RIVER_PROFILE.pool = pool;
+  RIVER_PROFILE.depth = depth;
+  RIVER_PROFILE.slack = LEVEL.slack;
+  RIVER_PROFILE.flow = flow;
+  RIVER_PROFILE.reach = reach;
+  RIVER_PROFILE.kind = kind;
+  RIVER_PROFILE.foamAge = foam;
+  return true;
+}
+
+/** One reach of a river, from `lo` to `hi` (s metres inland of the coast line): its kind (as `REACH`), its divide and sink and the bed's height at each (`qS` and `qB` NaN in the reach to the sea). */
+export type RiverReach = { n: number; kind: number; lo: number; hi: number; dS: number; dB: number; qS: number; qB: number };
+
+/** The reaches of valley `v`'s river that meet `[s0, s1]` (s metres inland of the coast line), in order of s. It makes the bed as far as `s1` first. */
+export function riverReachesIn(v: Valley, s0: number, s1: number): RiverReach[] {
+  const sh = v.sb + v.le;
+  riverReady(v, s1);
+  const book = v.river;
+  const out: RiverReach[] = [];
+  let lo = sh;
+  for (let n = 0; n < book.extS.length; n++) {
+    const hi = sh + riverIndexOf(v, book.extS[n] as number) * RIVER_LATTICE;
+    if (hi >= s0 && lo <= s1) {
+      riverReady(v, 0.5 * (lo + hi));
+      riverReachInto(v, 0.5 * (lo + hi));
+      out.push({ n: REACH.n, kind: REACH.kind, lo, hi, dS: REACH.dS, dB: REACH.dB, qS: REACH.qS, qB: REACH.qB });
+    }
+    lo = hi;
+    if (lo > s1) break;
+  }
+  return out;
 }
 
 /**
