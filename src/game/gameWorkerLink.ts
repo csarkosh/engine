@@ -5,20 +5,28 @@
  *
  * Only a production build registers the worker (a development server serves no `sw.js`). Where there are no
  * service workers, or registration is blocked or fails, there is no link (`null`), and the page counts its download
- * without one. Nothing here throws.
+ * without one. Nothing here throws. It imports only the worker's types, so no module of the page is shared with the
+ * worker's build. Every message either way carries the protocol's version, `v: 1`.
  */
-import { cacheName, type GameWorkerMessage, type GameWorkerPost, type GameWorkerReply } from "../sw/gameWorker.js";
+import type { GameWorkerMessage, GameWorkerPost, GameWorkerReply } from "../sw/gameWorker.js";
 
-/** How long `held` waits for the worker's answer before taking it that the device holds nothing. */
+/** How long `held` waits for the worker's answer before giving up on it (null). */
 export const HELD_WAIT_MS = 3000;
+
+/** The name of the worker's cache for `scope`, as the worker names it (its own `cacheName`). */
+export const cacheName = (scope: string): string => `files:${scope}`;
 
 /** The page's link to a registered worker. */
 export interface GameWorkerLink {
-  /** Which of `paths` (relative to the base, as the manifest names them) the worker holds; none where it does not answer within `HELD_WAIT_MS`. */
-  held(paths: readonly string[]): Promise<Set<string>>;
+  /**
+   * Which of `paths` (relative to the base, as the manifest names them) the worker holds; null where it cannot say:
+   * no answer within `HELD_WAIT_MS`, or a worker keeping no files. On null the page counts its download without the
+   * worker.
+   */
+  held(paths: readonly string[]): Promise<Set<string> | null>;
   /** Calls `fn` with each count the worker posts of a file it is fetching: `loaded` is that file's bytes so far, not a step. Returns a function that stops the calls. */
   onBytes(fn: (path: string, loaded: number) => void): () => void;
-  /** Calls `fn` when a file the worker is fetching has wholly arrived (for the meter's `complete`). Returns a function that stops the calls. */
+  /** Calls `fn` when a file has wholly arrived, from the network or from the worker's cache (for the meter's `complete`). Returns a function that stops the calls. */
   onDone(fn: (path: string) => void): () => void;
   /** Asks the worker to delete every file it holds that `keep` does not name: pass the whole current manifest's list, not the load's. */
   prune(keep: readonly string[]): void;
@@ -52,7 +60,8 @@ function link(container: ServiceWorkerContainer, registration: Registration): Ga
   const done = new Set<(path: string) => void>();
   container.addEventListener("message", (event: MessageEvent) => {
     const post = event.data as Partial<GameWorkerPost> | null;
-    if (typeof post !== "object" || post === null || typeof post.path !== "string") return;
+    // Only this worker's posts, of this protocol: never another scope's, or an older or newer worker's.
+    if (typeof post !== "object" || post === null || post.v !== 1 || post.scope !== registration.scope || typeof post.path !== "string") return;
     const path = post.path;
     if (post.type === "bytes" && typeof post.loaded === "number") {
       const loaded = post.loaded;
@@ -83,27 +92,27 @@ function link(container: ServiceWorkerContainer, registration: Registration): Ga
       return new Promise((resolve) => {
         let channel: MessageChannel | null = null;
         let settled = false;
-        const finish = (held: Set<string>) => {
+        const finish = (held: Set<string> | null) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
           channel?.port1.close();
           resolve(held);
         };
-        const timer = setTimeout(() => finish(new Set()), HELD_WAIT_MS);
+        const timer = setTimeout(() => finish(null), HELD_WAIT_MS);
         const asked = new Set(paths);
         worker()
           .then((w) => {
-            if (w === null) return finish(new Set());
+            if (w === null) return finish(null);
             channel = new MessageChannel();
             channel.port1.onmessage = (event: MessageEvent) => {
               const reply = event.data as Partial<GameWorkerReply> | null;
-              const named = typeof reply === "object" && reply !== null && Array.isArray(reply.paths) ? reply.paths : [];
-              finish(new Set(named.filter((p): p is string => typeof p === "string" && asked.has(p))));
+              if (typeof reply !== "object" || reply === null || reply.v !== 1 || !Array.isArray(reply.paths)) return finish(null);
+              finish(new Set(reply.paths.filter((p): p is string => typeof p === "string" && asked.has(p))));
             };
-            w.postMessage({ type: "held", paths: [...paths] } satisfies GameWorkerMessage, [channel.port2]);
+            w.postMessage({ v: 1, type: "held", paths: [...paths] } satisfies GameWorkerMessage, [channel.port2]);
           })
-          .catch(() => finish(new Set()));
+          .catch(() => finish(null));
       });
     },
     onBytes(fn) {
@@ -115,13 +124,13 @@ function link(container: ServiceWorkerContainer, registration: Registration): Ga
       return () => done.delete(fn);
     },
     prune(keep) {
-      send({ type: "prune", keep: [...keep] });
+      send({ v: 1, type: "prune", keep: [...keep] });
     },
     off() {
       const active = registration.active;
       if (active !== null) {
         try {
-          active.postMessage({ type: "off" } satisfies GameWorkerMessage);
+          active.postMessage({ v: 1, type: "off" } satisfies GameWorkerMessage);
           return;
         } catch {
           // Done from the page instead, below.

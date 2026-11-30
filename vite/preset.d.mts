@@ -21,7 +21,9 @@ export interface LoadManifestOptions {
 export declare function fileKind(path: string, decoders?: ReadonlySet<string>): "code" | "worker" | "decoder" | "model" | "texture" | "sound" | "video" | "other";
 /** Writes a manifest of every file a build emits, each with its built size and kind, and the game's load set per tier. */
 export declare function engineLoadManifest(options: LoadManifestOptions, decoders?: ReadonlySet<string>): Plugin;
-/** Emits the game's service worker (`src/sw/worker.ts`) as an unhashed, classic `sw.js` at the base, in a build only. */
-export declare function engineServiceWorker(): Plugin;
+/** Builds the game's service worker (`src/sw/worker.ts`) apart from the game, everything inlined, as one classic script, and gives its text. */
+export declare function buildServiceWorker(): Promise<string>;
+/** Emits the game's service worker, built apart from the game, as an unhashed, classic `sw.js` at the base, in a build only. */
+export declare function engineServiceWorker(buildWorker?: () => Promise<string>): Plugin;
 /** The engine's part of a game's Vite config: the Lite version, the inline rule, the engine's public files and the page's list of its code, and with `loadManifest` the load manifest and the service worker. */
 export declare function enginePreset(options?: { loadManifest?: LoadManifestOptions }): UserConfig;

@@ -4,11 +4,13 @@
  * nothing else. It takes over at once: a new worker skips waiting on install and claims the open windows on
  * activate, so a first visit's later fetches already go through it.
  *
- * It is a classic script, not a module (the build refuses a `sw.js` that imports or exports), so every browser that
- * has service workers can run it. The engine's types are the page's (the DOM's), so the few of the worker's own
- * that it needs are declared here.
+ * The build (`engineServiceWorker` in `vite/preset.mjs`) bundles it on its own, everything inlined, as one classic
+ * script, so no module the page shares can be split out of it.
+ *
+ * A classic script, not a module, runs in every browser that has service workers. The engine's types are the
+ * page's (the DOM's), so the few of the worker's own that it needs are declared here.
  */
-import { answer, respond, type CacheLike } from "./gameWorker.js";
+import { answer, prepare, respond, type CachesLike } from "./gameWorker.js";
 
 /** An event the worker can be kept alive for. */
 interface ExtendableEventLike extends Event {
@@ -31,10 +33,10 @@ interface MessageEventLike extends ExtendableEventLike {
 interface WorkerScope {
   readonly registration: { readonly scope: string; unregister(): Promise<boolean> };
   readonly clients: {
-    matchAll(options?: { type?: "window"; includeUncontrolled?: boolean }): Promise<readonly { postMessage(message: unknown): void }[]>;
+    matchAll(options?: { type?: "window"; includeUncontrolled?: boolean }): Promise<readonly { readonly url: string; postMessage(message: unknown): void }[]>;
     claim(): Promise<void>;
   };
-  readonly caches: { open(name: string): Promise<CacheLike>; delete(name: string): Promise<boolean> };
+  readonly caches: CachesLike;
   fetch(request: Request): Promise<Response>;
   skipWaiting(): Promise<void>;
   addEventListener(type: "install" | "activate", listener: (event: ExtendableEventLike) => void): void;
@@ -48,12 +50,14 @@ const base = scope.registration.scope;
 /** Set once the page has turned the worker off: from then on every fetch goes to the network. */
 let off = false;
 
+// The cache is made here and on activate only, never by a fetch: a worker turned off and woken again by a page it
+// still controls must not grow a new one.
 scope.addEventListener("install", (event) => {
-  event.waitUntil(scope.skipWaiting());
+  event.waitUntil(Promise.all([scope.skipWaiting(), prepare(base, scope)]));
 });
 
 scope.addEventListener("activate", (event) => {
-  event.waitUntil(scope.clients.claim());
+  event.waitUntil(Promise.all([scope.clients.claim(), prepare(base, scope)]));
 });
 
 scope.addEventListener("fetch", (event) => {
@@ -75,7 +79,7 @@ scope.addEventListener("fetch", (event) => {
 
 scope.addEventListener("message", (event) => {
   const data = event.data;
-  if (typeof data === "object" && data !== null && (data as { type?: unknown }).type === "off") off = true;
+  if (typeof data === "object" && data !== null && (data as { v?: unknown }).v === 1 && (data as { type?: unknown }).type === "off") off = true;
   const replied = answer(data, base, { caches: scope.caches, unregister: () => scope.registration.unregister() })
     .then((reply) => {
       if (reply !== null) event.ports[0]?.postMessage(reply);

@@ -3,8 +3,11 @@ import { HELD_WAIT_MS, registerGameWorker } from "../../src/game/gameWorkerLink.
 
 type Nav = Pick<Navigator, "serviceWorker">;
 
+/** The registration's scope, as the browser reports it. */
+const SCOPE = "https://games.example/portashton/";
+
 /** A service worker container whose one worker holds `held` and answers as the real one does. */
-function fakeNav(held: string[], options: { active?: boolean } = {}) {
+function fakeNav(held: string[] | null, options: { active?: boolean } = {}) {
   const listeners = new Set<(event: { data: unknown }) => void>();
   const posted: unknown[] = [];
   const registered: { url: string; options: unknown }[] = [];
@@ -12,12 +15,12 @@ function fakeNav(held: string[], options: { active?: boolean } = {}) {
   const worker = {
     postMessage(message: { type: string; paths?: string[] }, transfer?: MessagePort[]) {
       posted.push(message);
-      if (message.type === "held") transfer?.[0]?.postMessage({ type: "held", paths: (message.paths ?? []).filter((p) => held.includes(p)) });
+      if (message.type === "held") transfer?.[0]?.postMessage({ v: 1, type: "held", paths: held === null ? null : (message.paths ?? []).filter((p) => held.includes(p)) });
     },
   };
   const registration = {
     active: options.active === false ? null : worker,
-    scope: "https://games.example/portashton/",
+    scope: SCOPE,
     unregister: async () => (unregistered++, true),
   };
   const container = {
@@ -68,31 +71,42 @@ describe("the page's link to the game's service worker", () => {
   });
 
   it("asks the worker which files it holds and hears bytes", async () => {
-    const { nav, fromWorker } = fakeNav(["assets/a.js", "assets/c.glb"]);
+    const { nav, fromWorker, posted } = fakeNav(["assets/a.js", "assets/c.glb"]);
     const link = (await registerGameWorker("/portashton/", nav))!;
     expect(await link.held(["assets/a.js", "assets/b.ktx2", "assets/c.glb"])).toEqual(new Set(["assets/a.js", "assets/c.glb"]));
+    expect(posted).toEqual([{ v: 1, type: "held", paths: ["assets/a.js", "assets/b.ktx2", "assets/c.glb"] }]);
 
     const bytes: [string, number][] = [];
     const done: string[] = [];
     const stopBytes = link.onBytes((path, loaded) => bytes.push([path, loaded]));
     link.onDone((path) => done.push(path));
-    fromWorker({ type: "bytes", path: "assets/b.ktx2", loaded: 4096 });
-    fromWorker({ type: "bytes", path: "assets/b.ktx2", loaded: "lots" });
-    fromWorker({ type: "something", path: "assets/b.ktx2" });
+    fromWorker({ v: 1, scope: SCOPE, type: "bytes", path: "assets/b.ktx2", loaded: 4096 });
+    fromWorker({ v: 1, scope: SCOPE, type: "bytes", path: "assets/b.ktx2", loaded: "lots" });
+    fromWorker({ v: 1, scope: SCOPE, type: "something", path: "assets/b.ktx2" });
+    // Another game's worker on the same origin, and a worker of another protocol: both unheard.
+    fromWorker({ v: 1, scope: "https://games.example/dayhike/", type: "bytes", path: "assets/b.ktx2", loaded: 1 });
+    fromWorker({ v: 2, scope: SCOPE, type: "bytes", path: "assets/b.ktx2", loaded: 2 });
     fromWorker({ type: "done", path: "assets/b.ktx2" });
+    fromWorker({ v: 1, scope: SCOPE, type: "done", path: "assets/b.ktx2" });
     stopBytes();
-    fromWorker({ type: "bytes", path: "assets/b.ktx2", loaded: 8192 });
+    fromWorker({ v: 1, scope: SCOPE, type: "bytes", path: "assets/b.ktx2", loaded: 8192 });
     expect(bytes).toEqual([["assets/b.ktx2", 4096]]);
     expect(done).toEqual(["assets/b.ktx2"]);
   });
 
-  it("hears that it holds nothing when the worker does not answer in time", async () => {
+  it("cannot say what is held (null) when the worker keeps no files", async () => {
+    const { nav } = fakeNav(null);
+    const link = (await registerGameWorker("/portashton/", nav))!;
+    expect(await link.held(["assets/a.js"])).toBeNull();
+  });
+
+  it("cannot say what is held (null) when the worker does not answer in time", async () => {
     vi.useFakeTimers();
     const { nav } = fakeNav(["assets/a.js"], { active: false });
     const link = (await registerGameWorker("/portashton/", nav))!;
     const held = link.held(["assets/a.js"]);
     await vi.advanceTimersByTimeAsync(HELD_WAIT_MS);
-    expect(await held).toEqual(new Set());
+    expect(await held).toBeNull();
   });
 
   it("asks the worker to prune to the manifest's files, and to turn itself off", async () => {
@@ -101,7 +115,7 @@ describe("the page's link to the game's service worker", () => {
     link.prune(["assets/a.js", "assets/room-c3.glb"]);
     link.off();
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(posted).toEqual([{ type: "prune", keep: ["assets/a.js", "assets/room-c3.glb"] }, { type: "off" }]);
+    expect(posted).toEqual([{ v: 1, type: "prune", keep: ["assets/a.js", "assets/room-c3.glb"] }, { v: 1, type: "off" }]);
   });
 
   it("unregisters from the page when no worker is active yet to turn off", async () => {

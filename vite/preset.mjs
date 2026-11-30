@@ -307,27 +307,57 @@ export function engineLoadManifest(options, decoders) {
 const SW_ENTRY = fileURLToPath(new URL('src/sw/worker.ts', ENGINE));
 
 /**
- * Emits the game's service worker (`src/sw/worker.ts`) as `sw.js` at the base, unhashed, so the page can register
- * it at one address that every deploy replaces. It is built as a classic script, which every browser with service
- * workers runs, not a module: the worker's code is its entry and one module only it imports, so its chunk imports
- * and exports nothing, and a build where it would fails. The load manifest leaves it out. A development server
- * builds none.
+ * Builds the game's service worker (`src/sw/worker.ts`) on its own, apart from the game's build: a build of its own
+ * with no plugins, everything inlined, as one classic script (an IIFE), so no module the page also imports can be
+ * split out of it into a chunk it would have to import. A classic script runs in every browser that has service
+ * workers. Gives the script's text.
  *
+ * @returns {Promise<string>}
+ */
+export async function buildServiceWorker() {
+  // Vite is the game's own, loaded only when a build asks for the worker.
+  const { build } = await import('vite');
+  const result = await build({
+    configFile: false,
+    root: fileURLToPath(ENGINE),
+    mode: 'production',
+    logLevel: 'silent',
+    publicDir: false,
+    plugins: [],
+    build: {
+      write: false,
+      copyPublicDir: false,
+      emptyOutDir: false,
+      minify: true,
+      sourcemap: false,
+      reportCompressedSize: false,
+      lib: { entry: SW_ENTRY, formats: ['iife'], name: 'engineServiceWorker', fileName: () => 'sw.js' },
+    },
+  });
+  const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ('output' in r ? r.output : []));
+  const chunks = outputs.filter((o) => o.type === 'chunk');
+  const sw = chunks.find((o) => o.fileName === 'sw.js');
+  if (sw === undefined || chunks.length !== 1) throw new Error(`engine-service-worker: the worker's build gave ${chunks.map((c) => c.fileName).join(', ') || 'no chunk'}, not one sw.js`);
+  return sw.code;
+}
+
+/**
+ * Emits the game's service worker as `sw.js` at the base, unhashed, so the page can register it at one address
+ * that every deploy replaces. The worker is built apart from the game (`buildServiceWorker`) and emitted as an
+ * asset. The load manifest leaves it out. A development server builds none.
+ *
+ * @param {() => Promise<string>} [buildWorker] Gives the worker's script; `buildServiceWorker` unless a test hands one in.
  * @returns {import("vite").Plugin}
  */
-export function engineServiceWorker() {
+export function engineServiceWorker(buildWorker = buildServiceWorker) {
   return {
     name: 'engine-service-worker',
     apply: 'build',
-    buildStart() {
-      this.emitFile({ type: 'chunk', id: SW_ENTRY, fileName: 'sw.js' });
+    async buildStart() {
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: await buildWorker() });
     },
     generateBundle(_output, bundle) {
-      const sw = bundle['sw.js'];
-      if (sw === undefined || sw.type !== 'chunk') this.error('engine-service-worker: the build emitted no sw.js');
-      else if (sw.imports.length > 0 || sw.dynamicImports.length > 0 || sw.exports.length > 0) {
-        this.error(`engine-service-worker: sw.js must be a classic script, but it imports ${[...sw.imports, ...sw.dynamicImports].join(', ') || 'nothing'} and exports ${sw.exports.join(', ') || 'nothing'}`);
-      }
+      if (bundle['sw.js']?.type !== 'asset') this.error('engine-service-worker: the build emitted no sw.js');
     },
   };
 }
