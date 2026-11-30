@@ -304,14 +304,14 @@ export const LOOK_GRAVEL_FADE = 0.12;
 export const LOOK_CORE = 1.6;
 /**
  * What grows along the river's banks (`lookMaskInto`): under the level and over its wet band (`LOOK_WET_TOP` m over the water) nothing grows, and the cover comes in over the next `LOOK_OPEN` m; on a cut bank's soil and a
- * bar's gravel it is thinned (to `LOOK_SOIL_KEEP` of itself, as the cut's share runs from `LOOK_SOIL_LO` to `LOOK_SOIL_HI`, and by the bar's side's share to `LOOK_BAR_KEEP`). Within `LOOK_BANK_GRASS` m of the bank's top
+ * bar's gravel it is thinned (to `LOOK_SOIL_KEEP` of itself below `LOOK_SOIL_TOP` m over the water, coming back over `LOOK_SOIL_FADE` m, and by the bar's side's share to `LOOK_BAR_KEEP`). Within `LOOK_BANK_GRASS` m of the bank's top
  * (fading over `LOOK_BANK_GRASS_FADE`, and `LOOK_BANK_IN` m down inside the cut) the ground cover is `LOOK_BANK_BOOST` times the floor's, so that the grass stands in full-size tussocks and the ferns come in under the
  * alders, except where a noise of `LOOK_BANK_GAP_WAVELENGTH` m is under `LOOK_BANK_GAP_LO` to `LOOK_BANK_GAP_HI` (the pasture comes down to the water there). The alder strip begins `LOOK_ALDER_LIP` m inside the bank's top and is whole `LOOK_ALDER_NEAR` m further in.
  */
 export const LOOK_WET_TOP = 0.45;
 export const LOOK_OPEN = 1;
-export const LOOK_SOIL_LO = 0.15;
-export const LOOK_SOIL_HI = 0.45;
+export const LOOK_SOIL_TOP = 1;
+export const LOOK_SOIL_FADE = 0.8;
 export const LOOK_SOIL_KEEP = 0.3;
 export const LOOK_BAR_KEEP = 0.15;
 export const LOOK_BANK_GRASS = 6;
@@ -601,8 +601,8 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_LOOK_CORE: LOOK_CORE,
   VALLEYS_LOOK_WET_TOP: LOOK_WET_TOP,
   VALLEYS_LOOK_OPEN: LOOK_OPEN,
-  VALLEYS_LOOK_SOIL_LO: LOOK_SOIL_LO,
-  VALLEYS_LOOK_SOIL_HI: LOOK_SOIL_HI,
+  VALLEYS_LOOK_SOIL_TOP: LOOK_SOIL_TOP,
+  VALLEYS_LOOK_SOIL_FADE: LOOK_SOIL_FADE,
   VALLEYS_LOOK_SOIL_KEEP: LOOK_SOIL_KEEP,
   VALLEYS_LOOK_BAR_KEEP: LOOK_BAR_KEEP,
   VALLEYS_LOOK_BANK_GRASS: LOOK_BANK_GRASS,
@@ -2389,8 +2389,8 @@ export function lookMaskInto(seed: number, x: number, z: number, h: number): voi
     tree *= 1 - STEP.v;
     smootherstepInto(LOOK_WET_TOP, LOOK_WET_TOP + LOOK_OPEN, h - LOOK.level);
     let open = STEP.v;
-    smootherstepInto(LOOK_SOIL_LO, LOOK_SOIL_HI, LOOK.cut);
-    open *= 1 - (1 - LOOK_SOIL_KEEP) * STEP.v;
+    smootherstepInto(LOOK_SOIL_TOP, LOOK_SOIL_TOP + LOOK_SOIL_FADE, h - LOOK.level);
+    open *= LOOK_SOIL_KEEP + (1 - LOOK_SOIL_KEEP) * STEP.v;
     open *= 1 - (1 - LOOK_BAR_KEEP) * LOOK.inner;
     clutter *= open;
     // A bar's dry gravel carries drift wood in jams and a boulder here and there (the clutter's own classes, their gates raised on it).

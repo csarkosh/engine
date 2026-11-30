@@ -123,7 +123,8 @@ const DRY_SAND: Rgb = { r: 0.55, g: 0.5, b: 0.4 };
  * A valley's river (`waterGround.ts`: `over`, the ground's height over the water's level, and the cut's shares). Everything under the level, and an estuary's floor under the sea, is bed: wet cobbles and gravel (the
  * pebble layer, darkened), with sand and silt where the water is deep (`RIVER_SILT_FROM` to `RIVER_SILT_TO` m) and behind a bar, never grass, forest floor or moss. A wet band of `RIVER_WET_BAND` m over the level
  * (its width a noise of `RIVER_BAND_WAVELENGTH` m between `RIVER_BAND_VARY` of it and its whole) is darker and wetter. Above it the bank: dark bare soil of roots' colour on a cut side, wet cobble grading to
- * pale dry gravel on a bar's side; the grass takes the bank's top by a threshold on the cut's share, shifted by a noise (`RIVER_LIP_RAG`, `RIVER_LIP_WAVELENGTH`), not by a line.
+ * pale dry gravel on a bar's side; the grass takes the bank's top by a threshold on the cut's share, shifted by a noise (`RIVER_LIP_RAG`, `RIVER_LIP_WAVELENGTH`), not by a line, and the soil reaches no higher over the water than
+ * `RIVER_SOIL_TOP` m plus up to `RIVER_SOIL_TOP_VARY` m by the same noise: a gentle bank is soil only along its foot.
  */
 const RIVER_UNDER_LO = -0.05;
 const RIVER_UNDER_HI = 0.03;
@@ -141,6 +142,9 @@ const RIVER_SILT_LEE = 0.65;
 const RIVER_ESTUARY_SILT = 0.55;
 const RIVER_ESTUARY_MARGIN_LO = 0.45;
 const RIVER_ESTUARY_MARGIN_HI = 1.3;
+const RIVER_SOIL_TOP = 0.9;
+const RIVER_SOIL_TOP_VARY = 0.9;
+const RIVER_SOIL_FADE = 0.7;
 const RIVER_LIP_LO = 0.02;
 const RIVER_LIP_RAG = 0.6;
 const RIVER_LIP_RAG_BAR = 0.18;
@@ -339,9 +343,10 @@ export function classifySurface(
     const wetK = 1 - smoothstep(0, wetTop, over);
     // The bank: the cut's share down from its top, the grass taking it by a ragged threshold (tongues of grass run down a cut bank; a bar's side keeps its gravel to the top), and sparse tufts of grass through a bar's upper gravel.
     let bankK = 0;
+    let lipNoise = 0;
     if (cut > 0) {
       const rag = RIVER_LIP_RAG + (RIVER_LIP_RAG_BAR - RIVER_LIP_RAG) * innerK;
-      const lipNoise = (1 - RIVER_LIP_FINE) * valueNoise2(x / RIVER_LIP_WAVELENGTH, z / RIVER_LIP_WAVELENGTH, seed ^ RIVER_LIP_SALT) + RIVER_LIP_FINE * valueNoise2(x / RIVER_LIP_FINE_WAVELENGTH, z / RIVER_LIP_FINE_WAVELENGTH, seed ^ RIVER_LIP_SALT ^ 0x17);
+      lipNoise = (1 - RIVER_LIP_FINE) * valueNoise2(x / RIVER_LIP_WAVELENGTH, z / RIVER_LIP_WAVELENGTH, seed ^ RIVER_LIP_SALT) + RIVER_LIP_FINE * valueNoise2(x / RIVER_LIP_FINE_WAVELENGTH, z / RIVER_LIP_FINE_WAVELENGTH, seed ^ RIVER_LIP_SALT ^ 0x17);
       const lip = RIVER_LIP_LO + rag * lipNoise;
       bankK = smoothstep(lip, lip + RIVER_LIP_FADE, cut);
     }
@@ -355,7 +360,10 @@ export function classifySurface(
       const bankColour = mixRgb(soil, barBank, innerK);
       const bankW = mixW(W_FLOOR, W_PEBBLE, innerK);
       const sparse = innerK * smoothstep(RIVER_SPARSE_LO, RIVER_SPARSE_HI, valueNoise2(x / RIVER_SPARSE_WAVELENGTH, z / RIVER_SPARSE_WAVELENGTH, seed ^ RIVER_LIP_SALT ^ 0x5b)) * smoothstep(RIVER_SPARSE_RISE_LO, RIVER_SPARSE_RISE_HI, over);
-      const kept = bankK * (1 - sparse);
+      // The soil keeps to the bank's foot (the grass has the rest of a gentle bank), by the same noise as the lip.
+      const soilTop = RIVER_SOIL_TOP + RIVER_SOIL_TOP_VARY * lipNoise;
+      const capK = (1 - innerK) * smoothstep(soilTop, soilTop + RIVER_SOIL_FADE, over);
+      const kept = bankK * (1 - sparse) * (1 - capK);
       colour = mixRgb(colour, bankColour, kept);
       w = mixW(w, bankW, kept);
       // Only the crest of a bar is the pale pebble (its share runs wide over a bend's inside bank).
