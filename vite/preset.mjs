@@ -205,6 +205,12 @@ export function engineCodeAhead() {
   };
 }
 
+/**
+ * What a game that opts in to the load list asks of it (`enginePreset({ loadManifest })`); `vite/preset.d.mts` documents each.
+ *
+ * @typedef {{ loadSet?: { low?: string[], medium?: string[], high?: string[] }, workerOff?: boolean }} LoadManifestOptions
+ */
+
 /** The id of the page's block naming the load manifest (`src/game/loadManifest.ts` reads it by the same id). */
 export const LOAD_MANIFEST_ID = 'engine-load-manifest';
 
@@ -240,7 +246,7 @@ export function fileKind(path, decoders) {
  * not list itself, the page, source maps or `sw.js`. The page's block of JSON names the hashed manifest.
  * A development server has no bundle and writes none.
  *
- * @param {{ loadSet?: { low?: string[], medium?: string[], high?: string[] } }} options
+ * @param {LoadManifestOptions} options
  * @param {ReadonlySet<string>} [decoders] The built names of the decoder's files, where `enginePublic` hashed them.
  * @returns {import("vite").Plugin}
  */
@@ -292,7 +298,7 @@ export function engineLoadManifest(options, decoders) {
         return Object.keys(files).filter((name) => set.has(name));
       };
       const load = { low: tier(loadSet.low), medium: tier(loadSet.medium), high: tier(loadSet.high) };
-      const manifest = { version: 1, files, load };
+      const manifest = { version: 1, files, load, ...(options?.workerOff === true ? { workerOff: true } : {}) };
       const ref = this.emitFile({ type: 'asset', name: 'load-files.json', source: JSON.stringify(manifest) });
       const address = `${base}${this.getFileName(ref)}`;
       for (const file of Object.values(bundle)) {
@@ -305,18 +311,23 @@ export function engineLoadManifest(options, decoders) {
   };
 }
 
-/** The game's service worker's entry (`src/sw/worker.ts`), which the build emits as `sw.js`. */
-const SW_ENTRY = fileURLToPath(new URL('src/sw/worker.ts', ENGINE));
+/** The entries of the game's service worker (`src/sw/worker.ts`) and of its stub (`src/sw/stub.ts`), either emitted as `sw.js`. */
+const SW_ENTRIES = {
+  worker: fileURLToPath(new URL('src/sw/worker.ts', ENGINE)),
+  stub: fileURLToPath(new URL('src/sw/stub.ts', ENGINE)),
+};
 
 /**
- * Builds the game's service worker (`src/sw/worker.ts`) on its own, apart from the game's build: a build of its own
- * with no plugins, everything inlined, as one classic script (an IIFE), so no module the page also imports can be
- * split out of it into a chunk it would have to import. A classic script runs in every browser that has service
- * workers. Gives the script's text.
+ * Builds the game's service worker (`src/sw/worker.ts`), or with `which` of `stub` the stub that deletes its cache and
+ * unregisters it (`src/sw/stub.ts`), on its own, apart from the game's build: a build of its own with no plugins,
+ * everything inlined, as one classic script (an IIFE), so no module the page also imports can be split out of it into
+ * a chunk it would have to import. A classic script runs in every browser that has service workers. Gives the
+ * script's text.
  *
+ * @param {"worker" | "stub"} [which]
  * @returns {Promise<string>}
  */
-export async function buildServiceWorker() {
+export async function buildServiceWorker(which = 'worker') {
   // Vite is the game's own, loaded only when a build asks for the worker.
   const { build } = await import('vite');
   const result = await build({
@@ -333,7 +344,7 @@ export async function buildServiceWorker() {
       minify: true,
       sourcemap: false,
       reportCompressedSize: false,
-      lib: { entry: SW_ENTRY, formats: ['iife'], name: 'engineServiceWorker', fileName: () => 'sw.js' },
+      lib: { entry: SW_ENTRIES[which], formats: ['iife'], name: 'engineServiceWorker', fileName: () => 'sw.js' },
     },
   });
   const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ('output' in r ? r.output : []));
@@ -346,17 +357,21 @@ export async function buildServiceWorker() {
 /**
  * Emits the game's service worker as `sw.js` at the base, unhashed, so the page can register it at one address
  * that every deploy replaces. The worker is built apart from the game (`buildServiceWorker`) and emitted as an
- * asset. The load manifest leaves it out. A development server builds none.
+ * asset. With `options.workerOff` it emits the stub instead (`src/sw/stub.ts`): installed over the worker, it deletes
+ * the worker's cache and unregisters it, answers no fetch and claims no window. The load list leaves `sw.js` out.
+ * A development server builds none.
  *
- * @param {() => Promise<string>} [buildWorker] Gives the worker's script; `buildServiceWorker` unless a test hands one in.
+ * @param {(which: "worker" | "stub") => Promise<string>} [buildWorker] Gives the script; `buildServiceWorker` unless a test hands one in.
+ * @param {{ workerOff?: boolean }} [options]
  * @returns {import("vite").Plugin}
  */
-export function engineServiceWorker(buildWorker = buildServiceWorker) {
+export function engineServiceWorker(buildWorker = buildServiceWorker, options) {
+  const which = options?.workerOff === true ? 'stub' : 'worker';
   return {
     name: 'engine-service-worker',
     apply: 'build',
     async buildStart() {
-      this.emitFile({ type: 'asset', fileName: 'sw.js', source: await buildWorker() });
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: await buildWorker(which) });
     },
     generateBundle(_output, bundle) {
       if (bundle['sw.js']?.type !== 'asset') this.error('engine-service-worker: the build emitted no sw.js');
@@ -367,7 +382,7 @@ export function engineServiceWorker(buildWorker = buildServiceWorker) {
 /**
  * The engine's part of a game's Vite config.
  *
- * @param {{ loadManifest?: { loadSet?: { low?: string[], medium?: string[], high?: string[] } } }} [options]
+ * @param {{ loadManifest?: LoadManifestOptions }} [options]
  *   `loadManifest` adds the load manifest plugin and the game's service worker (`sw.js`); without it the preset
  *   is exactly what it was.
  * @returns {import("vite").UserConfig}
@@ -392,6 +407,6 @@ export function enginePreset(options) {
     optimizeDeps: { exclude: ['@csarkosh/engine'] },
     // And vitest, which leaves an installed package's modules untransformed, transforms the engine's.
     test: { server: { deps: { inline: [/@csarkosh\/engine/] } } },
-    plugins: [enginePublic(asked ? { decoderFiles: decoders } : undefined), engineCodeAhead(), ...(asked ? [engineLoadManifest(options.loadManifest, decoders), engineServiceWorker()] : [])],
+    plugins: [enginePublic(asked ? { decoderFiles: decoders } : undefined), engineCodeAhead(), ...(asked ? [engineLoadManifest(options.loadManifest, decoders), engineServiceWorker(undefined, { workerOff: options.loadManifest.workerOff })] : [])],
   };
 }

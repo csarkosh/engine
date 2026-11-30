@@ -1,7 +1,7 @@
 import { Script } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { cacheName as linkCacheName } from "../../src/game/gameWorkerLink.js";
-import { answer, cacheName, prepare, respond, type WorkerDeps } from "../../src/sw/gameWorker.js";
+import { answer, cacheName, prepare, respond, retire, type WorkerDeps } from "../../src/sw/gameWorker.js";
 import { buildServiceWorker, engineServiceWorker, enginePreset } from "../../vite/preset.mjs";
 import { timeLimit } from "../../vite/timeLimit.mjs";
 
@@ -282,6 +282,19 @@ describe("the game's service worker", () => {
     expect(clients.posted).toEqual([[], []]);
   });
 
+  it("retires: deletes its cache and unregisters, and unregisters even where the cache will not delete", async () => {
+    const { caches, cache } = await setup(() => new Response("x"));
+    await cache()!.put(`${BASE}assets/a.js`, new Response("a"));
+    let unregistered = 0;
+    await retire(BASE, { caches, unregister: async () => (unregistered++, true) });
+    expect(caches.deleted).toEqual([cacheName(BASE)]);
+    expect(caches.named.size).toBe(0);
+    expect(unregistered).toBe(1);
+    await expect(retire(BASE, { caches: blockedCaches(), unregister: async () => (unregistered++, true) })).resolves.toBeUndefined();
+    expect(unregistered).toBe(2);
+    await expect(retire(BASE, { caches, unregister: () => Promise.reject(new Error("gone")) })).resolves.toBeUndefined();
+  });
+
   it("ignores a message it does not know, or of another version", async () => {
     const { cache, messages } = await setup(() => new Response("x"));
     await cache()!.put(`${BASE}assets/a.js`, new Response("a"));
@@ -316,6 +329,53 @@ describe("the worker's build", () => {
     expect(() => hook.call(context, {}, { "sw.js": { type: "asset", fileName: "sw.js", source: "" } })).not.toThrow();
     expect(() => hook.call(context, {}, {})).toThrow(/sw\.js/);
   });
+
+  it("emits the stub as sw.js in place of the worker when the game turns the worker off", async () => {
+    for (const [options, expected] of [[undefined, "worker"], [{}, "worker"], [{ workerOff: false }, "worker"], [{ workerOff: true }, "stub"]] as const) {
+      const plugin = engineServiceWorker(async (which) => `/*${which}*/`, options);
+      const emitted: { fileName: string; source: string }[] = [];
+      await (plugin.buildStart as unknown as (this: unknown) => Promise<void>).call({ emitFile: (file: (typeof emitted)[number]) => (emitted.push(file), "ref") });
+      expect(emitted.map((f) => [f.fileName, f.source]), JSON.stringify(options)).toEqual([["sw.js", `/*${expected}*/`]]);
+    }
+    const off = enginePreset({ loadManifest: { workerOff: true } }).plugins as { name: string; buildStart?: unknown }[];
+    expect(off.map((p) => p.name)).toContain("engine-service-worker");
+  });
+
+  it(
+    "builds the stub as one classic script that answers no fetch, claims nothing, deletes the cache and unregisters",
+    async () => {
+      const code = await buildServiceWorker("stub");
+      expect(() => new Script(code)).not.toThrow();
+      const caches = fakeCaches();
+      await caches.open(cacheName(BASE));
+      await caches.open("files:https://games.example/dayhike/");
+      const listeners = new Map<string, (event: { waitUntil(p: Promise<unknown>): void }) => void>();
+      let unregistered = 0;
+      let skipped = 0;
+      let claimed = 0;
+      const self = {
+        registration: { scope: BASE, unregister: async () => (unregistered++, true) },
+        caches,
+        clients: { claim: async () => void claimed++, matchAll: async () => [] },
+        skipWaiting: async () => void skipped++,
+        addEventListener: (type: string, fn: (event: { waitUntil(p: Promise<unknown>): void }) => void) => listeners.set(type, fn),
+      };
+      new Script(code).runInNewContext({ self });
+      expect([...listeners.keys()].sort()).toEqual(["activate", "install"]);
+      const waits: Promise<unknown>[] = [];
+      const event = { waitUntil: (p: Promise<unknown>) => void waits.push(p) };
+      listeners.get("install")!(event);
+      await Promise.all(waits);
+      expect([skipped, unregistered, caches.named.size]).toEqual([1, 0, 2]);
+      listeners.get("activate")!(event);
+      await Promise.all(waits);
+      expect(unregistered).toBe(1);
+      expect(claimed).toBe(0);
+      expect(caches.deleted).toEqual([cacheName(BASE)]);
+      expect([...caches.named.keys()]).toEqual(["files:https://games.example/dayhike/"]);
+    },
+    timeLimit(30_000),
+  );
 
   it(
     "builds the worker as one classic script that imports and exports nothing",

@@ -21,6 +21,7 @@ export interface LoadManifest {
   version: 1;
   files: Record<string, { bytes: number; kind: FileKind }>;
   load: Record<LoadTier, string[]>;
+  /** The game's service worker is retired: the build's `sw.js` is the stub that unregisters it, and the page asks the worker to turn itself off (`GameWorkerLink.off`). */
   workerOff?: boolean;
 }
 

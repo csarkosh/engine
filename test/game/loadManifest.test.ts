@@ -137,6 +137,12 @@ describe("the build's load manifest", () => {
     expect(errors[0]).toContain("index.html");
   });
 
+  it("says the worker is off only when the game sets workerOff", () => {
+    expect(build({}, fakeBundle()).manifest).not.toHaveProperty("workerOff");
+    expect(build({ workerOff: false }, fakeBundle()).manifest).not.toHaveProperty("workerOff");
+    expect(build({ workerOff: true }, fakeBundle()).manifest.workerOff).toBe(true);
+  });
+
   it("is absent from the preset unless asked", () => {
     const names = (plugins: unknown) => (plugins as { name: string }[]).map((p) => p.name);
     expect(names(enginePreset().plugins)).not.toContain("engine-load-manifest");

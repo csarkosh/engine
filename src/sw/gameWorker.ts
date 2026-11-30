@@ -272,17 +272,25 @@ export async function answer(message: unknown, base: string, deps: MessageDeps):
     return null;
   }
   if (m.type === "off") {
-    try {
-      await deps.caches.delete(name);
-    } catch {
-      // Unregistered all the same: a cache nothing uses is the browser's to evict.
-    }
-    try {
-      await deps.unregister();
-    } catch {
-      // Nothing more the worker can do of itself; a stub `sw.js` that unregisters is the next step.
-    }
+    await retire(base, deps);
     return null;
   }
   return null;
+}
+
+/**
+ * Deletes the worker's cache and unregisters it: what `off` does, and all the stub `sw.js` does (`stub.ts`), which a
+ * build with the load list's `workerOff` emits in place of the worker. Never throws.
+ */
+export async function retire(base: string, deps: MessageDeps): Promise<void> {
+  try {
+    await deps.caches.delete(cacheName(base));
+  } catch {
+    // Unregistered all the same: a cache nothing uses is the browser's to evict.
+  }
+  try {
+    await deps.unregister();
+  } catch {
+    // Nothing more the worker can do of itself; the next visit's registration of the stub tries again.
+  }
 }
