@@ -1408,6 +1408,16 @@ export function valleyPadOver(seed: number, x: number, z: number, ground: Terrai
 }
 
 /**
+ * The natural ground of a world with valleys at (x, z): the coast's own ground (`coastGround`'s, before the place's shape and the road's corridors) with the valley's stage laid over it and then the
+ * junction pad, that is `valleyPadOver(valleyGroundOver(coastGround(seed, x, z).ground))` to the bit. It is what a game's site reads as the ground of the estuary, without the place's own `shapeD` and without the
+ * highway's or the road inland's corridors. Where no valley reaches the point it is the coast's ground. Asked outside a sample; a fresh record each time.
+ */
+export function valleyGroundAt(seed: number, x: number, z: number): TerrainSample {
+  const coast = coastGround(seed, x, z);
+  return valleyPadOver(seed, x, z, valleyGroundOver(seed, x, z, coast.u, coast.uDz, coast.ground));
+}
+
+/**
  * The coast highway's bridge over a valley's mouth, for a game to build: the span along z, the highway's x and the grade line's height at each end,
  * the deck's height, how wide the water under it is and the channel, and where the narrows stand.
  */
