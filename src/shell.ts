@@ -20,7 +20,7 @@ import { heapLimitFields, readHeap } from "./game/memoryRead.js";
 import { afterNextPaint } from "./game/paint.js";
 import { setLoadProgress } from "./game/loadReport.js";
 import { markedProgress } from "./game/loadProgress.js";
-import { adapterName, loadFeedFor, type LoadFeedSource } from "./game/loadReadout.js";
+import { adapterName, gameHook, loadFeedFor, type LoadFeedSource } from "./game/loadReadout.js";
 import { createRouteAnnouncer } from "./game/routeAnnounce.js";
 import { worldInputs } from "./game/worldInputs.js";
 import { sceneLine, startWorldPrep, worldPrepLine, type WorldPrep, type WorldPrepOutcome } from "./game/worldPrep.js";
@@ -1220,7 +1220,7 @@ export function startShell<
         ).then((decided) => {
           lap("decide");
           // The opening hears the tier before it waits for anything (`beforeEngine`): its readout's download is by tier.
-          opening?.tierDecided?.(decided.tier);
+          gameHook(() => opening?.tierDecided?.(decided.tier));
           telemetry.mark("start:engine");
           sceneTier = decided.tier;
           if (early === null || early.first === null) sampling = prep.scene(decided.tier);
@@ -1400,7 +1400,7 @@ export function startShell<
           ...(played === null ? {} : { playMs: Math.round(now - played) }),
           ...times?.read(launchedAt),
           ...loadNet(performance.getEntriesByType("resource") as PerformanceResourceTiming[], played ?? launchedAt),
-        }, opening?.told?.()));
+        }, gameHook(() => opening?.told?.())));
       },
       () => undefined,
     );

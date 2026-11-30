@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { startSession, type StartupTier } from "../../src/game/frameProbe.js";
 import type { LoadProgress } from "../../src/game/loadProgress.js";
-import { adapterName, loadFeedFor, type LoadFeed, type LoadWatched } from "../../src/game/loadReadout.js";
+import { adapterName, gameHook, loadFeedFor, type LoadFeed, type LoadWatched } from "../../src/game/loadReadout.js";
+import { readyRow } from "../../src/game/loadTimes.js";
 
 /**
  * What an opening hears of the load it plays over (`loadReadout.ts`): the tier as soon as it is decided, the
@@ -99,7 +100,7 @@ describe("what an opening hears of its load", () => {
   it("tells the opening the tier as soon as it is decided, before the engine starts", async () => {
     // The shell tells it in the decision's own `.then`, before the start goes on to the opening's first wait.
     const decision = shell.indexOf("        ).then((decided) => {");
-    const heard = shell.indexOf("          opening?.tierDecided?.(decided.tier);");
+    const heard = shell.indexOf("          gameHook(() => opening?.tierDecided?.(decided.tier));");
     expect(decision).toBeGreaterThan(0);
     expect(heard).toBeGreaterThan(decision);
     expect(heard).toBeLessThan(shell.indexOf("opening.beforeEngine()"));
@@ -300,6 +301,59 @@ describe("what an opening hears of its load", () => {
     await turn();
     expect(built).toEqual([[0, 5], [5, 5]]);
     expect(fake.listening()).toEqual({ compiles: 0, frames: 0 });
+  });
+
+  it("carries the load on past a game's hook that throws", async () => {
+    // An opening whose `readout` throws still has its feed made, tapped and watched.
+    const source = loadFeedFor(
+      {
+        readout: () => {
+          throw new Error("the game's own");
+        },
+      },
+      FACTS.adapter,
+      FACTS.engineVersion,
+    );
+    expect(source).not.toBeNull();
+    const { source: fed, feed } = feedFor();
+    const fake = fakeRenderer(true);
+    fake.renderer.partsTotal = () => {
+      throw new Error("parts");
+    };
+    fake.renderer.partsWaiting = () => {
+      throw new Error("waiting");
+    };
+    let settle!: () => void;
+    fed.watch(fake.renderer, new Promise<void>((resolve) => (settle = resolve)));
+    const made: number[] = [];
+    const built: [number, number][] = [];
+    // A listener that throws, as it is added and as it is told, stops neither the others nor the counts.
+    fake.compile(2);
+    feed.compiled(() => {
+      throw new Error("listener");
+    });
+    feed.compiled((n) => made.push(n));
+    feed.built(() => {
+      throw new Error("listener");
+    });
+    feed.built((done, total) => built.push([done, total]));
+    fake.compile(4);
+    await fake.stand();
+    settle();
+    await turn();
+    expect(made).toEqual([2, 4]);
+    // The side that throws is taken for one that does not say, with nothing waiting: the total is fixed, and done.
+    expect(built.at(-1)).toEqual([0, 0]);
+    // The shell runs `tierDecided` and `told` through the same guard, and the `ready` row stands without what threw.
+    expect(
+      gameHook(() => {
+        throw new Error("told");
+      }),
+    ).toBeUndefined();
+    expect(gameHook(() => 3)).toBe(3);
+    expect(readyRow({ ms: 1 }, gameHook((): never => { throw new Error("told"); }))).toEqual({ ms: 1 });
+    expect(shell).toContain("gameHook(() => opening?.told?.())");
+    expect(shell).toContain("gameHook(() => opening?.tierDecided?.(decided.tier));");
   });
 
   it("leaves a page with no opening exactly as it was", () => {

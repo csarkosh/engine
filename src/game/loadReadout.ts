@@ -281,19 +281,33 @@ export function adapterName(
   return words || (signals?.renderer ?? "").trim() || "unknown";
 }
 
-/** A set of listeners, each told the last value as it is added, where there is one. */
+/**
+ * Runs one of the game's hooks inside an engine path (an opening's `readout`, `tierDecided` or `told`, a feed's
+ * listener), giving what it returns, or undefined where it throws: a hook's failure is the game's own, and the
+ * engine's path (the build, the `ready` row, the other listeners) carries on without it.
+ */
+export function gameHook<T>(fn: () => T): T | undefined {
+  try {
+    return fn();
+  } catch {
+    return undefined;
+  }
+}
+
+/** A set of listeners, each told the last value as it is added, where there is one. One that throws stops no other. */
 function channel<A extends unknown[]>(): { on(fn: (...args: A) => void): () => void; tell(...args: A): void } {
   const heard = new Set<(...args: A) => void>();
   let last: A | null = null;
   return {
     on(fn) {
       heard.add(fn);
-      if (last !== null) fn(...last);
+      const told = last;
+      if (told !== null) gameHook(() => fn(...told));
       return () => void heard.delete(fn);
     },
     tell(...args) {
       last = args;
-      for (const fn of [...heard]) fn(...args);
+      for (const fn of [...heard]) gameHook(() => fn(...args));
     },
   };
 }
@@ -361,7 +375,7 @@ export function loadFeedFor(opening: { readout?: (feed: LoadFeed) => void } | nu
         made = n;
         compiled.tell(n);
       });
-      const waitingNow = (): number => Math.max(0, renderer.partsWaiting?.() ?? 0);
+      const waitingNow = (): number => Math.max(0, gameHook(() => renderer.partsWaiting?.()) ?? 0);
       /** Fixes the total with the game's `parts` in it. */
       const fix = (all: number): void => {
         parts = Math.max(0, all);
@@ -370,7 +384,8 @@ export function loadFeedFor(opening: { readout?: (feed: LoadFeed) => void } | nu
       /** The total, where it can be fixed now: true once it is. */
       const known = (): boolean => {
         if (total !== null) return true;
-        const said = renderer.partsTotal?.();
+        // The game's side says it (`RenderSide.parts`); one that throws is taken for one that does not say.
+        const said = gameHook(() => renderer.partsTotal?.());
         if (said === null) return false;
         // A side that does not say: what it still had to make as the renderer stood is the total.
         fix(said === undefined ? waitingNow() : said);
@@ -425,6 +440,7 @@ export function loadFeedFor(opening: { readout?: (feed: LoadFeed) => void } | nu
       return stop;
     },
   };
-  opening.readout(feed);
+  const readout = opening.readout;
+  gameHook(() => readout(feed));
   return source;
 }
