@@ -26,9 +26,9 @@ describe("the hike's renderer on Babylon Lite, before its engine stands", () => 
     expect(text).toContain("  const clock = options.clock ?? (() => performance.now());");
   });
 
-  it("counts a rebuild job still pending, one waiting on its worker too, as streaming: a film's settle waits for it", () => {
+  it("counts a rebuild job still pending, one waiting on its worker too, and a cover map owed a draw, as streaming: a film's settle waits for them", () => {
     const text = sourceText("game/lite/renderer.ts");
-    expect(text).toContain("      return uploads.last.streamed > 0 || uploads.last.held > 0 || jobs.busy();");
+    expect(text).toContain("      return uploads.last.streamed > 0 || uploads.last.held > 0 || jobs.busy() || standing?.rainMap?.owed === true;");
   });
 
   it("counts the sea's loop and the forest's impostor bakes apart from the waiting items: play's loading and governor read those, a film's settle reads both", () => {

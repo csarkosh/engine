@@ -596,7 +596,7 @@ describe("layer boundaries", () => {
     const body = main.slice(main.indexOf("function render(container: HTMLDivElement): void {"), main.indexOf("\n  function launch("));
     const wait = body.indexOf("    if (!isLandingRoute(route) && signals === null) {");
     expect(wait).toBeGreaterThan(0);
-    for (const start of ["void sessionCanvas().then(", "page.scene(", "side.openingFor(", "ahead.take(", "liteProbeDeps(container, ", "void startSession<EngineOnCanvas>("]) {
+    for (const start of ["void sessionCanvas().then(", "page.scene(", "side.openingFor(", "loadFeedFor(opening, ", "ahead.take(", "liteProbeDeps(container, ", "void startSession<EngineOnCanvas>("]) {
       expect(body.indexOf(start), start).toBeGreaterThan(wait);
       expect(body.lastIndexOf(start), start).toBe(body.indexOf(start));
     }

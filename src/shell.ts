@@ -20,6 +20,7 @@ import { heapLimitFields, readHeap } from "./game/memoryRead.js";
 import { afterNextPaint } from "./game/paint.js";
 import { setLoadProgress } from "./game/loadReport.js";
 import { markedProgress } from "./game/loadProgress.js";
+import { adapterName, gameHook, loadFeedFor, type LoadFeedSource } from "./game/loadReadout.js";
 import { createRouteAnnouncer } from "./game/routeAnnounce.js";
 import { worldInputs } from "./game/worldInputs.js";
 import { sceneLine, startWorldPrep, worldPrepLine, type WorldPrep, type WorldPrepOutcome } from "./game/worldPrep.js";
@@ -31,7 +32,7 @@ import { sessionWorkers } from "./game/sessionWorkers.js";
 import { createWorldLink, type WorldLink } from "./game/worldLink.js";
 import type { WorldWorkRead } from "./game/worldRoutes.js";
 import { startSecondWorld, type SecondWorld } from "./game/worldSecond.js";
-import { loadNet, timedProgress, type TimedProgress } from "./game/loadTimes.js";
+import { loadNet, readyRow, timedProgress, type TimedProgress } from "./game/loadTimes.js";
 import { ENGINE_WORKER_SCRIPTS } from "./game/engineWorkerScripts.js";
 import { warmWorkerScripts } from "./game/workerScripts.js";
 import { codeAheadUrls, preloadCode } from "./game/codeAhead.js";
@@ -450,6 +451,8 @@ export function startShell<
   let playedAt: number | null = null;
   // The session's loads, timed for its `ready` row (`loadTimes.ts`).
   let loadTimes: TimedProgress | null = null;
+  // What the session's opening hears of its load, where it shows a readout (`loadReadout.ts`); null otherwise.
+  let loadFeeding: LoadFeedSource | null = null;
   let detachLobby: (() => void) | null = null;
   // One create-or-join in flight at a time. The button now disables itself the
   // moment an attempt starts, but this guard is what actually holds the line:
@@ -1102,7 +1105,13 @@ export function startShell<
     let building = false;
     const timed = timedProgress(markedProgress(opening?.progress ?? null, (stage) => telemetry.mark(`load:${stage}`), () => building), () => performance.now());
     loadTimes = timed;
-    setLoadProgress(timed.progress);
+    // An opening that shows a readout is handed its feed now, before the build: the world stage's items are
+    // counted on their way to its bar, and the session watches its renderer for it. The GPU's signals are in
+    // by now (the wait above), so the adapter its compiles are remembered under is known. With no such
+    // opening there is no feed, and nothing is counted.
+    const feeding = loadFeedFor(opening, adapterName(signals), __ENGINE_VERSION__);
+    loadFeeding = feeding;
+    setLoadProgress(feeding === null ? timed.progress : feeding.tap(timed.progress));
     // A session reached by its address had no landing page to fetch its workers' scripts from.
     warmScripts();
     // The session's first files, asked for now and not when the renderer that reads them stands: through the same
@@ -1210,6 +1219,8 @@ export function startShell<
           }),
         ).then((decided) => {
           lap("decide");
+          // The opening hears the tier before it waits for anything (`beforeEngine`): its readout's download is by tier.
+          gameHook(() => opening?.tierDecided?.(decided.tier));
           telemetry.mark("start:engine");
           sceneTier = decided.tier;
           if (early === null || early.first === null) sampling = prep.scene(decided.tier);
@@ -1338,7 +1349,8 @@ export function startShell<
       onConnectPanel: () => {
         opening?.connectPanel();
       },
-      deferClipmap: opening !== null,
+      deferClipmap: opening !== null && opening.deferClipmap !== false,
+      loadFeed: loadFeeding,
       takePrepared: takeSampled,
       patchWork,
       ringWork,
@@ -1383,12 +1395,12 @@ export function startShell<
     handle.ready.then(
       () => {
         const now = performance.now();
-        telemetry.event("ready", {
+        telemetry.event("ready", readyRow({
           ms: Math.round(now - launchedAt),
           ...(played === null ? {} : { playMs: Math.round(now - played) }),
           ...times?.read(launchedAt),
           ...loadNet(performance.getEntriesByType("resource") as PerformanceResourceTiming[], played ?? launchedAt),
-        });
+        }, gameHook(() => opening?.told?.())));
       },
       () => undefined,
     );

@@ -37,8 +37,8 @@ describe("the page's shell and Day Hike's own of the page", () => {
 
   it("a game's route takes its opening from Day Hike's own: the film Play started, or a follower's, mounted: the engine's half", () => {
     expect(shell).toContain('    const opening = side.openingFor(container, lobby !== null && lobby.state.role === "client");');
-    // The start waits on the opening twice, fails through it and launches under it.
-    for (const call of ["opening.beforeEngine()", "opening.beforeBuild()", "opening?.failed()", "opening?.launched(handle)", "opening?.connectPanel()", "deferClipmap: opening !== null,"]) {
+    // The start waits on the opening twice, fails through it and launches under it; it tells it the tier, and hands its readout's feed to the session.
+    for (const call of ["opening.beforeEngine()", "opening.beforeBuild()", "opening?.failed()", "opening?.launched(handle)", "opening?.connectPanel()", "deferClipmap: opening !== null && opening.deferClipmap !== false,", "gameHook(() => opening?.tierDecided?.(decided.tier));", "}, gameHook(() => opening?.told?.())));", "loadFeed: loadFeeding,"]) {
       expect(shell, call).toContain(call);
     }
   });

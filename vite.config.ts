@@ -9,6 +9,8 @@ export default defineConfig({
   define: {
     // The tag of Babylon Lite the engine pins, which every telemetry row carries (`shell.ts`).
     __LITE_VERSION__: JSON.stringify(liteVersion(readFileSync(new URL("package.json", import.meta.url), "utf8"))),
+    // The engine's own version, as the preset defines it for a game.
+    __ENGINE_VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf8")).version),
   },
   test: {
     environment: "node",

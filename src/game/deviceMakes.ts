@@ -14,6 +14,11 @@
  * the same name on the device in front of each; nothing is counted or
  * called on a frame that makes nothing, and `stop` takes the functions off.
  * No engine: any object with those calls is counted, so it runs under Node.
+ *
+ * It also keeps the pipelines made, and how long the device was at it: what a
+ * loading screen's readout counts as the graphics are prepared, and the time
+ * it remembers to tell the browser's own shader cache from a cold compile
+ * (`loadReadout.ts`).
  */
 
 /** The calls counted: a device, or anything with the same ones. */
@@ -35,8 +40,18 @@ export type DeviceMakes = {
   readonly total: Readonly<Makes>;
   /** Pipelines asked for off the page's thread that have not come back yet. */
   readonly pending: number;
-  /** Calls `fn` at the end of each frame that asked for a shader module or a pipeline (`frameEnd`); the function returned stops it. */
-  onMade(fn: () => void): () => void;
+  /** Pipelines made: those made while the caller waited, and those asked for off the page's thread that came back made. */
+  readonly made: number;
+  /**
+   * How long, in milliseconds, the device was making pipelines: the calls made while the caller waited, and the
+   * time any pipeline asked for off the page's thread was out, counted once however many were out together.
+   */
+  readonly makingMs: number;
+  /**
+   * Calls `fn` at the end of each frame that asked for a shader module or a pipeline (`frameEnd`), with the
+   * pipelines made so far (`made`); the function returned stops it.
+   */
+  onMade(fn: (made: number) => void): () => void;
   /** Begins counting `device`'s calls; a device counted before it is let go of. */
   count(device: MakesDevice): void;
   /** The end of a frame, or of any stretch of work: tells the listeners if anything was asked for since the last one. True when it told. */
@@ -45,12 +60,17 @@ export type DeviceMakes = {
   stop(): void;
 };
 
-export function createDeviceMakes(): DeviceMakes {
+/** `now` is the clock the making is timed by, in milliseconds. */
+export function createDeviceMakes(now: () => number = () => performance.now()): DeviceMakes {
   const total: Makes = { modules: 0, pipelines: 0, pipelinesAsync: 0 };
-  const heard = new Set<() => void>();
+  const heard = new Set<(made: number) => void>();
   /** Whether anything was asked for since the last `frameEnd`. */
   let asked = false;
   let pending = 0;
+  let made = 0;
+  /** The making timed so far, and when the pipelines out now began to be (while `pending` is above 0). */
+  let busyMs = 0;
+  let outSince = 0;
   let counted: MakesDevice | null = null;
   const off = (): void => {
     if (counted === null) return;
@@ -62,6 +82,12 @@ export function createDeviceMakes(): DeviceMakes {
     total,
     get pending() {
       return pending;
+    },
+    get made() {
+      return made;
+    },
+    get makingMs() {
+      return busyMs + (pending > 0 ? now() - outSince : 0);
     },
     onMade(fn) {
       heard.add(fn);
@@ -76,27 +102,46 @@ export function createDeviceMakes(): DeviceMakes {
         const call = own[name] as (descriptor: never) => unknown;
         own[name] = (descriptor: never): unknown => {
           asked = true;
-          if (name === "createShaderModule") total.modules++;
-          else if (name === "createRenderPipeline" || name === "createComputePipeline") total.pipelines++;
-          else total.pipelinesAsync++;
-          const made = call.call(device, descriptor);
-          if (name === "createRenderPipelineAsync" || name === "createComputePipelineAsync") {
-            pending++;
-            const landed = (): void => {
-              pending--;
-              // A pipeline that lands is drawn with from the next frame: that frame is told of too.
-              asked = true;
-            };
-            (made as Promise<unknown>).then(landed, landed);
+          if (name === "createShaderModule") {
+            total.modules++;
+            return call.call(device, descriptor);
           }
-          return made;
+          if (name === "createRenderPipeline" || name === "createComputePipeline") {
+            total.pipelines++;
+            const from = now();
+            const answer = call.call(device, descriptor);
+            // Timed only with nothing out: a pipeline out already has the time counted.
+            if (pending === 0) busyMs += now() - from;
+            made++;
+            return answer;
+          }
+          total.pipelinesAsync++;
+          const from = now();
+          const answer = call.call(device, descriptor) as Promise<unknown>;
+          // Out once the device has taken the ask (a call that throws leaves nothing out), timed from the ask itself.
+          if (pending === 0) outSince = from;
+          pending++;
+          const back = (): void => {
+            pending--;
+            if (pending === 0) busyMs += now() - outSince;
+            // A pipeline that lands is drawn with from the next frame: that frame is told of too.
+            asked = true;
+          };
+          answer.then(
+            () => {
+              made++;
+              back();
+            },
+            back,
+          );
+          return answer;
         };
       }
     },
     frameEnd() {
       if (!asked) return false;
       asked = false;
-      for (const tell of [...heard]) tell();
+      for (const tell of [...heard]) tell(made);
       return true;
     },
     stop() {

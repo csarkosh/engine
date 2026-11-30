@@ -8,6 +8,7 @@ import { FixedStepAccumulator } from "./game/loop.js";
 import { capturedEye, type EyePose } from "./game/eyeBlend.js";
 import { RING_COUNT } from "./game/clipmap.js";
 import { reportProgress } from "./game/loadReport.js";
+import type { LoadFeedSource } from "./game/loadReadout.js";
 import { READY_MAX_MS, startReady } from "./game/startReady.js";
 import { ENGAGE_MAX_MS, whenEngaged } from "./game/engageWait.js";
 import { createNetgraph, RateCounter } from "./game/netgraph.js";
@@ -139,6 +140,9 @@ export type GameOptions = {
    * for a start with an intro playing over it, whose frames the build must
    * not take. Absent, the terrain is built with the renderer, as always. */
   deferClipmap?: boolean;
+  /** What an opening's readout hears of the load (`loadReadout.ts`): the session watches its first renderer for
+   * it, its pipelines and the game's parts, until the world is in. Absent or null, nothing is watched. */
+  loadFeed?: LoadFeedSource | null;
   /** Takes the session's first scene as the world's worker sampled it for
    * `tier` (`preparedScene.ts`, `worldPrep.ts`), once: the first renderer
    * made calls it as it is built and takes the arrays as its own, and every
@@ -1609,6 +1613,8 @@ function buildGame<
     if (film !== null) void drawFilmIn(film, worldReady);
     return worldReady;
   });
+  // An opening's readout hears of the load from the renderer it was started on, until the world is in.
+  if (options.loadFeed != null) unsubscribe.push(options.loadFeed.watch(built, ready));
   /** Draws `at`'s still, a frame of the page at a time, until `until` settles. */
   async function drawFilmIn(at: FilmDriver, until: Promise<void>): Promise<void> {
     let done = false;
