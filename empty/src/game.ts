@@ -17,6 +17,7 @@ import { createHostSession, type HostSession } from "@csarkosh/engine/net/host";
 import { NO_ACTIONS } from "@csarkosh/engine/sim/core";
 import yard from "../levels/yard.json" with { type: "json" };
 import { createWalkHud, type WalkHud } from "./hud.js";
+import { paceOn } from "./measure.js";
 import { WALK, type WalkSnapshot } from "./net.js";
 import { createWalkWorld, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 
@@ -67,7 +68,8 @@ export const EMPTY_GAME: SessionGame<WalkWorld, WalkState, Walker, WalkRenderer,
   /** Nowhere of the game's own: the players stand where the rules' spiral finds dry ground. */
   startOf: () => null,
   weatherIsOwn: () => false,
-  renderer: (canvas, level, forest, options) => createLiteRenderer<WalkState, Walker, NoPartsApi>(canvas, level, forest, options, noParts),
+  // Measuring: `?pace=60` draws at most sixty frames a second, as the engine paces a phone (`measure.ts`).
+  renderer: (canvas, level, forest, options) => createLiteRenderer<WalkState, Walker, NoPartsApi>(canvas, level, forest, paceOn() ? { ...options, paced: true } : options, noParts),
   audio: () => createAmbientAudio(noGameSound),
   hud: createWalkHud,
   side: () => WALK_SIDE,

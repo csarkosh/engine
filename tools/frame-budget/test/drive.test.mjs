@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { busyShare, byDistance, pageUrl, parseOptions, planRuns, summarise } from "../drive.mjs";
+import { busyShare, byDistance, countsFor, gapStats, pacingOf, pageUrl, parseOptions, planRuns, summarise } from "../drive.mjs";
 import { jobProblems } from "../lib/rigJob.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -23,7 +23,11 @@ describe("drive.mjs", () => {
     const o = parseOptions(["--base", BASE, "--out", "/tmp/x"]);
     const on = pageUrl(o, { token: "valleyrun" }, { route: "hwy", light: "night", valleys: "on" });
     const off = pageUrl(o, { token: "valleyrun" }, { route: "hwy", light: "day", valleys: "off" });
-    expect(on).toBe(`${BASE}game/valleyrun?cmd=time%2023&tier=high&telemetry=off&gpuTime&drive=30&drivewait=90&valleys=1`);
+    // The engine's own frame pace is the default (`?pace=60`, the empty game's `measure.ts`); `--pace none` leaves the page as fast as it goes.
+    expect(on).toBe(`${BASE}game/valleyrun?cmd=time%2023&tier=high&telemetry=off&gpuTime&pace=60&drive=30&drivewait=90&valleys=1`);
+    const none = parseOptions(["--base", BASE, "--out", "/tmp/x", "--pace", "none"]);
+    expect(pageUrl(none, { token: "valleyrun" }, { route: "hwy", light: "night", valleys: "on" })).toBe(`${BASE}game/valleyrun?cmd=time%2023&tier=high&telemetry=off&gpuTime&drive=30&drivewait=90&valleys=1`);
+    expect(pageUrl(parseOptions(["--base", BASE, "--out", "/tmp/x", "--pace", "wrapper"]), { token: "valleyrun" }, { route: "hwy", light: "night", valleys: "on" })).not.toContain("pace=60");
     expect(off).not.toContain("valleys=1");
     expect(off).toContain("time%2012");
     expect(pageUrl(parseOptions(["--base", BASE, "--out", "/x", "--weather", "clear"]), { token: "t" }, { light: "day", valleys: "off" })).toContain("cmd=weather%20clear;time%2012");
@@ -34,6 +38,35 @@ describe("drive.mjs", () => {
     expect(() => parseOptions(["--base", BASE, "--out", "/x", "--route", "sea"])).toThrow(/--route/);
     expect(() => parseOptions(["--base", BASE, "--out", "/x", "--tier", "low"])).toThrow(/--tier/);
     expect(() => parseOptions(["--base", BASE, "--out", "/x", "--runs", "0"])).toThrow(/--runs/);
+  });
+
+  it("takes the pace from --pace (the engine's by default), and --no-pace is --pace none", () => {
+    expect(parseOptions(["--base", BASE, "--out", "/x"]).pace).toBe("engine");
+    expect(parseOptions(["--base", BASE, "--out", "/x", "--no-pace"]).pace).toBe("none");
+    expect(parseOptions(["--base", BASE, "--out", "/x", "--pace", "wrapper"]).pace).toBe("wrapper");
+    expect(() => parseOptions(["--base", BASE, "--out", "/x", "--pace", "fast"])).toThrow(/--pace/);
+    expect(() => parseOptions(["--base", BASE, "--out", "/x", "--pace", "engine", "--no-pace"])).toThrow(/different things/);
+  });
+
+  it("says how a run was paced and whether its median frame holds the display's rate, so that a baseline at half of it is seen at once", () => {
+    const settle = Array.from({ length: 600 }, (_, i) => [1000 + i * 100, 16.6 + (i % 3) * 0.1]);
+    const good = pacingOf("engine", [16.7, 16.6, 16.8], settle, summarise(Array.from({ length: 100 }, () => 16.7)));
+    expect(good).toMatchObject({ mode: "engine", holds60: true, refreshIntervalMs: 16.7, medianMs: 16.7, idle: { p50: 16.7, n: 3 } });
+    expect(good.settle.n).toBeLessThan(600);
+    // The pacer that halved the rig's frames: a median of 30 ms is 1.8 frames of 60 Hz.
+    const half = pacingOf("wrapper", [3, 3.1, 3], settle, summarise(Array.from({ length: 100 }, (_, i) => (i % 10 === 0 ? 16.8 : 30.4))));
+    expect(half.holds60).toBe(false);
+    expect(half.medianOverBar).toBeCloseTo(1.82, 2);
+    expect(half.verdict).toMatch(/NOT AT THE DISPLAY'S RATE/);
+    expect(gapStats([])).toBeNull();
+    expect(pacingOf("none", [], [], { n: 0 }).verdict).toBe("no frames");
+  });
+
+  it("carries a route's evaluation counts, on and off, into the row", () => {
+    const counts = { seed: 1, routes: { hwy: { on: { totals: { octaves: 2 } }, off: { totals: { octaves: 1 } }, evaluationsOnOverOff: 2 } } };
+    expect(countsFor(counts, "hwy", "on")).toMatchObject({ valleys: "on", other: "off", totals: { octaves: 2 }, otherTotals: { octaves: 1 }, evaluationsOnOverOff: 2 });
+    expect(countsFor(counts, "inland", "on")).toBeNull();
+    expect(countsFor(null, "hwy", "on")).toBeNull();
   });
 
   it("summarises frames: counts over 16.7, 33 and 100 ms and the quantiles", () => {

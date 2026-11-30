@@ -37,7 +37,8 @@ describe("the empty game as the page that runs a session is handed it", () => {
 
   it("is drawn and heard with the engine's own and no parts or voices of a game's", () => {
     const game = code("game.ts");
-    expect(game).toContain("renderer: (canvas, level, forest, options) => createLiteRenderer<WalkState, Walker, NoPartsApi>(canvas, level, forest, options, noParts),");
+    // The engine's own renderer with no parts; its frame pace is the page's own (`?pace=60`, `measure.ts`) only where the measuring script asks, and is left to the engine otherwise.
+    expect(game).toContain("renderer: (canvas, level, forest, options) => createLiteRenderer<WalkState, Walker, NoPartsApi>(canvas, level, forest, paceOn() ? { ...options, paced: true } : options, noParts),");
     expect(game).toContain("audio: () => createAmbientAudio(noGameSound),");
     expect(typeof noGameSound).toBe("function");
   });

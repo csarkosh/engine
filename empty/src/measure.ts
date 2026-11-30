@@ -9,6 +9,9 @@
  * the measuring script before the page's own scripts), facing along it, after `?drivewait=<s>` seconds held at its start. The eye stands `eye` metres over the highway's grade line
  * (`y: "grade"`) or over the ground the world has at that place (`y: "ground"`). The place is a pure function of the world's tick, so a client's copy lands where the host's does.
  * `globalThis.__drive` says where the player is and in what phase (`settle`, `walk`, `end`), for the script.
+ *
+ * `?pace=60`: the renderer draws at most sixty frames a second, evenly, the way the engine paces a phone (`framePace.ts`: it reads the display's refresh from the frames the browser asks for and draws every Nth), so that a
+ * rig whose Chrome runs with the frame cap off is held to the bar's 60 Hz without the page's own frames being thrown away from outside (`tools/frame-budget/drive.mjs`, `--pace`).
  */
 import { PLAYER_EYE_OFFSET, TICK_DT } from "@csarkosh/engine/sim/constants";
 import type { InputCommand } from "@csarkosh/engine/sim/core";
@@ -20,6 +23,11 @@ import type { Walker, WalkWorld } from "./sim.js";
 export function valleysOn(): boolean {
   if (typeof document === "undefined") return typeof self !== "undefined" && (self as { name?: string }).name === "valleys";
   return new URLSearchParams(location.search).get("valleys") === "1";
+}
+
+/** Whether the renderer is paced to 60 frames a second (`?pace=60`). */
+export function paceOn(): boolean {
+  return typeof document !== "undefined" && new URLSearchParams(location.search).get("pace") === "60";
 }
 
 /** The route the page was handed, as the script puts it in. */
@@ -136,12 +144,16 @@ export function driveMove(world: WalkWorld, player: Walker, cmd: InputCommand): 
   return true;
 }
 
+/** The metres of route a stretch of `sampleCost`'s per-stretch cost is. */
+const STRETCH_M = 500;
+
 /**
  * `globalThis.__driveSampleCost(reps, step)`, for the measuring script: the mean cost of a terrain sample (`elevationAt`) along the route, in nanoseconds, on this thread: `reps` passes over the
  * route's points `step` metres apart, in route order (as a row of samples is asked), each pass timed whole; the cost is the pass's time over its points. The same points with valleys on and off,
- * so the difference is what the valleys cost a sample here. Null before the drive has begun (the seed is the drive's).
+ * so the difference is what the valleys cost a sample here. Each pass is also timed by stretch of `STRETCH_M` metres of route (`stretchNs`, the mean over the passes, with the points in each in `stretchPoints`), so that the
+ * worst stretch is known where it is. Null before the drive has begun (the seed is the drive's).
  */
-function sampleCost(reps = 20, step = 2): { points: number; reps: number; meanNs: number; medianNs: number; minNs: number; passesNs: number[] } | null {
+function sampleCost(reps = 20, step = 2): { points: number; reps: number; meanNs: number; medianNs: number; minNs: number; passesNs: number[]; stretchM: number; stretchNs: number[]; stretchPoints: number[] } | null {
   const p = routePath();
   const d = (globalThis as { __drive?: { seed: number } }).__drive;
   if (p === null || d === undefined) return null;
@@ -152,18 +164,31 @@ function sampleCost(reps = 20, step = 2): { points: number; reps: number; meanNs
     points.push(at.x, at.z);
   }
   const n = points.length / 2;
+  // The first point of each stretch, and one past the last.
+  const stretches = Math.ceil(((n - 1) * step) / STRETCH_M);
+  const first: number[] = [];
+  for (let k = 0; k <= stretches; k++) first.push(Math.min(n, Math.ceil((k * STRETCH_M) / step)));
   const passes: number[] = [];
+  const stretchMs = new Array<number>(stretches).fill(0);
   let sink = 0;
   for (let r = 0; r < reps + 2; r++) {
     const t0 = performance.now();
-    for (let i = 0; i < n; i++) sink += elevationAt(d.seed, points[2 * i] as number, points[2 * i + 1] as number);
+    let tk = t0;
+    for (let k = 0; k < stretches; k++) {
+      for (let i = first[k] as number; i < (first[k + 1] as number); i++) sink += elevationAt(d.seed, points[2 * i] as number, points[2 * i + 1] as number);
+      const t1 = performance.now();
+      if (r >= 2) stretchMs[k] = (stretchMs[k] as number) + (t1 - tk);
+      tk = t1;
+    }
     const ns = ((performance.now() - t0) * 1e6) / n;
     if (r >= 2) passes.push(ns);
   }
   void sink;
   const sorted = [...passes].sort((a, b) => a - b);
   const mean = passes.reduce((a, b) => a + b, 0) / passes.length;
-  return { points: n, reps, meanNs: mean, medianNs: sorted[sorted.length >> 1] as number, minNs: sorted[0] as number, passesNs: passes };
+  const stretchPoints = first.slice(0, stretches).map((f, k) => (first[k + 1] as number) - f);
+  const stretchNs = stretchMs.map((ms, k) => Math.round((ms * 1e6) / reps / Math.max(1, stretchPoints[k] as number)));
+  return { points: n, reps, meanNs: mean, medianNs: sorted[sorted.length >> 1] as number, minNs: sorted[0] as number, passesNs: passes, stretchM: STRETCH_M, stretchNs, stretchPoints };
 }
 
 if (DRIVE.speed > 0) (globalThis as { __driveSampleCost?: typeof sampleCost }).__driveSampleCost = sampleCost;

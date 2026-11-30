@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TICK_DT } from "@csarkosh/engine/sim/constants";
-import { driveMove, makePath, placeAt, valleysOn, type Placed } from "../src/measure.js";
+import { driveMove, makePath, paceOn, placeAt, valleysOn, type Placed } from "../src/measure.js";
 
 /** The drive's place along a route is a pure function of the seconds since the world's first tick: constant speed, held at the start, ended at the route's length, facing along it. */
 const route = { pts: [[0, 0], [0, 100], [100, 100], [100, 300]] as [number, number][], y: "ground" as const, eye: 1.25, length: 0 };
@@ -53,6 +53,7 @@ describe("the drive", () => {
 
   it("declines to move anyone, and the valleys switch is off, where the query asks for neither", () => {
     expect(valleysOn()).toBe(false);
+    expect(paceOn()).toBe(false);
     expect(driveMove({} as never, {} as never, {} as never)).toBe(false);
   });
 });
