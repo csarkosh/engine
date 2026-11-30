@@ -196,7 +196,8 @@ export function splashHeightStep(h: number): number {
  * at its index and a half) lands at, on a map of `texel` metres a texel: along each axis, where the two texels behind and the two
  * ahead each make a plane, of different slopes that meet between the texel's centre and the next, the lower of the two planes
  * over a ridge and the higher in a valley; else its texel's height raised by the rise to the next texel on its side times how far
- * it is toward it, where the texel past that rises by as much and neither is steeper than `SPLASH_PLANE.slope`; else by the rise
+ * it is toward it, where the texel past that rises by as much and that near rise is no steeper than `SPLASH_PLANE.slope` (with the
+ * half float's step allowed); else by the rise
  * from the texel on the other side, where that side's two do; else not at all. `height(i, j)` is a texel's height, its index held
  * to the map. The splash stage's `splashPlane`, mirrored (`lite/rainSplash.ts`, `planeWgsl`).
  */
@@ -217,7 +218,7 @@ export function splashPlaneAt(height: (i: number, j: number) => number, texels: 
   const step = splashHeightStep(h0);
   const tol = Math.max(SPLASH_PLANE.abs, step);
   const drop = Math.max(SPLASH_PLANE.drop, step);
-  const lim = SPLASH_PLANE.slope * texel;
+  const lim = SPLASH_PLANE.slope * texel + step / 1.5;
   const rise = (si: number, sj: number, f: number): { by: number; drawn: boolean } => {
     const n1 = at(i + si, j + sj);
     const n2 = at(i + 2 * si, j + 2 * sj);

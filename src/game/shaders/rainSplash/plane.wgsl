@@ -31,7 +31,7 @@ fn splashPlane(c:vec2<f32>,h0:f32,w:f32)->vec2<f32>{
   let ulp=1.5*exp2(floor(log2(max(abs(h0),1.0)))-10.0);
   let tol=max(${splashPlaneAbs},ulp);
   let drop=max(${splashPlaneDrop},ulp);
-  let lim=${splashPlaneSlope}*w;
+  let lim=${splashPlaneSlope}*w+ulp/1.5;
   let u=splashRise(h0,t,vec2<i32>(sx,0),abs(o.x),tol,lim,drop);
   let v=splashRise(h0,t,vec2<i32>(0,sz),abs(o.y),tol,lim,drop);
   return vec2<f32>(h0+u.x+v.x,u.y*v.y);

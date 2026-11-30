@@ -229,7 +229,8 @@ export const SPLASH = { radius: 10, life: 0.12, size: [0.06, 0.1] as readonly [n
 /**
  * When two rises of the cover map's height, a texel apart along one axis, are one plane for a splash to land on (`lite/rainSplash.ts`,
  * `planeWgsl`): they differ by no more than `abs` metres or than `rel` of the larger (a car's curved body bends from one texel to the
- * next), and neither rises more than `slope` times the texel's width (a step up a car's side followed by its curved roof is no plane).
+ * next), and the nearer of the two rises no more than `slope` times the texel's width, plus one step of the half float the map holds
+ * (a step up a car's side followed by its curved roof is no plane; only each pair's near rise is held to it).
  * A kerb or a wall's foot is a rise with none past it, and is no plane. A fall of more than `drop` metres to the next texel that is
  * no plane is an edge: a ring over the half of the texel toward it is not drawn. The map holds heights as half floats, whose step is
  * 2^(floor(log2 h) - 10) metres (under a centimetre below 16 m, 6 cm from 64 m, 25 cm from 256 m), so `abs` and `drop` are each at

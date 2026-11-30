@@ -102,6 +102,22 @@ describe("a splash on the cover map", () => {
     expect(worst).toBeLessThanOrEqual(0.25);
   });
 
+  it("reads the half float's rounding as no edge on steep ground high up, whichever way it falls", () => {
+    const half = (h: number): number => {
+      const step = 2 ** (Math.floor(Math.log2(Math.abs(h))) - 10);
+      return Math.round(h / step) * step;
+    };
+    // A mountainside at 150 m sloping 1 in 1 on a 0.1875 m texel: each rise is 0.1875 m, rounded to an eighth of a metre (0.125 or
+    // 0.25), and 0.25 is past 1.2 texels' width without the half float's step allowed.
+    const texel = 0.1875;
+    for (const fall of [1, -1]) {
+      const ground = (i: number, j: number): number => half(150 - fall * texel * i - 0.01 * j);
+      let drawn = 0;
+      for (let k = 0; k < 400; k++) if (splashPlaneAt(ground, TEXELS, 10 + k / 20, 30 + (k % 7) / 7, texel).drawn) drawn++;
+      expect(drawn, `fall ${fall}`).toBe(400);
+    }
+  });
+
   it("is the stage's text, read at the map's own texels", () => {
     const plane = sourceText("game/shaders/rainSplash/plane.wgsl");
     expect(plane).toContain("fn splashPlane(c:vec2<f32>,h0:f32,w:f32)->vec2<f32>{");
@@ -110,7 +126,7 @@ describe("a splash on the cover map", () => {
     expect(SPLASH_WGSL.vertex).toContain("*step(sMu.y,1.0)*sPlane.y;");
     expect(SPLASH_WGSL.vertex).toContain("let keep=step(-drop,a1);");
     expect(SPLASH_WGSL.vertex).toContain(`let drop=max(${SPLASH_PLANE.drop},ulp);`);
-    expect(SPLASH_WGSL.vertex).toContain(`let lim=${SPLASH_PLANE.slope}*w;`);
+    expect(SPLASH_WGSL.vertex).toContain(`let lim=${SPLASH_PLANE.slope}*w+ulp/1.5;`);
     expect(SPLASH_WGSL.vertex).toContain("let ulp=1.5*exp2(floor(log2(max(abs(h0),1.0)))-10.0);");
     expect(SPLASH_WGSL.vertex).toContain(`clamp(t,vec2<i32>(0),vec2<i32>(${RAIN_MAP.texels - 1}))`);
     expect(splashWgsl(150, 1024).vertex).toContain("clamp(t,vec2<i32>(0),vec2<i32>(1023))");

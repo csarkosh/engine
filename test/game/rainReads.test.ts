@@ -21,7 +21,7 @@ const sha = (text: string): string => createHash("sha256").update(text).digest("
 /** The splashes' stages as they were before a look could throw them further (taken from the code before `LookRain.splashes`), the
  * vertex stage's since a ring lands on the plane through its texel and not over an edge (`plane.wgsl`). */
 const SPLASH_DIGESTS = {
-  vertex: "290704a2a97d4466eb5a0089f49fe0ff3a84148367a825f8923d6ffc73a25542",
+  vertex: "c291cdfaa368bc78979da2d26f10b571a3ba4d3c0caf6887ad8c1e896713ae1b",
   fragment: "e1d63e40b5dba76790d75f53b3cfdf8680b4dcbe0c40353da4e8a958526054be",
 };
 
