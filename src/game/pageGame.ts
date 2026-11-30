@@ -62,6 +62,11 @@ export type Opening = {
    * to an opening that has this. Absent, nothing of the load is counted for it.
    */
   readout?: (feed: LoadFeed) => void;
+  /**
+   * What the readout showed, asked once the session is ready, to add to the `ready` row: the megabytes downloaded
+   * and held, the shaders compiled, and whether the compile was skipped. Absent, the row is as it was.
+   */
+  told?(): { dlMB: number; heldMB: number; compiles: number; compileSkipped: boolean };
   /** Before the engine is made: what the opening waits for first. */
   beforeEngine(): Promise<void>;
   /** Before the build, which stops the page while it runs. */

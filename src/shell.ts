@@ -32,7 +32,7 @@ import { sessionWorkers } from "./game/sessionWorkers.js";
 import { createWorldLink, type WorldLink } from "./game/worldLink.js";
 import type { WorldWorkRead } from "./game/worldRoutes.js";
 import { startSecondWorld, type SecondWorld } from "./game/worldSecond.js";
-import { loadNet, timedProgress, type TimedProgress } from "./game/loadTimes.js";
+import { loadNet, readyRow, timedProgress, type TimedProgress } from "./game/loadTimes.js";
 import { ENGINE_WORKER_SCRIPTS } from "./game/engineWorkerScripts.js";
 import { warmWorkerScripts } from "./game/workerScripts.js";
 import { codeAheadUrls, preloadCode } from "./game/codeAhead.js";
@@ -1395,12 +1395,12 @@ export function startShell<
     handle.ready.then(
       () => {
         const now = performance.now();
-        telemetry.event("ready", {
+        telemetry.event("ready", readyRow({
           ms: Math.round(now - launchedAt),
           ...(played === null ? {} : { playMs: Math.round(now - played) }),
           ...times?.read(launchedAt),
           ...loadNet(performance.getEntriesByType("resource") as PerformanceResourceTiming[], played ?? launchedAt),
-        });
+        }, opening?.told?.()));
       },
       () => undefined,
     );

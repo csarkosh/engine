@@ -107,4 +107,41 @@ describe("the title loop on the page", () => {
     expect(reduced.children[0]?.getAttribute("src")).toBeNull();
     l2.dispose();
   });
+
+  it("hands over the playing video, still on screen, and stops its own timers", () => {
+    const doc = installStandInDom();
+    const container = doc.createElement("div");
+    const loop = createTitleLoop(asHtml(container), "/s.webp", "/v.mp4", fast);
+    const video = container.children[0] as StandInVideo;
+    video.dispatch("canplaythrough");
+    const handed = loop.handOver();
+    expect(handed).toBe(video as unknown);
+    expect(video.paused).toBe(false);
+    doc.setVisibility("hidden");
+    expect(video.paused).toBe(false);
+    expect(loop.handOver()).toBeNull();
+    loop.stop();
+    loop.dispose();
+    expect(container.children.length).toBe(1);
+    expect(container.children[0]).toBe(video);
+  });
+
+  it("hands over the still when the video never started", () => {
+    const doc = installStandInDom();
+    const container = doc.createElement("div");
+    const loop = createTitleLoop(asHtml(container), "/s.webp", "/v.mp4", fast);
+    const still = container.children[1]!;
+    expect(loop.handOver()).toBe(still as unknown);
+    loop.dispose();
+    expect(container.children.length).toBe(1);
+    expect(container.children[0]).toBe(still);
+  });
+
+  it("hands over nothing when there is neither", () => {
+    const doc = installStandInDom();
+    const container = doc.createElement("div");
+    const loop = createTitleLoop(asHtml(container), null, null, fast);
+    expect(loop.handOver()).toBeNull();
+    loop.dispose();
+  });
 });

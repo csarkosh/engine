@@ -110,6 +110,14 @@ export function loadNet(entries: readonly AskedFile[], from: number): LoadNet {
   return { netMB: megabytes(bytes), files, cached };
 }
 
+/** What the opening's readout showed of the load, as its `told` gives it for the `ready` row. */
+export type LoadTold = { dlMB: number; heldMB: number; compiles: number; compileSkipped: boolean };
+
+/** The `ready` row: what the session measured, and what the opening tells of its readout when it does; else the row as it was. */
+export function readyRow<T extends object>(measured: T, told: LoadTold | null | undefined): T & Partial<LoadTold> {
+  return told === null || told === undefined ? measured : { ...measured, ...told };
+}
+
 function megabytes(bytes: number): number {
   return Math.round((bytes / 1048576) * 10) / 10;
 }

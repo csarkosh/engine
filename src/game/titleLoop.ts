@@ -6,7 +6,17 @@
  */
 import { titleLoopNext, titleLoopStart, titleLoopView, type TitleLoopEnv, type TitleLoopEvent } from "./titleLoopModel.js";
 
-export type TitleLoop = { stop(): void; dispose(): void };
+export type TitleLoop = {
+  stop(): void;
+  dispose(): void;
+  /**
+   * Gives the element on screen to the caller, the video when it is playing and else the still (null if
+   * neither), and stops the loop's own timers and listeners so it swaps and restarts nothing more. The
+   * element stays where it is, playing if it was; the caller owns it now, and `stop` and `dispose` leave
+   * it alone. Null the second time.
+   */
+  handOver(): HTMLVideoElement | HTMLImageElement | null;
+};
 
 export function createTitleLoop(container: HTMLElement, still: string | null, video: string | null, env: Omit<TitleLoopEnv, "hasFilm">): TitleLoop {
   const el = video === null ? null : document.createElement("video");
@@ -64,16 +74,30 @@ export function createTitleLoop(container: HTMLElement, still: string | null, vi
   else window.addEventListener("load", onLoad);
   apply();
 
+  const unlisten = (): void => {
+    el?.removeEventListener("canplaythrough", onCan);
+    el?.removeEventListener("error", onError);
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("load", onLoad);
+  };
+  let given: HTMLVideoElement | HTMLImageElement | null = null;
+  let handed = false;
   return {
-    stop: () => send("play"),
+    stop: () => {
+      if (!handed) send("play");
+    },
     dispose: () => {
-      send("play");
-      el?.removeEventListener("canplaythrough", onCan);
-      el?.removeEventListener("error", onError);
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("load", onLoad);
-      el?.remove();
-      img?.remove();
+      if (!handed) send("play");
+      unlisten();
+      if (el !== given) el?.remove();
+      if (img !== given) img?.remove();
+    },
+    handOver: () => {
+      if (handed) return null;
+      handed = true;
+      unlisten();
+      given = state.phase === "showing" ? el : img;
+      return given;
     },
   };
 }
