@@ -110,6 +110,14 @@ describe("a sample the valley cannot touch asks the valley nothing", () => {
         const cx = on.olympic.roadCenterX(seed, z);
         for (const across of [0, 11, -23, 60, 150, -400]) pts.push([cx + across, z]);
       }
+      // And along the road inland, which leaves the highway at the bridge's end (the pad's and the road's own band of z, bucket by bucket of x).
+      for (let k = -1; k <= 1; k++) {
+        for (let x = on.olympic.roadCenterX(seed, z0) - 40; x <= on.olympic.roadCenterX(seed, z0) + 900; x += 9.3) {
+          const zc = on.olympic.inlandRoadCentreZ(seed, k, x);
+          const zk = on.olympic.valleyZAt(seed, k) as number;
+          for (const across of [0, 7, -19, 55, -120, 230, -290]) pts.push([x, (zc ?? zk + 100) + across]);
+        }
+      }
       on.valleys.valleyEarlyExits(false);
       const without = pts.map(([x, z]) => on.sample(seed, x, z));
       on.valleys.valleyEarlyExits(true);

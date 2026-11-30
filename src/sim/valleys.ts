@@ -763,6 +763,9 @@ export type Valley = {
   /** The band of z outside which neither the pad nor the road inland's corridor can reach, for `s` up to `PAD_WINDOW_S` m past the road's start (`padWindowOf`); NaN until first asked. */
   padZ0: number;
   padZ1: number;
+  /** The same band for each `PAD_BUCKET` m of `s` from `PAD_BACK` m before the road's start to `PAD_WINDOW_S` m past it (`padWindowOf`): much narrower than the whole of it. Null until first asked. */
+  padBandLo: Float64Array | null;
+  padBandHi: Float64Array | null;
   /**
    * Where the coast highway's ground is the coast's own, whole: for `s` under `quietS` and `z` outside `[quietZ0, quietZ1]` the valley's stage, the pad, the grade's raise, the bridge's fill and the road inland all answer false (`valleyQuiet`).
    * NaN until first asked (`quietBoundsOf`); `quietS` is -Infinity where there is no such place.
@@ -808,6 +811,8 @@ export function makeValley(seed: number, k: number, z: number, cx: number, sb: n
     river: newRiverBook(),
     span: null,
     padZ0: NaN,
+    padBandLo: null,
+    padBandHi: null,
     quietS: NaN,
     quietZ0: NaN,
     quietZ1: NaN,
@@ -2231,7 +2236,7 @@ function quietBoundsOf(v: Valley): void {
     v.quietZ1 = 0;
     return;
   }
-  if (Number.isNaN(v.padZ0)) padWindowOf(v);
+  if (v.padBandLo === null) padWindowOf(v);
   const s0 = (v.side > 0 ? span.xB : span.xA) - v.cx;
   let sMax = Math.min(v.sb + NARROWS_HALF, s0 + PAD_WINDOW_S, v.sb + v.le - RIVER_CUT_FROM - 1);
   if (v.wobble !== 0 && v.calm < sMax) sMax = v.calm;
@@ -3019,6 +3024,8 @@ export const PADDED = { h: 0, dx: 0, dz: 0, held: 0 };
 
 /** How far past the road's start (m of `s`) the pad's and the corridor's band of z (`padWindowOf`) is asked: the pad reaches `PAD_REACH` m from the highway, which the coast's own wander moves about the valley's mouth. */
 const PAD_WINDOW_S = 600;
+/** The width (m of `s`) of the pad's band of z's buckets. */
+const PAD_BUCKET = 32;
 
 /**
  * The band of z, for `s` from the pad's back reach to `PAD_WINDOW_S` m past the road's start, outside which neither the pad (`far >= PAD_FADE_HI`) nor the road inland's corridor can act: the road's centre over that
@@ -3031,20 +3038,61 @@ function padWindowOf(v: Valley): void {
   roadInto(v, s0);
   const z0 = ROAD.zc;
   const m0 = ROAD.zcD;
-  let lo = Math.min(z0, z0 - m0 * PAD_BACK);
-  let hi = Math.max(z0, z0 - m0 * PAD_BACK);
-  let mm = m0 < 0 ? -m0 : m0;
-  for (let e = 4; e <= PAD_WINDOW_S; e += 4) {
-    roadInto(v, s0 + e);
-    if (ROAD.zc < lo) lo = ROAD.zc;
-    if (ROAD.zc > hi) hi = ROAD.zc;
-    const m = ROAD.zcD < 0 ? -ROAD.zcD : ROAD.zcD;
-    if (m > mm) mm = m;
+  // The road's centre and slope every 4 m of `s` from the pad's back reach (the line carried back from the start) to the window's end.
+  const back = PAD_BACK / 4;
+  const n = back + PAD_WINDOW_S / 4;
+  const zc = new Float64Array(n + 1);
+  const mm = new Float64Array(n + 1);
+  for (let i = 0; i <= n; i++) {
+    const e = (i - back) * 4;
+    if (e < 0) {
+      zc[i] = z0 + m0 * e;
+      mm[i] = m0 < 0 ? -m0 : m0;
+    } else {
+      roadInto(v, s0 + e);
+      zc[i] = ROAD.zc;
+      mm[i] = ROAD.zcD < 0 ? -ROAD.zcD : ROAD.zcD;
+    }
   }
-  const tilt = 1.25 * mm + 0.05;
+  const step = PAD_BUCKET / 4;
+  const buckets = Math.floor((PAD_BACK + PAD_WINDOW_S) / PAD_BUCKET) + 1;
+  const bandLo = new Float64Array(buckets);
+  const bandHi = new Float64Array(buckets);
+  let lo = Infinity;
+  let hi = -Infinity;
+  let slope = 0;
+  for (let b = 0; b < buckets; b++) {
+    // The bucket's samples, both ends (a point of `s` in it is between two of them).
+    const i0 = b * step;
+    const i1 = Math.min(n, i0 + step);
+    let blo = Infinity;
+    let bhi = -Infinity;
+    let bm = 0;
+    for (let i = i0; i <= i1; i++) {
+      if ((zc[i] as number) < blo) blo = zc[i] as number;
+      if ((zc[i] as number) > bhi) bhi = zc[i] as number;
+      if ((mm[i] as number) > bm) bm = mm[i] as number;
+    }
+    const tilt = 1.25 * bm + 0.05;
+    const w = PAD_FADE_HI * Math.sqrt(1 + tilt * tilt) + 60;
+    bandLo[b] = blo - w;
+    bandHi[b] = bhi + w;
+    if (blo < lo) lo = blo;
+    if (bhi > hi) hi = bhi;
+    if (bm > slope) slope = bm;
+  }
+  const tilt = 1.25 * slope + 0.05;
   const w = PAD_FADE_HI * Math.sqrt(1 + tilt * tilt) + 60;
+  v.padBandLo = bandLo;
+  v.padBandHi = bandHi;
   v.padZ0 = lo - w;
   v.padZ1 = hi + w;
+}
+
+/** Whether `z` is outside the band of z the pad and the road inland can reach at `s` (`s0 - PAD_BACK <= s <= s0 + PAD_WINDOW_S`, `s0` the road's start): the bucket of `s`'s own (`padWindowOf` made them). */
+function padBandOutside(v: Valley, s: number, s0: number, z: number): boolean {
+  const b = ((s - s0 + PAD_BACK) / PAD_BUCKET) | 0;
+  return z < (v.padBandLo as Float64Array)[b]! || z > (v.padBandHi as Float64Array)[b]!;
 }
 
 /**
@@ -3057,8 +3105,8 @@ export function padOutside(v: Valley, x: number, z: number): boolean {
   const s0 = (v.side > 0 ? span.xB : span.xA) - v.cx;
   if (s < s0 - PAD_BACK) return true;
   if (earlyExits && s <= s0 + PAD_WINDOW_S) {
-    if (Number.isNaN(v.padZ0)) padWindowOf(v);
-    if (z < v.padZ0 || z > v.padZ1) return true;
+    if (v.padBandLo === null) padWindowOf(v);
+    if (padBandOutside(v, s, s0, z)) return true;
   }
   return false;
 }
@@ -3083,8 +3131,8 @@ export function padInto(v: Valley, x: number, z: number, uH: number, uHDz: numbe
   const s0 = (v.side > 0 ? span.xB : span.xA) - v.cx;
   if (s < s0 - PAD_BACK) return false;
   if (earlyExits && s <= s0 + PAD_WINDOW_S) {
-    if (Number.isNaN(v.padZ0)) padWindowOf(v);
-    if (z < v.padZ0 || z > v.padZ1) return false;
+    if (v.padBandLo === null) padWindowOf(v);
+    if (padBandOutside(v, s, s0, z)) return false;
   }
   let zc: number;
   let m: number;
@@ -3155,8 +3203,8 @@ export function roadStageInto(v: Valley, x: number, z: number, bh: number, bdx: 
   const s0 = (v.side > 0 ? v.span.xB : v.span.xA) - v.cx;
   if (s < s0) return false;
   if (earlyExits && s <= s0 + PAD_WINDOW_S) {
-    if (Number.isNaN(v.padZ0)) padWindowOf(v);
-    if (z < v.padZ0 || z > v.padZ1) return false;
+    if (v.padBandLo === null) padWindowOf(v);
+    if (padBandOutside(v, s, s0, z)) return false;
   }
   if (!roadInto(v, s)) return false;
   const m = ROAD.zcD;
