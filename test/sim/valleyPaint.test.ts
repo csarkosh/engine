@@ -99,9 +99,9 @@ describe("a world with valleys: the shore's lift, the paint and the growth", () 
         const water = ground.waterGroundAt(seed, x, zc, h);
         expect(water.river ?? 0, `seed ${seed} s ${s}: the cut at the river's centre`).toBeGreaterThan(0.99);
         const paint = surface.classifySurface(seed, x, zc, h, slope, 0, 0, water);
-        // Dark wet stones (the rock layer) with the forest floor's and the moss's mottle through them: no sand, and the pale pebble only where a bar crests.
-        expect(paint.weights.sand).toBeLessThan(0.05);
-        expect(paint.weights.rock + paint.weights.forestFloor + paint.weights.grass).toBeGreaterThan(0.75);
+        // The bed under the water is dark wet cobbles and gravel (the pebble layer, darkened), silt and sand where the water is deep: never grass, forest floor, moss or rock (`riverBanks.test.ts` holds the section).
+        expect(paint.weights.pebble + paint.weights.sand).toBeGreaterThan(0.95);
+        expect(paint.weights.rock + paint.weights.forestFloor + paint.weights.grass).toBeLessThan(0.05);
         expect(paint.albedo.r + paint.albedo.g + paint.albedo.b).toBeLessThan(0.9);
         const mask = world.variant.featureMask?.(seed, x, zc, h);
         expect(mask?.tree).toBeLessThan(0.02);
