@@ -4,7 +4,7 @@ import type { CoastOverlay } from "../../src/sim/olympic.js";
 import { loadValleyWorld, plain, rng } from "../helpers/valleyWorld.js";
 
 /**
- * The reads a game with valleys asked of the engine: the natural ground (`valleyGroundAt`) and the estuary's profile (`estuaryProfileAt`).
+ * The reads a game with valleys asked of the engine: the natural ground (`valleyGroundAt`), the estuary's profile (`estuaryProfileAt`) and the place's clearing by seed.
  */
 const SEEDS = [20261121, 7, 42, 99];
 const KS = [-1, 0, 1, 2];
@@ -169,5 +169,60 @@ describe("estuaryProfileAt", () => {
     expect(waterlines).toBeGreaterThan(60);
     expect(wetUnder).toBeGreaterThan(0.9 * waterlines);
     console.log(`estuaryProfileAt: ${waterlines} waterlines bracketed, worst outside the bracket ${worstOut.toFixed(2)} m, ${wetUnder} half-wet probes under the sea`);
+  }, timeLimit(120_000));
+});
+
+describe("the place's clearing", () => {
+  const RECT = { x0: 300, z0: 1200, x1: 700, z1: 1600 };
+
+  async function instancesIn(place: CoastOverlay, seed: number, cx: number, cz: number): Promise<{ inside: number[]; all: number[] }> {
+    await loadValleyWorld(place);
+    const { clutterInRect, TRAILHEAD_CLEARING } = await import("../../src/sim/clutter.js");
+    const inside: number[] = [];
+    const all: number[] = [];
+    for (let cls = 0; cls < 12; cls++) {
+      let n = 0;
+      let m = 0;
+      for (const i of clutterInRect(seed, cls, RECT.x0, RECT.z0, RECT.x1, RECT.z1)) {
+        m++;
+        const dx = i.x - cx;
+        const dz = i.z - cz;
+        if (dx * dx + dz * dz < TRAILHEAD_CLEARING * TRAILHEAD_CLEARING) n++;
+      }
+      inside.push(n);
+      all.push(m);
+    }
+    return { inside, all };
+  }
+
+  it("takes z as a number or as a function of the seed: the constant form is unchanged, and the function's z is read for each seed", async () => {
+    const seed = 20261121;
+    const bare = await instancesIn(plain(), seed, 500, 1400);
+    // Put the clearing where the bare world has tall clutter, found by looking.
+    await loadValleyWorld(plain());
+    const { clutterInRect } = await import("../../src/sim/clutter.js");
+    let cz = NaN;
+    let cxx = NaN;
+    for (let cls = 0; cls < 12 && Number.isNaN(cz); cls++) {
+      for (const i of clutterInRect(seed, cls, RECT.x0, RECT.z0, RECT.x1, RECT.z1)) {
+        cxx = i.x; cz = i.z;
+        break;
+      }
+    }
+    expect(Number.isNaN(cz)).toBe(false);
+    const bareAt = await instancesIn(plain(), seed, cxx, cz);
+    const constant = await instancesIn(plain({ clearing: { z: cz, x: () => cxx } }), seed, cxx, cz);
+    const byFunction = await instancesIn(plain({ clearing: { z: (s: number) => (s === seed ? cz : cz + 5000), x: () => cxx } }), seed, cxx, cz);
+    const otherSeed = await instancesIn(plain({ clearing: { z: (s: number) => (s === seed ? cz : cz + 5000), x: () => cxx } }), seed + 1, cxx, cz);
+    const bareOther = await instancesIn(plain(), seed + 1, cxx, cz);
+    expect(bare.all.reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
+    // The constant and the function with the same z clear the same ground, and it is not nothing: some class is emptied inside the disc.
+    expect(byFunction.inside).toEqual(constant.inside);
+    expect(byFunction.all).toEqual(constant.all);
+    expect(constant.inside.reduce((a, b) => a + b, 0)).toBeLessThan(bareAt.inside.reduce((a, b) => a + b, 0));
+    // A class that stands tall is emptied in the disc, the others are as they were.
+    for (let cls = 0; cls < 12; cls++) expect(constant.inside[cls] === 0 || constant.inside[cls] === bareAt.inside[cls]).toBe(true);
+    // For another seed the function puts the clearing 5 km away: the disc here is as it was.
+    expect(otherSeed.inside).toEqual(bareOther.inside);
   }, timeLimit(120_000));
 });

@@ -703,7 +703,7 @@ export const TRAILHEAD_CLEARING = 24;
 function inTrailheadClearing(seed: number, x: number, z: number): boolean {
   const clearing = activeTerrainVariant().clearing;
   if (clearing === undefined) return false;
-  const dz = z - clearing.z;
+  const dz = z - (typeof clearing.z === "number" ? clearing.z : clearing.z(seed));
   if (dz >= TRAILHEAD_CLEARING || dz <= -TRAILHEAD_CLEARING) return false;
   const dx = x - clearing.x(seed);
   return dx * dx + dz * dz < TRAILHEAD_CLEARING * TRAILHEAD_CLEARING;

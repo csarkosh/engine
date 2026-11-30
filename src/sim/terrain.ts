@@ -134,9 +134,11 @@ export type TerrainVariant = {
   /**
    * A clearing nothing that stands tall grows in: the place along z it is centred on, and its
    * centre's x for a seed, asked only of a place within the clearing's reach of that z. The
-   * reach is the clutter's own (`TRAILHEAD_CLEARING`).
+   * reach is the clutter's own (`TRAILHEAD_CLEARING`). `z` is a number, or a function of the
+   * seed where the place's start stands somewhere the seed decides (on a valley's bank, say); a
+   * function must be pure and cheap, for it is asked of every clutter candidate.
    */
-  clearing?: { z: number; x(seed: number): number };
+  clearing?: { z: number | ((seed: number) => number); x(seed: number): number };
   /**
    * Whether an animal of a species (the wildlife field's own numbering) may be anchored at, or
    * walk over, a place. It is asked only of places the terrain's own rules already allow for
