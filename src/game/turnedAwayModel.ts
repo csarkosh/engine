@@ -7,6 +7,7 @@
  * decision is made here, where a test can reach it, and `turnedAway.ts`
  * only paints the result.
  */
+import { gameName } from "../identity.js";
 import type { DesktopRelease, Platform } from "../net/desktopRelease.js";
 import type { HostOs } from "./gpuSignals.js";
 import { downloadCard, type DownloadCard } from "./downloadCard.js";
@@ -43,8 +44,10 @@ export function visitorDevice(os: HostOs, mobile: boolean, userAgent: string): V
 }
 
 export type TurnedAwayInput = {
-  /** The game's name: the page's title, and what every sentence that names the game says. */
+  /** The game's name: the page's title, and what every sentence that names the game says where it has no `name`. */
   title: string;
+  /** The game's short name, what a sentence that names the game says (`GameIdentity.name`). Absent, the title. */
+  name?: string;
   reason: TurnedAwayReason;
   /** What the adapter is short of, for the reason `short` (`LoadVerdict.short`). */
   short: string | null;
@@ -103,7 +106,7 @@ export function appWouldRun(input: Pick<TurnedAwayInput, "reason" | "desktop" | 
 /** The page, from why the visitor is turned away and what they are on. */
 export function turnedAwayModel(input: TurnedAwayInput): TurnedAwayView {
   /** A sentence with the game's name in it. */
-  const say = (line: string): string => named(line, input.title);
+  const say = (line: string): string => named(line, gameName(input));
   if (input.desktop) {
     return {
       reason: input.reason,

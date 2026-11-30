@@ -1,4 +1,4 @@
-import { gameIdentity } from "../identity.js";
+import { gameIdentity, gameName } from "../identity.js";
 import type { SessionEnd } from "../net/client.js";
 
 const STYLE = `
@@ -50,7 +50,7 @@ export type ConnectFailure = { message: string; retry: RetryMode };
 /** Shown when the host turns this page away for running a different build. */
 export function stalePageMessage(): string {
   return (
-    `You and the host are running different versions of ${gameIdentity().title}. ` +
+    `You and the host are running different versions of ${gameName(gameIdentity())}. ` +
     "Reload this page to get the latest version, then join again. " +
     "If that does not work, the host needs to reload too."
   );
