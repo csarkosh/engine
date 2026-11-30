@@ -226,8 +226,9 @@ export interface LoadFeed {
   /**
    * The world's parts made of all it has to make: the world stage's items (the trail, the level check, the
    * clipmap's rings, the forest's bakes, the first fills) and the game's own parts and files. The total is fixed
-   * once, as the renderer stands and the game has begun its build, and never changes during the load; the first
-   * call comes then.
+   * at the first moment it is wholly known, and never changes during the load: the world stage's total and the
+   * game's parts in all, once its side says (`RenderSide.parts`), else, from a side that does not say, what it
+   * still had to make as the renderer stood. Nothing is told before it is fixed; the first call comes then.
    */
   built(fn: (done: number, total: number) => void): () => void;
   /** The graphics adapter the tier was decided on, as `adapterName` names it: what a compile is remembered under (`compileKey`). */
@@ -241,8 +242,9 @@ export interface LoadWatched {
   onShaderCompiled(fn: (made: number) => void): () => void;
   onFrameEnd(fn: () => void): () => void;
   readonly whenMade?: Promise<boolean>;
-  partsWaiting(): number;
-  compileMs(): number;
+  partsWaiting?(): number;
+  partsTotal?(): number | null | undefined;
+  compileMs?(): number;
 }
 
 /** The engine's half of a feed: what the shell and the session tell it, and the feed the opening was handed. */
@@ -251,9 +253,13 @@ export interface LoadFeedSource {
   /** The load's progress, with the world stage's items counted on their way to `inner`, which is told everything as before. */
   tap(inner: LoadProgress): LoadProgress;
   /**
-   * Watches the session's renderer for the load: its pipelines, and the game's parts, read once as the renderer
-   * stands for their total and at the end of each frame after until they are made. `ready` is the world in: the
-   * compiles settle, every part counts, and nothing is watched after. The function returned stops it all.
+   * Watches the session's renderer for the load: its pipelines, and the game's parts, read as the renderer stands
+   * and at the end of each frame after, until their total is known and they are made. `ready` is the world in: the
+   * compiles settle, every part counts (a total still unknown is fixed then, with what the side says or nothing),
+   * and nothing is watched after. The function returned stops it all.
+   *
+   * Only `renderer` is watched, the session's first: one that replaces it during the load (a switch of tier from
+   * the pause screen's Settings) is not, and the counts stand where the first one left them.
    */
   watch(renderer: LoadWatched, ready: Promise<unknown>): () => void;
 }
@@ -340,29 +346,50 @@ export function loadFeedFor(opening: { readout?: (feed: LoadFeed) => void } | nu
     }),
     watch(renderer, ready) {
       let stopped = false;
+      let stood = false;
       let unframe: (() => void) | null = null;
       const uncompile = renderer.onShaderCompiled((n) => {
         if (n <= made) return;
         made = n;
         compiled.tell(n);
       });
-      const partsNow = (): void => {
-        const left = Math.min(parts, Math.max(0, renderer.partsWaiting()));
-        if (parts - left > partsMade) {
-          partsMade = parts - left;
-          tellBuilt();
-        }
+      const waitingNow = (): number => Math.max(0, renderer.partsWaiting?.() ?? 0);
+      /** Fixes the total with the game's `parts` in it. */
+      const fix = (all: number): void => {
+        parts = Math.max(0, all);
+        total = worldTotal + parts;
+      };
+      /** The total, where it can be fixed now: true once it is. */
+      const known = (): boolean => {
+        if (total !== null) return true;
+        const said = renderer.partsTotal?.();
+        if (said === null) return false;
+        // A side that does not say: what it still had to make as the renderer stood is the total.
+        fix(said === undefined ? waitingNow() : said);
+        return true;
+      };
+      const count = (): void => {
+        const left = Math.min(parts, waitingNow());
+        if (parts - left > partsMade) partsMade = parts - left;
+      };
+      const frame = (): void => {
+        if (!known()) return;
+        count();
+        tellBuilt();
         if (partsMade >= parts) {
           unframe?.();
           unframe = null;
         }
       };
       const stand = (): void => {
-        if (stopped || total !== null) return;
-        parts = Math.max(0, renderer.partsWaiting());
-        total = worldTotal + parts;
-        tellBuilt();
-        if (parts > 0) unframe = renderer.onFrameEnd(partsNow);
+        if (stopped || stood) return;
+        stood = true;
+        if (known()) {
+          count();
+          tellBuilt();
+          if (partsMade >= parts) return;
+        }
+        unframe = renderer.onFrameEnd(frame);
       };
       const stop = (): void => {
         stopped = true;
@@ -376,11 +403,12 @@ export function loadFeedFor(opening: { readout?: (feed: LoadFeed) => void } | nu
         () => {
           if (stopped) return;
           stand();
+          if (!known()) fix(0);
           finished = true;
           tellBuilt();
           if (!settled) {
             settled = true;
-            settledCh.tell(renderer.compileMs());
+            settledCh.tell(renderer.compileMs?.() ?? 0);
           }
           stop();
         },

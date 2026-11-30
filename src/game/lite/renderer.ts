@@ -1793,6 +1793,9 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     partsWaiting() {
       return side.waiting();
     },
+    partsTotal() {
+      return side.parts?.();
+    },
     baking() {
       return (standing?.forest?.baking() ?? 0) + (standing?.sea?.loopPending === true ? 1 : 0);
     },

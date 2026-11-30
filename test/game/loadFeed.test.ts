@@ -15,19 +15,24 @@ const app = readFileSync(new URL("../../src/app.ts", import.meta.url), "utf8");
 
 const FACTS = { adapter: "apple metal-3 apple m2", engineVersion: "0.2.51" };
 
-/** A renderer as the feed watches one: its compiles and its frames told by hand, its parts and its compile time set. */
-function fakeRenderer(): {
+/**
+ * A renderer as the feed watches one: its compiles and its frames told by hand, its parts and its compile time set.
+ * `saysParts` gives it a game's side that says its parts in all (`RenderSide.parts`), null until `said` is set.
+ */
+function fakeRenderer(saysParts = false): {
   renderer: LoadWatched;
   compile(made: number): void;
   frame(): void;
   stand(): Promise<void>;
   waiting: { now: number };
+  said: { now: number | null };
   ms: { now: number };
   listening(): { compiles: number; frames: number };
 } {
   const compiles = new Set<(made: number) => void>();
   const frames = new Set<() => void>();
   const waiting = { now: 0 };
+  const said: { now: number | null } = { now: null };
   const ms = { now: 0 };
   let stood!: (yes: boolean) => void;
   const whenMade = new Promise<boolean>((resolve) => (stood = resolve));
@@ -44,6 +49,7 @@ function fakeRenderer(): {
       whenMade,
       partsWaiting: () => waiting.now,
       compileMs: () => ms.now,
+      ...(saysParts ? { partsTotal: () => said.now } : {}),
     },
     compile: (made) => {
       for (const fn of [...compiles]) fn(made);
@@ -57,6 +63,7 @@ function fakeRenderer(): {
       await turn();
     },
     waiting,
+    said,
     ms,
     listening: () => ({ compiles: compiles.size, frames: frames.size }),
   };
@@ -206,6 +213,75 @@ describe("what an opening hears of its load", () => {
       ...Array.from({ length: 7 }, (_, i) => `done world ring${i + 1}`), "done world bakes",
     ]);
     expect(progress.view()).toEqual({ bar: 0.5, lines: ["x"], ready: false });
+  });
+
+  it("waits for a side that says its parts to know them, and fixes the total then", async () => {
+    const { source, feed } = feedFor();
+    const progress = source.tap(recorded().progress);
+    const built: [number, number][] = [];
+    feed.built((done, total) => built.push([done, total]));
+    progress.done("world", "trail");
+    progress.done("world", "check");
+    progress.total("world", 6);
+    const fake = fakeRenderer(true);
+    source.watch(fake.renderer, new Promise<void>(() => undefined));
+    // The town has begun and does not know its cells yet: nothing is told, however the world goes on.
+    fake.waiting.now = 1;
+    await fake.stand();
+    fake.frame();
+    progress.done("world", "ring0");
+    fake.frame();
+    expect(built).toEqual([]);
+    expect(fake.listening().frames).toBe(1);
+    // Its layout lands: 30 parts in all, every one still to make. The total is fixed now, with the world's 6.
+    fake.said.now = 30;
+    fake.waiting.now = 30;
+    fake.frame();
+    expect(built).toEqual([[3, 36]]);
+    fake.waiting.now = 12;
+    fake.frame();
+    // What the side says after that moves nothing: the total stands.
+    fake.said.now = 45;
+    fake.waiting.now = 0;
+    fake.frame();
+    expect(fake.listening().frames).toBe(0);
+    for (const id of ["ring1", "ring2", "bakes"]) progress.done("world", id);
+    expect(built).toEqual([[3, 36], [21, 36], [33, 36], [34, 36], [35, 36], [36, 36]]);
+  });
+
+  it("fixes a total the side never said when the world is in, with none of its parts", async () => {
+    const { source, feed } = feedFor();
+    const progress = source.tap(recorded().progress);
+    const built: [number, number][] = [];
+    feed.built((done, total) => built.push([done, total]));
+    progress.total("world", 4);
+    const fake = fakeRenderer(true);
+    let settle!: () => void;
+    source.watch(fake.renderer, new Promise<void>((resolve) => (settle = resolve)));
+    fake.waiting.now = 2;
+    await fake.stand();
+    fake.frame();
+    expect(built).toEqual([]);
+    settle();
+    await turn();
+    expect(built).toEqual([[4, 4]]);
+    expect(fake.listening()).toEqual({ compiles: 0, frames: 0 });
+  });
+
+  it("takes a renderer without the counts for one with none to make, and its compiles for none", async () => {
+    const { source, feed } = feedFor();
+    source.tap(recorded().progress).total("world", 2);
+    const { renderer } = fakeRenderer();
+    const bare: LoadWatched = { onShaderCompiled: renderer.onShaderCompiled, onFrameEnd: renderer.onFrameEnd };
+    let settle!: () => void;
+    source.watch(bare, new Promise<void>((resolve) => (settle = resolve)));
+    const told: string[] = [];
+    feed.built((done, total) => told.push(`built ${done} of ${total}`));
+    feed.compileSettled((ms) => told.push(`settled ${ms}`));
+    expect(told).toEqual(["built 0 of 2"]);
+    settle();
+    await turn();
+    expect(told).toEqual(["built 0 of 2", "built 2 of 2", "settled 0"]);
   });
 
   it("finishes the world's parts when the world is in, whatever the town still said", async () => {

@@ -93,8 +93,12 @@ export type WorldRenderer<S> = {
   whenReady(maxMs: number): Promise<void>;
   /** How many of the scene's loads (models, textures) are still in flight. */
   waitingItems(): number;
-  /** Of those, the game's own: the parts and files its side has still to make (`RenderSide.waiting`). */
-  partsWaiting(): number;
+  /** Of those, the game's own: the parts and files its side has still to make (`RenderSide.waiting`). Absent on a
+   * renderer with no game's side. */
+  partsWaiting?(): number;
+  /** The game's own parts and files in all, as its side says once it knows (`RenderSide.parts`): null before,
+   * undefined from a side that does not say. Absent on a renderer with no game's side. */
+  partsTotal?(): number | null | undefined;
   /** The bakes still to land: the wind sea's loop and the forest's impostors. Apart from `waitingItems`, which the loading and the governor read: play draws on without them, a film's settle waits for them. */
   baking(): number;
   /** Whether the last frame still streamed or held bytes for the GPU (`frameUploads.ts`): the world near the camera is still being built. */
@@ -202,8 +206,9 @@ export type WorldRenderer<S> = {
    * renderer's device has made so far; the function returned stops it. */
   onShaderCompiled(fn: (made: number) => void): () => void;
   /** How long, in milliseconds, the renderer's device has spent making
-   * pipelines (`DeviceMakes.makingMs`). */
-  compileMs(): number;
+   * pipelines (`DeviceMakes.makingMs`). Absent on a renderer that does not
+   * keep it (a game's own, a stand-in in a test). */
+  compileMs?(): number;
   /**
    * The engine has failed (`answerFailures`): the asynchronous work still
    * under way on it, which would otherwise poll a dead engine until the
