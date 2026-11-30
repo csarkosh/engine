@@ -17,6 +17,7 @@
 //   --speed <m/s>     the camera's speed along the route (30)
 //   --settle <s>      seconds the camera is held at the route's start before it moves, the world standing up meanwhile (90)
 //   --weather <w>     default: the game's own weather for the hour (what a player meets); clear: `weather clear` (default: default)
+//   --no-pace         leave the frame cap off (the default holds the page to 60 Hz, as the bar says)
 //   --warm-only       the warm-up alone (one untimed run, valleys on, a minute of the first route), then exit: the first step of a rig job
 //   --warm            first one untimed run (valleys on, the first route, a minute of it): the first run of a build on a rig is an outlier
 //   --smoke <m>       the first <m> metres of each route, timed, on whatever Chrome (a Mac's too): to see that a run's row is made. Its numbers are void and its rows say `smoke: true`
@@ -54,6 +55,20 @@ const LOOK_FN = `() => {
   const copy = (f) => { try { return typeof f === "function" ? JSON.parse(JSON.stringify(f())) : null; } catch { return null; } };
   return { now: performance.now(), drive: g.__drive ? { ...g.__drive } : null, ringWork: copy(g.__ringWork), clutterWork: copy(g.__clutterWork), patchWork: copy(g.__patchWork), worldWork: copy(g.__worldWork), gpuTime: copy(g.__gpuTime) };
 }`;
+
+/** The 60 Hz pace (the bar's): the page's requestAnimationFrame callbacks, the game's and the recorder's together, are delivered on one frame at most every 16 ms (the rig's Chrome runs with the frame cap off). */
+const PACER = `(() => {
+  const native = window.requestAnimationFrame.bind(window);
+  let queue = [], last = -1e9, id = 0, armed = false;
+  const arm = () => { if (!armed) { armed = true; native(pump); } };
+  const pump = (t) => {
+    armed = false;
+    if (t - last >= 16.0) { last = t; const q = queue; queue = []; for (const e of q) e[1](t); }
+    if (queue.length > 0) arm();
+  };
+  window.requestAnimationFrame = (cb) => { queue.push([++id, cb]); arm(); return id; };
+  window.cancelAnimationFrame = (i) => { queue = queue.filter((e) => e[0] !== i); };
+})()`;
 
 /** What the page records from its first frame: every frame's gap, the route's distance at it, and each walk frame's scheduler records. Installed before the page's scripts. */
 const RECORDER = `(() => {
@@ -173,7 +188,7 @@ export function parseOptions(argv) {
       base: { type: "string" }, out: { type: "string" }, routes: { type: "string" }, remote: { type: "string" },
       route: { type: "string" }, valleys: { type: "string" }, light: { type: "string" }, runs: { type: "string" },
       speed: { type: "string" }, settle: { type: "string" }, tier: { type: "string" }, engine: { type: "string" },
-      "any-os": { type: "boolean" }, warm: { type: "boolean" }, "warm-only": { type: "boolean" }, weather: { type: "string" }, stills: { type: "string" }, smoke: { type: "string" }, "still-every": { type: "string" }, help: { type: "boolean" },
+      "any-os": { type: "boolean" }, "no-pace": { type: "boolean" }, warm: { type: "boolean" }, "warm-only": { type: "boolean" }, weather: { type: "string" }, stills: { type: "string" }, smoke: { type: "string" }, "still-every": { type: "string" }, help: { type: "boolean" },
     },
     strict: true,
   });
@@ -203,6 +218,7 @@ export function parseOptions(argv) {
     engine: values.engine,
     anyOs: values["any-os"] === true,
     warm: values.warm === true || values["warm-only"] === true,
+    pace: values["no-pace"] !== true,
     warmOnly: values["warm-only"] === true,
     weather: values.weather ?? "default",
     stillEvery: num(values["still-every"], 12, "--still-every", 1, 600),
@@ -266,6 +282,7 @@ async function runOne(session, o, routes, run, { timed, stillsDir }) {
     const { width, height } = TIER_SIZES[o.tier];
     await page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
     await page("Page.addScriptToEvaluateOnNewDocument", { source: `globalThis.__driveRoute = ${JSON.stringify({ pts: route.pts, y: route.y, eye: routes.eye, length: route.length })};` });
+    if (o.pace) await page("Page.addScriptToEvaluateOnNewDocument", { source: PACER });
     await page("Page.addScriptToEvaluateOnNewDocument", { source: RECORDER });
     const nav = await page("Page.navigate", { url });
     if (nav.errorText) throw new Error(`${url} did not load: ${nav.errorText}`);
@@ -302,7 +319,7 @@ async function runOne(session, o, routes, run, { timed, stillsDir }) {
     const wallS = (end.now - start.now) / 1000;
     return {
       run, timed, url, readyS, env,
-      smoke: o.smoke !== undefined, route: { name: run.route, length: route.length, speed: o.speed, settleS: o.settle, wallS: round(wallS, 1), travelledM: round((end.drive?.s ?? NaN) - (start.drive?.s ?? 0), 1), meanSpeedMs: round(((end.drive?.s ?? NaN) - (start.drive?.s ?? 0)) / wallS, 2) },
+      smoke: o.smoke !== undefined, paced: o.pace, route: { name: run.route, length: route.length, speed: o.speed, settleS: o.settle, wallS: round(wallS, 1), travelledM: round((end.drive?.s ?? NaN) - (start.drive?.s ?? 0), 1), meanSpeedMs: round(((end.drive?.s ?? NaN) - (start.drive?.s ?? 0)) / wallS, 2) },
       frames: summarise(rec.ts), load60: summarise(rec.load), walkStartedPageS: round(start.now / 1000, 1), gpuSeries: rec.gpu, byDistance: byDistance(rec.ts, rec.s),
       busy: busyShare(start, end), sampleCost,
       jobs: rec.jobs, uploads: rec.up, stalls: rec.stalls, errors: rec.errors,
