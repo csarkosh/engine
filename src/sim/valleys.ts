@@ -256,6 +256,9 @@ export const PAD_SLOPE = 3;
 export const PAD_SOFT = 6;
 export const PAD_SOFT_Q = 6;
 export const PAD_SOFT_H = 3;
+/** The pad never cuts deeper than `PAD_CUT_MAX` m (a soft minimum, softened over `PAD_CUT_SOFT` m): in a canyon the wall between the roads is left standing past it, not cut away to the cone. */
+export const PAD_CUT_MAX = 35;
+export const PAD_CUT_SOFT = 5;
 /** The road's table (`roadInto`): a knot every this many metres. */
 export const ROAD_KNOT = 16;
 /** How much farther than the wander's amplitude the held river may stand from the axis, toward the side away from the road (m): the search window's allowance. */
@@ -456,6 +459,8 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_PAD_SOFT: PAD_SOFT,
   VALLEYS_PAD_SOFT_Q: PAD_SOFT_Q,
   VALLEYS_PAD_SOFT_H: PAD_SOFT_H,
+  VALLEYS_PAD_CUT_MAX: PAD_CUT_MAX,
+  VALLEYS_PAD_CUT_SOFT: PAD_CUT_SOFT,
   VALLEYS_RIVER_HOLD_EXTRA: RIVER_HOLD_EXTRA,
   VALLEYS_LOOK_LIFT: LOOK_LIFT,
   VALLEYS_LOOK_MUD: LOOK_MUD,
@@ -1539,8 +1544,8 @@ export function roadInto(v: Valley, s: number): boolean {
   return true;
 }
 
-/** Where `padInto` leaves the ground with the pad cut into it. Read at once. */
-export const PADDED = { h: 0, dx: 0, dz: 0 };
+/** Where `padInto` leaves the ground with the pad cut into it, and `held`, the metres of cut the depth limit left standing (0 where it did nothing). Read at once. */
+export const PADDED = { h: 0, dx: 0, dz: 0, held: 0 };
 
 /**
  * The pad of the bend where the road inland leaves the coast highway, laid over the ground `(h, dx, dz)` before either road's corridor: the ground is cut down to a cone (`PAD_SLOPE` m across for each metre of
@@ -1600,10 +1605,16 @@ export function padInto(v: Valley, x: number, z: number, uH: number, uHDz: numbe
   const capZ = 0.5 * gHDz + (POS.d * farZ) / PAD_SLOPE;
   smoothPosInto(h - cap, PAD_SOFT_H);
   if (POS.v === 0) return false;
-  const cut = POS.v;
+  const cut0 = POS.v;
+  const cutD = POS.d;
+  // The cut is held to `PAD_CUT_MAX` by a soft minimum, `cut0 - pos(cut0 - max)`: its slope through the cut is `1 - pos'`.
+  smoothPosInto(cut0 - PAD_CUT_MAX, PAD_CUT_SOFT);
+  const cut = cut0 - POS.v;
+  const keep = cutD * (1 - POS.d);
+  PADDED.held = POS.v;
   PADDED.h = h - wt * cut;
-  PADDED.dx = dx - wt * POS.d * (dx - capX) - cut * wtX;
-  PADDED.dz = dz - wt * POS.d * (dz - capZ) - cut * wtZ;
+  PADDED.dx = dx - wt * keep * (dx - capX) - cut * wtX;
+  PADDED.dz = dz - wt * keep * (dz - capZ) - cut * wtZ;
   return true;
 }
 

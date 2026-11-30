@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "../../testing/timeLimit.js";
 import { SLOPE_LO } from "../../src/sim/vegetation.js";
+import { PAD_CUT_MAX, PAD_CUT_SOFT } from "../../src/sim/valleys.js";
 import { loadValleyWorld, plain, rng } from "../helpers/valleyWorld.js";
 
 /**
  * The pad of the bend where the road inland leaves the coast highway: the hill the two corridors leave between them is cut to a cone standing on the roads' grade and rising 1 in 3 from 58 m out of the
- * farther road. Over 200 valleys: nothing within 60 m of both centre lines stands more than 4 m over the higher road's grade, and the slope there is under the rock threshold.
+ * farther road. Over 200 valleys: nothing within 60 m of both centre lines stands more than 4 m over the higher road's grade, and the slope there is under the rock threshold;
+ * except where the pad's depth limit acts: the cut is never deeper than `PAD_CUT_MAX` (35 m), so a wall that the cone would have cut deeper than that (in a canyon it was 254 m) is left
+ * standing, and there the "4 m" and slope rules are the wall's own, and the rule is the limit: no point is cut more than 35 m plus the soft margin. `PADDED.held` is how much of the cut the limit left standing.
  */
 const world = await loadValleyWorld(plain({ valleys: {} }));
 const SEEDS = [20261121, 7, 42, 1, 99, 24301, 2234311469, 3, 8, 5, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
@@ -24,10 +27,14 @@ describe("the pad where the road inland leaves the highway", () => {
     let worstOver = -Infinity;
     let steepest = 0;
     let steepest150 = 0;
+    let deepest = 0;
+    let heldPoints = 0;
+    let touched = 0;
     for (const seed of SEEDS) {
       for (const k of KS) {
         const { startX, startZ } = span(seed, k);
         valleys++;
+        let valleyHeld = 0;
         for (let x = startX; x <= startX + 330; x += 5) {
           for (let z = startZ - 320; z <= startZ + 320; z += 5) {
             const hw = world.olympic.roadFrameAt(seed, x, z);
@@ -36,8 +43,16 @@ describe("the pad where the road inland leaves the highway", () => {
             if (fi === null) continue;
             const dI = Math.abs(fi.u);
             if (dH >= 150 || dI >= 150) continue;
+            // The depth limit: how deep the pad cut the ground the valley made, and how much of the cut it left standing.
+            const before = world.olympic.valleyGroundOver(seed, x, z, 0, 0, world.olympic.coastGround(seed, x, z).ground);
+            const padded = world.olympic.valleyPadOver(seed, x, z, before);
+            const held = padded === before ? 0 : world.valleys.PADDED.held;
+            deepest = Math.max(deepest, before.h - padded.h);
+            if (held > 0.25) { heldPoints++; valleyHeld = Math.max(valleyHeld, held); }
             const ground = world.sample(seed, x, z);
             const slope = Math.hypot(ground.dx, ground.dz);
+            // Where the limit holds the ground up (more than a quarter metre of the cut left standing) the wall is the terrain's own (its slope there is the valley's, to the digit): the limit is the rule there.
+            if (held > 0.25) continue;
             steepest150 = Math.max(steepest150, slope);
             if (dH >= 60 || dI >= 60) continue;
             const road = world.olympic.inlandRoadAt(seed, k, x) as NonNullable<ReturnType<typeof world.olympic.inlandRoadAt>>;
@@ -48,9 +63,14 @@ describe("the pad where the road inland leaves the highway", () => {
             points++;
           }
         }
+        if (valleyHeld > 0.5) touched++;
       }
     }
     expect(valleys).toBe(200);
+    // The limit: never deeper than 35 m plus the soft margin, and it acts on a good share of the valleys (their pads would have been cut deeper).
+    expect(deepest).toBeLessThanOrEqual(PAD_CUT_MAX + PAD_CUT_SOFT);
+    expect(heldPoints).toBeGreaterThan(0);
+    console.log(`valleyPad: the depth limit acts on ${touched} of ${valleys} valleys (${heldPoints} points held), the deepest cut ${deepest.toFixed(2)} m`);
     expect(points).toBeGreaterThan(20000);
     expect(worstOver).toBeLessThanOrEqual(4);
     expect(steepest).toBeLessThan(SLOPE_LO);
