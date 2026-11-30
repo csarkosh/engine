@@ -323,6 +323,8 @@ export const LOOK_BANK_GAP_LO = 0.3;
 export const LOOK_BANK_GAP_HI = 0.5;
 export const LOOK_ALDER_LIP = 2;
 export const LOOK_ALDER_NEAR = 3;
+/** How far up its bank's run (its coordinate `tau`) the water stands at the bed's usual stage: the far paint's strip is this wide. */
+export const RIVER_WATER_TAU = 0.45;
 export const SALT_LOOK = 0x7a1b;
 
 /**
@@ -598,6 +600,7 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_LOOK_BANK_GAP_HI: LOOK_BANK_GAP_HI,
   VALLEYS_LOOK_ALDER_LIP: LOOK_ALDER_LIP,
   VALLEYS_LOOK_ALDER_NEAR: LOOK_ALDER_NEAR,
+  VALLEYS_RIVER_WATER_TAU: RIVER_WATER_TAU,
   VALLEYS_LINE_X: LINE_X,
   VALLEYS_WF_UP_OCTAVES: WF_UP_OCTAVES,
   VALLEYS_PLATEAU_OCTAVES: PLATEAU_OCTAVES,
@@ -2211,10 +2214,10 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
 /**
  * Where `lookInto` leaves what the paint and the masks ask of a point: `floor` the floor's body weight (the ground's own window, 1 on the floor and 0 beyond the sides), `cut` how much of the
  * river's cut is here (1 in its bed, 0 at the top of its banks), `bar` the gravel bar's share, `core` the share toward the bed's centre, `top` the metres to the top of the bank (negative inside the cut,
- * `Infinity` where no river is), and `river` the river's window; `level` the river's water level at the point's `s` (m over the sea; `-Infinity` where no river is, so that the ground's height over it is
+ * `Infinity` where no river is), and `river` the river's window; `ao` the point's distance from the river's centre line and `water` the water's half-width there (the bed's half-width and `RIVER_WATER_TAU` of the bank's run: where the paint of a river too far to resolve is a strip; `Infinity` and 0 where no river is); `level` the river's water level at the point's `s` (m over the sea; `-Infinity` where no river is, so that the ground's height over it is
  * `Infinity` and nothing there is wet) and `inner` the share of the bend this side is the inside of (the bar's side). Read at once.
  */
-export const LOOK = { floor: 0, cut: 0, bar: 0, core: 0, top: Infinity, river: 0, level: -Infinity, inner: 0 };
+export const LOOK = { floor: 0, cut: 0, bar: 0, core: 0, top: Infinity, river: 0, level: -Infinity, inner: 0, ao: Infinity, water: 0 };
 /** How many times `lookInto` has written `LOOK`: a caller that keeps an answer knows by it that nobody has written it since. */
 export const LOOK_STAMP = { n: 0 };
 
@@ -2256,6 +2259,8 @@ export function lookInto(v: Valley, x: number, z: number, d: number): boolean {
   LOOK.top = Infinity;
   LOOK.level = -Infinity;
   LOOK.inner = 0;
+  LOOK.ao = Infinity;
+  LOOK.water = 0;
   smootherstepInto(v.sb + v.le - RIVER_CUT_FROM, v.sb + v.le - RIVER_CUT_WHOLE, s);
   const wcut = STEP.v;
   if (wcut > 0 && av < RIVER_WANDER * PRO.wf + RIVER_REACH_MAX + RIVER_HOLD_EXTRA) {
@@ -2265,6 +2270,8 @@ export function lookInto(v: Valley, x: number, z: number, d: number): boolean {
     // The water's level at this `s`, which `riverShapeInto` has just made (`riverLevelInto`): the paint and the growth read the ground's height against it, not slope or height over the sea.
     LOOK.level = LEVEL.l;
     LOOK.inner = SHAPE.inner;
+    LOOK.ao = SHAPE.ao;
+    LOOK.water = SHAPE.hw + RIVER_WATER_TAU * SHAPE.run;
     if (tau < 1) {
       const inner = SHAPE.inner;
       const ao = SHAPE.ao;

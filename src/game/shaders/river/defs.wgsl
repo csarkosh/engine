@@ -9,6 +9,7 @@ const RIVER_FLOW_PERIOD:f32=${flowPeriod};
 const RIVER_TILE_BIG:f32=${tileBig};
 const RIVER_TILE_FINE:f32=${tileFine};
 const RIVER_STAND_LAMBDA:f32=${standLambda};
+const RIVER_REACH_FADE:f32=${reachFade};
 const RIVER_TREE_EDGE:f32=${treeEdge};
 const RIVER_TREE_DARK:f32=${treeDark};
 const RIVER_BODY_FAR:f32=${bodyFar};

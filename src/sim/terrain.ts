@@ -182,7 +182,7 @@ export type TerrainVariant = {
    * the top of its bank, the river's water level there and the bar's side's share. Null where no valley reaches the place; the answer is read at once (a shared record). Absent where the coast has no valleys: nothing of paint or growth is then asked, and the
    * world is what it was. A function, so no part of the level id.
    */
-  valleyLook?(seed: number, x: number, z: number): { floor: number; cut: number; bar: number; core: number; top: number; river: number; level?: number; inner?: number } | null;
+  valleyLook?(seed: number, x: number, z: number): { floor: number; cut: number; bar: number; core: number; top: number; river: number; level?: number; inner?: number; ao?: number; water?: number } | null;
   /**
    * The level (m over the sea) of a river's water at a place in a river's corridor (its cut and a margin beyond it), or null outside every river's corridor (`sim/valleys.ts` `riverPointInto`): where a world with valleys has a
    * river above its head of tide. The walker and a car read it through `waterLevelAt` before any lake's, so that they wade in a river as they do in the sea. The river's level is the sea's (0) over its tidal head, rises

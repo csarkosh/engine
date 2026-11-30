@@ -81,3 +81,5 @@ N=normalize(mix(N,vec3<f32>(0.0,1.0,0.0),rFoam*0.6));
 let rFade=clamp(input.vRE.w*1.5-0.5*riverNoise(rXz*0.45),0.0,1.0);
 let rAlphaCut=rEdge*rFade;
 alpha*=rAlphaCut;
+// Over its last stretch the ribbon gives way to the ground's own paint of the river (the cells beyond the reach are not built; the water fades out before it, so no cell ever pops in).
+alpha*=1.0-smoothstep(material.riverReach*RIVER_REACH_FADE,material.riverReach,rDist);

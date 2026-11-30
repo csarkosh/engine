@@ -167,6 +167,8 @@ const COBBLE_WET_LIGHT: Rgb = { r: 0.165, g: 0.155, b: 0.135 };
 const SILT_BED: Rgb = { r: 0.15, g: 0.123, b: 0.088 };
 const GRAVEL_DRY: Rgb = { r: 0.33, g: 0.31, b: 0.27 };
 const PEBBLE_WET: Rgb = { r: 0.26, g: 0.24, b: 0.21 };
+/** The river seen from far (`waterGround.ts`, `far`): dark, water-coloured, the colour the ribbon's last stretch fades into. */
+const FAR_WATER: Rgb = { r: 0.04, g: 0.055, b: 0.062 };
 const COVE_WET_TOP = 1.5;
 /** A lake's bed: silt under murky water, with dark patches of sunken wood
  * where a seeded noise is high; stones under clear. The marsh is mud. */
@@ -372,6 +374,12 @@ export function classifySurface(
       colour = mixRgb(colour, bedColour, underK);
       w = mixW(w, mixW(W_PEBBLE, W_SAND, 0.8 * silt), underK);
     }
+  }
+
+  // The river from far, in ground too coarse to resolve it: a dark water-coloured strip, whole over the bed and its banks.
+  if (water.far !== undefined) {
+    colour = mixRgb(colour, FAR_WATER, water.far);
+    w = mixW(w, W_ROCK, water.far);
   }
 
   const above = altitude - snowLineAt(seed, x, z);

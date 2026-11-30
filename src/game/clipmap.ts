@@ -187,7 +187,7 @@ function sampleInto(t: Target, seed: number, ix: number, iz: number): void {
   const duff = GROUND_COVER.duff;
   const canopy = GROUND_COVER.hasRho ? GROUND_COVER.rho : forestDensity(seed, x, z, s);
   const { albedo, weights } = classifySurface(
-    seed, x, z, s.h, Math.hypot(s.dx, s.dz), canopy, duff, waterGroundAt(seed, x, z, s.h),
+    seed, x, z, s.h, Math.hypot(s.dx, s.dz), canopy, duff, waterGroundAt(seed, x, z, s.h, t.spacing),
   );
   const c = at * 4;
   a.colors[c] = albedo.r;

@@ -99,7 +99,7 @@ describe("the river's shader constants", () => {
     expect(k[1]).toBeLessThan(k[0]);
     expect(k[1]).toBeLessThan(k[2]);
     expect(RIBBON_FLOATS).toBe(4 * RIVER_ATTRIBUTES.length);
-    expect(Object.keys(emptyRiverUniforms()).sort()).toEqual(["riverBody", "riverBodySea", "riverKd", "riverKdSea", "riverRain", "riverShade", "riverShadeOn", "riverShallow", "riverTime", "riverWind", "riverWindSpeed"]);
+    expect(Object.keys(emptyRiverUniforms()).sort()).toEqual(["riverBody", "riverBodySea", "riverKd", "riverKdSea", "riverRain", "riverReach", "riverShade", "riverShadeOn", "riverShallow", "riverTime", "riverWind", "riverWindSpeed"]);
   });
 
   it("is pinned, text for text: the plugin's definitions, vertex stage, lights, split and compose", () => {
@@ -113,4 +113,4 @@ describe("the river's shader constants", () => {
  * Pinned when the shader was made; re-pinned (defs, vertex, compose; lights and split are as they were) when the far bank's reflection came from the banks' own trees: ten vec4s a vertex, the tree bins' table, the
  * tree mass's edge, darkness and calm, the far body's share and the ripples' nearer far damping.
  */
-const PIN = { defs: "fe49c728", vertex: "7648daa5", lights: "b53ccdc9", split: "1ca0e99c", compose: "20b3fa0d" };
+const PIN = { defs: "68e3cc6d", vertex: "7648daa5", lights: "e8f5a8a6", split: "1ca0e99c", compose: "20b3fa0d" };

@@ -54,6 +54,8 @@ export const RIVER_TREE_SOFT = 0.28;
 /** The share of the sky's light the estuary's reflection takes, so that the estuary and the sea it joins agree in brightness at the narrows (the sea's own reflection is the darker). */
 export const RIVER_SEA_SKY = 0.55;
 export const RIVER_TREE_ESTUARY_SHARE = 0.4;
+/** The share of the ribbon's reach (the farthest cells' distance from the camera) over which the water fades out into the ground's own paint of the river: from this share to the whole. */
+export const RIVER_REACH_FADE = 0.82;
 /** The depth a pixel's water begins at (m): its alpha rises over it, so the edge is a soft lip, and the colour is never worked out under it. */
 export const RIVER_EDGE_SOFT = 0.02;
 export const RIVER_DEPTH_FLOOR = 0.04;
@@ -88,6 +90,7 @@ export const RIVER_DEFS_WGSL = LAKE_RIPPLES_WGSL + "\n" + fill(wgsl(defsSource),
   tileBig: RIVER_TILE_BIG.toFixed(4),
   tileFine: RIVER_TILE_FINE.toFixed(4),
   standLambda: RIVER_STAND_LAMBDA.toFixed(4),
+  reachFade: RIVER_REACH_FADE.toFixed(4),
   treeEdge: RIVER_TREE_EDGE.toFixed(4),
   treeDark: RIVER_TREE_DARK.toFixed(4),
   bodyFar: RIVER_BODY_FAR.toFixed(4),

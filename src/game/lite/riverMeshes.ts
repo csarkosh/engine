@@ -119,6 +119,7 @@ export function createLiteRivers(engine: EngineContext, scene: SceneContext, see
   uploads.count("textures", bumpData.byteLength);
   const uniforms = emptyRiverUniforms();
   const row = WATER_ROWS.river;
+  uniforms.riverReach[0] = reach[2] as number;
   uniforms.riverKd.set(row.kd);
   uniforms.riverBody.set(row.lInf);
   uniforms.riverShallow.set(RIVER_SHALLOW);

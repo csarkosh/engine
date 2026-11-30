@@ -32,12 +32,14 @@ export type RiverUniforms = {
   riverBodySea: Float32Array;
   riverShade: Float32Array;
   riverShadeOn: Float32Array;
+  /** The distance (m) of the ribbon's reach on this tier: the water fades out over its last stretch (`RIVER_REACH_FADE`), into the ground's own paint of the river. */
+  riverReach: Float32Array;
 };
 
 export function emptyRiverUniforms(): RiverUniforms {
   return {
     riverTime: new Float32Array(1), riverWind: new Float32Array([1, 0]), riverWindSpeed: new Float32Array(1), riverRain: new Float32Array(1),
-    riverKd: new Float32Array(3), riverKdSea: new Float32Array(3), riverBody: new Float32Array(3), riverShallow: new Float32Array(3), riverBodySea: new Float32Array(3), riverShade: new Float32Array(3), riverShadeOn: new Float32Array(1),
+    riverKd: new Float32Array(3), riverKdSea: new Float32Array(3), riverBody: new Float32Array(3), riverShallow: new Float32Array(3), riverBodySea: new Float32Array(3), riverShade: new Float32Array(3), riverShadeOn: new Float32Array(1), riverReach: new Float32Array(1),
   };
 }
 
