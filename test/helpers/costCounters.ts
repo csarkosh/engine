@@ -150,6 +150,13 @@ export function valleysMock(original: typeof ValleysModule): typeof ValleysModul
       if (r) c.touched.valley = true;
       return r;
     },
+    // Every sample inside a valley's reach asks it first (a valley's stages that none can touch are skipped after it): it marks the point as inside the reach.
+    valleyQuiet: (v, x, z) => {
+      const c = counts();
+      c.salts.add(v.salt);
+      c.entered.valley = true;
+      return original.valleyQuiet(v, x, z);
+    },
     lookInto: (v, x, z, d) => {
       counts().look++;
       return original.lookInto(v, x, z, d);

@@ -7,7 +7,7 @@
     "totals": {
      "samplesPerStretchMean": 235.077,
      "octaves": 23.037,
-     "lines": 0.145,
+     "lines": 0.119,
      "denseCalls": 1,
      "denseOctaves": 19,
      "valleyOctaves": 0.037,
@@ -53,14 +53,14 @@
       "fromM": 2500,
       "n": 250,
       "octaves": 23.032,
-      "lines": 0.144,
+      "lines": 0.112,
       "denseCalls": 1
      },
      {
       "fromM": 3000,
       "n": 250,
       "octaves": 23.424,
-      "lines": 1.632,
+      "lines": 1.344,
       "denseCalls": 1
      },
      {
@@ -131,7 +131,7 @@
       "roadOct": 0,
       "coastOct": 4,
       "octBy": {},
-      "lines": 0.005,
+      "lines": 0.002,
       "lattice": 0,
       "onOct": 23,
       "offOct": 23,
@@ -148,7 +148,7 @@
       "octBy": {
        "relief": 1
       },
-      "lines": 3.717,
+      "lines": 2.586,
       "lattice": 0,
       "onOct": 24,
       "offOct": 23,
@@ -182,7 +182,7 @@
       "octBy": {
        "relief": 0.407
       },
-      "lines": 2.519,
+      "lines": 2.074,
       "lattice": 0,
       "onOct": 23.407,
       "offOct": 23,
@@ -199,7 +199,7 @@
       "octBy": {
        "relief": 0.037
       },
-      "lines": 0.151,
+      "lines": 0.109,
       "lattice": 0,
       "onOct": 23.037,
       "offOct": 23,
@@ -248,7 +248,7 @@
       "octBy": {
        "relief": 0.854
       },
-      "lines": 2.586,
+      "lines": 2.579,
       "lattice": 0,
       "onOct": 26.465,
       "offOct": 25.611,
@@ -265,7 +265,7 @@
       "octBy": {
        "relief": 1
       },
-      "lines": 3.655,
+      "lines": 3.618,
       "lattice": 0,
       "onOct": 29.891,
       "offOct": 28.891,
@@ -316,7 +316,7 @@
       "octBy": {
        "relief": 0.134
       },
-      "lines": 0.441,
+      "lines": 0.44,
       "lattice": 0,
       "onOct": 15.856,
       "offOct": 15.723,
@@ -426,7 +426,7 @@
      }
     ]
    },
-   "evaluationsOnOverOff": 1.008
+   "evaluationsOnOverOff": 1.007
   },
   "inland": {
    "on": {
@@ -754,7 +754,7 @@
        "axis": 1.574,
        "riverEdge": 0.381
       },
-      "lines": 3.019,
+      "lines": 3.016,
       "lattice": 0,
       "onOct": 15.253,
       "offOct": 27.555,

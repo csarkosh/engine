@@ -3101,7 +3101,7 @@ export function padInto(v: Valley, x: number, z: number, uH: number, uHDz: numbe
   }
   const w = z - zc;
   // `far` is never under the road's own perpendicular distance, `|w| / sqrt(1 + m^2)` (less than a metre's rounding): from `PAD_FADE_HI` + 1 m of it the pad is out, found without the roots.
-  if (w * w >= (PAD_FADE_HI + 1) * (PAD_FADE_HI + 1) * (1 + m * m)) return false;
+  if (earlyExits && w * w >= (PAD_FADE_HI + 1) * (PAD_FADE_HI + 1) * (1 + m * m)) return false;
   const q = 1 / Math.sqrt(1 + m * m);
   const uI = w * q;
   const uIDx = -m * q - w * m * zcDD * q * q * q;
@@ -3216,7 +3216,7 @@ export function gradeRaiseInto(v: Valley, z: number, gh: number, gdz: number): b
   const span = v.span;
   if (span === null) return false;
   // Beyond the bump's reach of the span (the rising window 0 short of it, the falling window 1 past it) `b` is 0 and the line is the lattice's own: nearly every sample of the coast.
-  if (z <= span.zA - GRADE_BUMP_REACH || z >= span.zB + GRADE_BUMP_REACH) return false;
+  if (earlyExits && (z <= span.zA - GRADE_BUMP_REACH || z >= span.zB + GRADE_BUMP_REACH)) return false;
   smootherstepInto(span.zA - GRADE_BUMP_REACH, span.zA, z);
   const rise = STEP.v;
   const riseD = STEP.d;
@@ -3246,7 +3246,7 @@ export function fillRemovalInto(v: Valley, z: number, ch: number, cdx: number, c
   const span = v.span;
   if (span === null) return false;
   // Short of the span's first window or past its last the weight is 0, as it is where `wr` is.
-  if (z <= span.zA || z >= span.zB) return false;
+  if (earlyExits && (z <= span.zA || z >= span.zB)) return false;
   smootherstepInto(span.zA, span.zA + FILL_EDGE, z);
   const rise = STEP.v;
   const riseD = STEP.d;
