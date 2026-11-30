@@ -33,7 +33,7 @@ export const FAR_FADE = 0.6;
 
 /** A valley's floor is an estuary's bed where its weight is over this and the ground is under this far over the sea (m): the ground there is under the water of the narrows' basin. */
 export const ESTUARY_FLOOR = 0.3;
-export const ESTUARY_TOP = 0.6;
+export const ESTUARY_TOP = 1.4;
 
 /** The share of the far river's strip at distance `ao` from the river's centre line (`water` its half-width) for vertices `spacing` m apart. */
 export function farRiver(ao: number, water: number, spacing: number): number {

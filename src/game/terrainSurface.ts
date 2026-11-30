@@ -139,6 +139,8 @@ const RIVER_SILT_PATCH_LO = 0.5;
 const RIVER_SILT_PATCH_HI = 0.78;
 const RIVER_SILT_LEE = 0.65;
 const RIVER_ESTUARY_SILT = 0.55;
+const RIVER_ESTUARY_MARGIN_LO = 0.45;
+const RIVER_ESTUARY_MARGIN_HI = 1.3;
 const RIVER_LIP_LO = 0.02;
 const RIVER_LIP_RAG = 0.6;
 const RIVER_LIP_RAG_BAR = 0.18;
@@ -363,6 +365,14 @@ export function classifySurface(
       // The wet band: darker, wetter ground.
       const darkK = wetK * bankK;
       colour = mixRgb(colour, { r: colour.r * RIVER_WET_DARK, g: colour.g * RIVER_WET_DARK, b: colour.b * RIVER_WET_DARK }, darkK);
+    }
+    // An estuary's margin over the tide (the wet sand): wet cobble and gravel too, darker, not the beach's sand, so that the bed runs up to the dry bank without a band of another ground between.
+    if (water.river === undefined) {
+      const margin = 1 - smoothstep(RIVER_ESTUARY_MARGIN_LO, RIVER_ESTUARY_MARGIN_HI, over);
+      if (margin > 0) {
+        colour = mixRgb(colour, mixRgb(COBBLE_WET, COBBLE_WET_LIGHT, ground), margin);
+        w = mixW(w, W_PEBBLE, margin);
+      }
     }
     if (underK > 0) {
       // The bed: wet cobbles and gravel (the pebble layer, dark), silt and sand where the water is deep and behind a bar.

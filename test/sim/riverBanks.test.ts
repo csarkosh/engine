@@ -134,6 +134,31 @@ function bankRows(seed: number, side: number, s0: number, count: number, step: n
 
 const lum = (p: Probe): number => p.r + p.g + p.b;
 
+describe("an estuary's wet margin", () => {
+  it("is wet cobble and gravel up to the tide's margin over a valley's floor, not the beach's sand", () => {
+    let checked = 0;
+    for (const seed of SEEDS) {
+      const v = valleyOfWorld(world, seed, 0);
+      const z0 = world.olympic.valleyZAt(seed, 0) as number;
+      for (let s = v.sb + 200; s < v.sb + v.le - 100; s += 8) {
+        for (let off = -200; off <= 200; off += 1) {
+          const x = v.cx + s;
+          const z = z0 + off;
+          const h = world.sample(seed, x, z).h;
+          if (h < 0.05 || h > 0.42) continue;
+          const p = probe(seed, x, z);
+          // (Where the river's own cut has begun the river's bank is read instead.)
+          if (p === null || p.river > 0) continue;
+          checked++;
+          expect(p.sand, `seed ${seed} s ${s} off ${off} h ${h}`).toBeLessThan(0.2);
+          expect(p.grass + p.floor + p.rock).toBeLessThan(0.06);
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(15);
+  }, timeLimit(120_000));
+});
+
 describe("a river's wet band and banks", () => {
   it("darkens the ground from the level to about 0.4 m over it, by a width that is a noise along the bank", () => {
     const widths: number[] = [];
