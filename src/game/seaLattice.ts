@@ -165,10 +165,10 @@ export function seaRingRecords(rings: readonly WaterRingSamples[], out: Float32A
   return out;
 }
 
-/** The depth of water under each of a ring's vertices into `out` (`SEA_SIDE`² floats, row by row): `waterRingGeometry`'s `bedDepth`. */
+/** The depth of water under each of a ring's vertices into `out` (`SEA_SIDE`² floats, row by row): `waterRingGeometry`'s `bedDepth`, signed (negative where the ground is over the level). */
 export function seaBedDepths(ring: WaterRingSamples, waterLevel: number, out: Float32Array): Float32Array {
   const h = ring.h;
-  for (let i = 0; i < h.length; i++) out[i] = Math.max(0, waterLevel - (h[i] as number));
+  for (let i = 0; i < h.length; i++) out[i] = waterLevel - (h[i] as number);
   return out;
 }
 

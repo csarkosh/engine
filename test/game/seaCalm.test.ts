@@ -36,23 +36,27 @@ function textsOf(look: SeaLook): string {
 /**
  * The digests of the sea's texts on each tier, with the waves held to the bed or not, taken from the code before `calm` was added: all five
  * texts together, and the surface alone (the high tier's and the read-through tier's are one text).
+ *
+ * The four `+bed` entries of all five texts (not the surface alone, and not the tiers without the bed) were re-pinned when the ring vertices' bed depth became signed:
+ * the vertex stage's two reads of that table for the waves held to the bed now clamp at 0 where they are used (`vertexBed.wgsl`), so that the waves are bit for bit what they were
+ * where one corner of the stitch is dry. Before: low+bed 393346d1c4fc, medium+bed f040d5fa67be, high+bed 14f5ecfac8f7, through+bed 69154d6537e4 (first twelve digits).
  */
 const OFF_DIGESTS: Record<string, string> = {
   "low": "f610c3a1ef56da6212202ca4050c7d6589ef50b994f221ef4f5bd76887f609b7",
   "low:surface": "b7fff7ea081542248e29670a6357de3f4b94f75f11ade5a2c88fd9cef730da0c",
-  "low+bed": "393346d1c4fcb9c2d1245ab17162241d53f40808401843c63e139e723370d800",
+  "low+bed": "64ea4b053b7e269c34aa26430064ce7296656f95c474e3aac8d1155fb9c8667c",
   "low+bed:surface": "36a38ec3e5db981328e6fc04b07e8cf8333f2b37f92419904716699b7371032c",
   "medium": "7435fb026b00f0d1e2cf1435c0c4f42239c39d60cd4388851fa14dd0a74f774b",
   "medium:surface": "c0fda5825f36e7763e986b25e7ff4037a703c36a7ba271238b80fc36caca0f4f",
-  "medium+bed": "f040d5fa67be9f385874dad129c8de34699f301cc671f1cb5e7ebaf980e0010e",
+  "medium+bed": "90381b6be210aee14d9245f31915eb9830ebdda8c34aa9ffcb16943a1a8597d8",
   "medium+bed:surface": "452217c273dc81cdc3d71b027814a0c0158757f61924e3beefcc65ca718ebe05",
   "high": "89a30b43278655dceab7cafa908b9d6bc6e43beabf9439d081eb709c9b0bb7cf",
   "high:surface": "7211a5f586cfa421c4e1806fb76bd2d6748f24d409ef8908d54b84cc1d2f34a9",
-  "high+bed": "14f5ecfac8f794c5d9a5a1e1685522a6a77f6b2c398123eb283b9b53d893f5ea",
+  "high+bed": "37b9807833d76e16a977ab81dc7ec7abcc82204720197b256cf5526173435b2a",
   "high+bed:surface": "b50466fa302b61b1550db9988844b09a551e7cdfe53d63234bbfa96d28ebc1d5",
   "through": "c72af74439109886803eef2c93eabcf1bd5308524c488d690ffcc822e4add8ed",
   "through:surface": "7211a5f586cfa421c4e1806fb76bd2d6748f24d409ef8908d54b84cc1d2f34a9",
-  "through+bed": "69154d6537e4170f90b4c5a93fa4f4c9d8568c1fe2c303a8e5d5ec82294cbb22",
+  "through+bed": "e63d333d9651b79ab8c27dbc6ba1c2d8211bc81dd783826880399adbdb1ea92a",
   "through+bed:surface": "b50466fa302b61b1550db9988844b09a551e7cdfe53d63234bbfa96d28ebc1d5",
 };
 

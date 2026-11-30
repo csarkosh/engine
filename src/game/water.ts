@@ -50,7 +50,7 @@ export type WaterGeometry = {
   /** 16-bit: the largest index is SIDE² − 1 = 16640, well inside 65535. */
   indices: Uint16Array;
   normals: Float32Array;
-  /** Water level minus the bed's height, clamped at 0 where the ground is above the surface. */
+  /** Water level minus the bed's height: signed, negative where the ground is above the surface (the fragment discards where the interpolated depth is not positive, so the waterline is where it crosses 0). */
   bedDepth: Float32Array;
   uvs: Float32Array;
   /**
@@ -191,7 +191,7 @@ export function waterRingGeometry(
       normals[p] = 0;
       normals[p + 1] = 1;
       normals[p + 2] = 0;
-      bedDepth[at] = Math.max(0, waterLevel - (ring.h[at] as number));
+      bedDepth[at] = waterLevel - (ring.h[at] as number);
       uvs[at * 2] = x / WATER_UV_SCALE;
       uvs[at * 2 + 1] = z / WATER_UV_SCALE;
       if (stitched) {
