@@ -16,6 +16,8 @@ import { BASIN_RUN, CHANNEL_REACH } from "../sim/valleys.js";
 import { RIBBON_HANDOVER } from "./riverRibbon.js";
 import { sectionStep } from "./riverSection.js";
 
+/** Where the ground is deeper than this under the sea's level (m) the sea keeps its own depth under the ribbon: there the ribbon is all but opaque, and the sea's depth is smooth (it is the shallows' interpolated depth that facets), so no light rectangle of raised sea shows through where the ribbon comes in. */
+const SEA_KEEP = 1.5;
 /** The metres the sea's ground takes to rise to the level, from where the ribbon's water has come in whole. */
 const SEA_YIELD = 6;
 /** The sea's level, which the ribbon's water has over the estuary (m). */
@@ -51,7 +53,7 @@ export function ribbonOwns(hooks: RiverHooks, seed: number, x: number, z: number
 /** The ground the sea reads its depth from at (x, z): `elevationAt`, raised toward the water's level (0 over the estuary, the river's own over a river) where the ribbon owns the water. */
 export function seaGroundAt(seed: number, x: number, z: number): number {
   const h = elevationAt(seed, x, z);
-  if (h >= SEA_LEVEL) return h;
+  if (h >= SEA_LEVEL || h < -SEA_KEEP) return h;
   const hooks = activeRiverHooks();
   if (hooks === undefined) return h;
   const w = ribbonOwns(hooks, seed, x, z);

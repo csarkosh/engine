@@ -286,7 +286,7 @@ describe("the river's exports", () => {
       for (const k of [0, 1, -1, 2]) {
         const z0 = on.olympic.valleyZAt(seed, k) as number;
         const cx = -(on.variant.coastDistance as (s: number, x: number, z: number) => number)(seed, 0, z0);
-        for (let i = 0; i < 300; i++) {
+        for (let i = 0; i < 450; i++) {
           const s = 1200 + rand() * 30000;
           const x = cx + s;
           const z = z0 + (rand() - 0.5) * 700;

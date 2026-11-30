@@ -9,6 +9,7 @@ import {
   RIVER_CHOP_AMP, RIVER_CHOP_CALM, RIVER_CHOP_LAMBDA, RIVER_CHOP_PHASE, RIVER_CHOP_TURN, riverChop, riverChopK, riverChopOmega, riverChopWgsl,
 } from "../../src/game/riverWaves.js";
 import { WATER_ROWS } from "../../src/game/waterShading.js";
+import { RIVER_DEEP_FROM, RIVER_DEEP_TO, RIVER_FAR_FROM, RIVER_FAR_RIPPLE, RIVER_FAR_TO, RIVER_FOAM_AMOUNT, RIVER_FOAM_SCALE, RIVER_OPACITY_K, RIVER_SEA_SKY, RIVER_WET_LINE } from "../../src/game/lite/riverWgsl.js";
 
 /**
  * The river's shader and its CPU twins: the section's and the chop's constants are written into the WGSL from the modules the CPU reads, and the text says so (a number changed on one side and not the other fails here); the plugin's text
@@ -33,6 +34,16 @@ describe("the river's shader constants", () => {
     expect(RIVER_DEFS_WGSL).toContain(`const RIVER_TILE_BIG:f32=${RIVER_TILE_BIG.toFixed(4)};`);
     expect(RIVER_DEFS_WGSL).toContain(`const RIVER_TILE_FINE:f32=${RIVER_TILE_FINE.toFixed(4)};`);
     expect(RIVER_DEFS_WGSL).toContain(`const RIVER_EDGE_SOFT:f32=${RIVER_EDGE_SOFT.toFixed(4)};`);
+  });
+
+  it("are the look's: the far ripples' filter, the body's depths and opacity, the foam's patches, the wet line, the estuary's share of the sky", () => {
+    for (const [name, value] of [["FAR_RIPPLE", RIVER_FAR_RIPPLE], ["FAR_FROM", RIVER_FAR_FROM], ["FAR_TO", RIVER_FAR_TO], ["DEEP_FROM", RIVER_DEEP_FROM], ["DEEP_TO", RIVER_DEEP_TO], ["OPACITY_K", RIVER_OPACITY_K], ["FOAM_SCALE", RIVER_FOAM_SCALE], ["FOAM_AMOUNT", RIVER_FOAM_AMOUNT], ["WET_LINE", RIVER_WET_LINE], ["SEA_SKY", RIVER_SEA_SKY]] as const) {
+      expect(RIVER_DEFS_WGSL).toContain(`const RIVER_${name}:f32=${value.toFixed(4)};`);
+    }
+    // The opacity by depth: about 0.35 at 0.3 m, 0.75 at 1 m, 0.95 at 2 m.
+    expect(1 - Math.exp(-RIVER_OPACITY_K * 0.3)).toBeCloseTo(0.35, 1);
+    expect(1 - Math.exp(-RIVER_OPACITY_K * 1)).toBeCloseTo(0.75, 1);
+    expect(1 - Math.exp(-RIVER_OPACITY_K * 2)).toBeCloseTo(0.95, 1);
   });
 
   it("are the chop's: every wave's wavenumber, frequency, amplitude, turn and phase, as the CPU reads them", () => {
@@ -88,7 +99,7 @@ describe("the river's shader constants", () => {
     expect(k[1]).toBeLessThan(k[0]);
     expect(k[1]).toBeLessThan(k[2]);
     expect(RIBBON_FLOATS).toBe(4 * RIVER_ATTRIBUTES.length);
-    expect(Object.keys(emptyRiverUniforms()).sort()).toEqual(["riverBodySea", "riverKd", "riverKdSea", "riverRain", "riverShade", "riverShadeOn", "riverTime", "riverWind", "riverWindSpeed"]);
+    expect(Object.keys(emptyRiverUniforms()).sort()).toEqual(["riverBody", "riverBodySea", "riverKd", "riverKdSea", "riverRain", "riverShade", "riverShadeOn", "riverShallow", "riverTime", "riverWind", "riverWindSpeed"]);
   });
 
   it("is pinned, text for text: the plugin's definitions, vertex stage, lights, split and compose", () => {
@@ -99,4 +110,4 @@ describe("the river's shader constants", () => {
 });
 
 /** Pinned when the shader was made. */
-const PIN = { defs: "0a85c0b7", vertex: "ea3821f5", lights: "cddd3591", split: "1ca0e99c", compose: "62169e74" };
+const PIN = { defs: "ce7c0438", vertex: "ea3821f5", lights: "b53ccdc9", split: "1ca0e99c", compose: "9bf9d557" };

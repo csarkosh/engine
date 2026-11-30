@@ -37,11 +37,29 @@ export const RIVER_STAND_LAMBDA = 1.1;
 export const RIVER_TREE_RIVER = 20;
 export const RIVER_TREE_ESTUARY = 45;
 export const RIVER_TREE_SETBACK = 6;
+/** The tree line's softness (in the tangent of the ray's elevation) and the share of it the estuary has (the sea, which it joins, has none, so a hill's dark line is a faint one there). */
+export const RIVER_TREE_SOFT = 0.28;
+/** The share of the sky's light the estuary's reflection takes, so that the estuary and the sea it joins agree in brightness at the narrows (the sea's own reflection is the darker). */
+export const RIVER_SEA_SKY = 0.55;
+export const RIVER_TREE_ESTUARY_SHARE = 0.4;
 /** The depth a pixel's water begins at (m): its alpha rises over it, so the edge is a soft lip, and the colour is never worked out under it. */
 export const RIVER_EDGE_SOFT = 0.02;
 export const RIVER_DEPTH_FLOOR = 0.04;
 /** The metres of water added to the depth the alpha is made from: the water's own body scatters light back whatever lies under it. */
 export const RIVER_SCATTER = 0.35;
+/** How much of its ripples the water keeps far away: from `RIVER_FAR_FROM` to `RIVER_FAR_TO` m of the eye the ripples' slopes fall to this share, so the far water is a mirror and not a mush. */
+export const RIVER_FAR_RIPPLE = 0.3;
+export const RIVER_FAR_FROM = 12;
+export const RIVER_FAR_TO = 90;
+/** The body's colour goes from the shallows' to the deep's over these depths (m), and the opacity by depth is `1 - exp(-RIVER_OPACITY_K * depth)`: 0.35 at 0.3 m, 0.75 at 1 m, 0.95 at 2 m. */
+export const RIVER_DEEP_FROM = 0.25;
+export const RIVER_DEEP_TO = 1.6;
+export const RIVER_OPACITY_K = 1.4;
+/** The foam's patches: their scale (per metre, so 0.2 to 1 m across), the share of a crest that is foam, and its light. The bank's wet line is this deep (m). */
+export const RIVER_FOAM_SCALE = 3.6;
+export const RIVER_FOAM_AMOUNT = 0.45;
+export const RIVER_FOAM_LIGHT = 1.0;
+export const RIVER_WET_LINE = 0.09;
 /** The vertex stage's bias: a twentieth of the terrain's spacing, which is a ring's of 128 cells and so the distance over 48 (`ringSpacing`), at most 64 m. */
 export const RIVER_BIAS_SHARE = 0.05;
 export const RIVER_SPACING_DIVIDE = 48;
@@ -64,6 +82,19 @@ export const RIVER_DEFS_WGSL = LAKE_RIPPLES_WGSL + "\n" + fill(wgsl(defsSource),
   edgeSoft: RIVER_EDGE_SOFT.toFixed(4),
   depthFloor: RIVER_DEPTH_FLOOR.toFixed(4),
   scatter: RIVER_SCATTER.toFixed(4),
+  seaSky: RIVER_SEA_SKY.toFixed(4),
+  treeSoft: RIVER_TREE_SOFT.toFixed(4),
+  treeEstuaryShare: RIVER_TREE_ESTUARY_SHARE.toFixed(4),
+  farRipple: RIVER_FAR_RIPPLE.toFixed(4),
+  farFrom: RIVER_FAR_FROM.toFixed(4),
+  farTo: RIVER_FAR_TO.toFixed(4),
+  deepFrom: RIVER_DEEP_FROM.toFixed(4),
+  deepTo: RIVER_DEEP_TO.toFixed(4),
+  opacityK: RIVER_OPACITY_K.toFixed(4),
+  foamScale: RIVER_FOAM_SCALE.toFixed(4),
+  foamAmount: RIVER_FOAM_AMOUNT.toFixed(4),
+  foamLight: RIVER_FOAM_LIGHT.toFixed(4),
+  wetLine: RIVER_WET_LINE.toFixed(4),
   chop: riverChopWgsl(),
 });
 

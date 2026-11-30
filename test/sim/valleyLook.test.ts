@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "../../testing/timeLimit.js";
 import {
-  AXIS, BANK_CHANNEL, HARBOUR_LEAN, HARBOUR_TAPER, BAR_ACROSS, BAR_FROM, BAR_HEIGHT, BAR_LEN, CHANNEL_DEPTH, CHANNEL_FULL, CHANNEL_REACH, HEAD_HALF, LINE, NARROWS_HALF, PRO, RIVER_BANK_CUT, RIVER_BED_MID,
+  AXIS, BANK_CHANNEL, HARBOUR_LEAN, HARBOUR_TAPER, BAR_ACROSS, BAR_FROM, BAR_HEIGHT, BAR_LEN, CHANNEL_DEPTH, CHANNEL_FULL, CHANNEL_REACH, HEAD_HALF, LINE, NARROWS_HALF, PRO, RIVER_BANK_CUT, RIVER_BANK_MID, RIVER_BED_MID,
   RIVER_BED_VAR, SPIT_ACROSS, SPIT_AT, SPIT_HEIGHT, VALLEYED, axisInto, lineFbmInto, lineNoiseInto, makeValley, profileInto, resolveValleys, valleyInto, valleyZOf, type Valley,
 } from "../../src/sim/valleys.js";
 import { loadValleyWorld, plain, rng, valleyOfWorld, type ValleyWorld } from "../helpers/valleyWorld.js";
@@ -280,7 +280,7 @@ describe("a harbour's head", () => {
 });
 
 describe("the river above the head of tide", () => {
-  it("keeps its banks under the slope at which the engine paints rock: 1 in 6 to 1 in 10, a cut bank to 1 in 3, nothing steeper on the floor", () => {
+  it("keeps its banks under the slope at which the engine paints rock: the lower bank 1 in 3 to 1 in 4, a cut bank to 1 in 2.8, nothing steeper on the floor", () => {
     let sections = 0;
     let gentle = 0;
     let cut = 0;
@@ -303,14 +303,14 @@ describe("the river above the head of tide", () => {
           }
           steepest = Math.max(steepest, sectionMax);
           sections++;
-          if (sectionMax <= 1 / 6 + 0.08) gentle++;
+          if (sectionMax <= 1 / RIVER_BANK_MID + 0.08) gentle++;
           if (sectionMax >= 0.2) cut++;
         }
       }
     }
     // Rock is painted from a gradient of 0.55 (1 in 1.8) and the forest stops growing from the same: the river and the floor stay well under, the cut bank's 1 in 3 being 0.33.
-    // 0.39 before the cut's edge took its small noise (2 m at 40 m), 0.46 with it: still under the 0.55 at which rock is painted.
-    expect(steepest).toBeLessThan(0.5);
+    // 0.39 before the cut's edge took its small noise (2 m at 40 m), 0.46 with it; the banks' lower part is now steepened (1 in 3.2, 1 in 2.8 cut: `RIVER_BANK_MID`, `RIVER_BANK_CUT`) so that the water has banks, and the worst section is 0.50: still under the 0.55 at which rock is painted.
+    expect(steepest).toBeLessThan(0.55);
     expect(1 / RIVER_BANK_CUT).toBeLessThan(0.55);
     // Most sections are banks of a gentle slope, and a good share has an outside bend cut.
     expect(gentle / sections).toBeGreaterThan(0.5);

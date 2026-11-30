@@ -47,6 +47,8 @@ export const RIBBON_REACH = 480;
 /** The speed's bounds (m/s), and Manning's roughness. */
 export const RIBBON_SPEED_MAX = 3.5;
 export const RIBBON_MANNING = 0.04;
+/** The least slope of the water the speed is worked out at: a reach over a flat bed still runs. */
+export const RIBBON_SLOPE_MIN = 6e-4;
 
 /** What a cell is made of, in the arrays a mesh takes. */
 export type RibbonArrays = {
@@ -197,7 +199,7 @@ function stationInto(hooks: RiverHooks, seed: number, v: RiverValley, x: number,
   // The velocity: Manning's at the reach's normal depth, continuity from it (pools slow, riffles fast, a slough still); inland-draining or toward the sea.
   const depthC = Math.max(level - (bed + riffleRise - slot), 0.05);
   const normal = Math.max(RIVER_STAGE * stage, 0.05);
-  const speed = river === null ? 0 : Math.min(RIBBON_SPEED_MAX, (1 / RIBBON_MANNING) * Math.pow(normal, 2 / 3) * Math.sqrt(Math.abs(levelD)) * (normal / depthC) * (1 - slack));
+  const speed = river === null ? 0 : Math.min(RIBBON_SPEED_MAX, (1 / RIBBON_MANNING) * Math.pow(normal, 2 / 3) * Math.sqrt(Math.max(Math.abs(levelD), RIBBON_SLOPE_MIN)) * (normal / depthC) * (1 - slack));
   const norm = Math.sqrt(1 + out.zcD * out.zcD);
   out.velocity[0] = (flow * speed) / norm;
   out.velocity[1] = (flow * speed * out.zcD) / norm;

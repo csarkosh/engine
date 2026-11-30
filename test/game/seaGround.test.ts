@@ -31,7 +31,7 @@ describe("the sea's ground", () => {
     let land = 0;
     for (const k of [0, 1, 2, -1]) {
       const v = hooks.valley(SEED, k);
-      for (let i = 0; i < 400; i++) {
+      for (let i = 0; i < 1600; i++) {
         const s = v.sb - 300 + rand() * (v.le + 900);
         const x = v.cx + s;
         const est = hooks.estuary(SEED, k, x);
@@ -47,8 +47,11 @@ describe("the sea's ground", () => {
         } else if (h >= 0) {
           expect(g).toBe(h);
           land++;
+        } else if (h < -1.5) {
+          // Deep water keeps the sea's own depth under the ribbon.
+          expect(g).toBe(h);
         } else {
-          // Under the sea's level inland of the narrows: raised toward 0 by the share the ribbon owns it.
+          // Under the sea's level inland of the narrows, in the shallows: raised toward 0 by the share the ribbon owns it.
           expect(g).toBeCloseTo(h + w * (0 - h), 9);
           expect(g).toBeGreaterThanOrEqual(h);
           if (w === 1) {

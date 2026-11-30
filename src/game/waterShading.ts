@@ -32,7 +32,7 @@ export type WaterRow = Omit<WaterBody, "level">;
 export const WATER_ROWS: { sea: WaterRow; river: WaterRow; lowlandLake: WaterRow; highLake: WaterRow } = {
   sea: { kd: [0.34, 0.18, 0.26], lInf: [0.02, 0.05, 0.05], shelter: 1 },
   /** A Pacific Northwest river over gravel: clear and a little green (it takes the red first, then the blue), its own light a few percent of a clear lake's. Tuned by eye (`riverMeshes.ts` reads it). */
-  river: { kd: [0.50, 0.14, 0.28], lInf: [0.020, 0.080, 0.062], shelter: 0.3 },
+  river: { kd: [0.50, 0.14, 0.28], lInf: [0.018, 0.045, 0.038], shelter: 0.3 },
   lowlandLake: { kd: [1.1, 1.5, 3.5], lInf: [0.009, 0.006, 0.003], shelter: 0.1 },
   highLake: { kd: [0.2, 0.12, 0.2], lInf: [0.01, 0.025, 0.05], shelter: 0.3 },
 };

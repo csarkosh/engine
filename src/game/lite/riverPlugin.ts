@@ -26,6 +26,9 @@ export type RiverUniforms = {
   riverKd: Float32Array;
   /** The estuary's water, the sea's colours: where the river's cut has not begun the water wears these (`riverKd` and the material's base colour are the river's). */
   riverKdSea: Float32Array;
+  /** The river's deep water's albedo and its shallows' (the cobbles' amber-green): the body's colour goes from one to the other with the depth. */
+  riverBody: Float32Array;
+  riverShallow: Float32Array;
   riverBodySea: Float32Array;
   riverShade: Float32Array;
   riverShadeOn: Float32Array;
@@ -34,7 +37,7 @@ export type RiverUniforms = {
 export function emptyRiverUniforms(): RiverUniforms {
   return {
     riverTime: new Float32Array(1), riverWind: new Float32Array([1, 0]), riverWindSpeed: new Float32Array(1), riverRain: new Float32Array(1),
-    riverKd: new Float32Array(3), riverKdSea: new Float32Array(3), riverBodySea: new Float32Array(3), riverShade: new Float32Array(3), riverShadeOn: new Float32Array(1),
+    riverKd: new Float32Array(3), riverKdSea: new Float32Array(3), riverBody: new Float32Array(3), riverShallow: new Float32Array(3), riverBodySea: new Float32Array(3), riverShade: new Float32Array(3), riverShadeOn: new Float32Array(1),
   };
 }
 

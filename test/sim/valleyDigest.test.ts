@@ -130,10 +130,12 @@ describe("the pinned deck of a coast with valleys", () => {
  * (`2a93083a97b32a5e`, bay `e1d354d8b1357446`: the highway's own points never meet a cut over 90 m), the sample's: `57226000682100c3` -> `b1fa98e54d685f72` (bay `6916dc6d3938cbe1` -> `1f765c447d14398c`).
  * Round 9 (a creek near a divide: the bed's half-width, the banks' 1 in k and the bars scale with the reach's stage factor, and the creek's bed is cut under the lattice's so that its water is 0.15 m deep at least): the arithmetic digest
  * `1e4fe2a0330d7203` -> `caf2cda42b628e4e` (the same count), the sample's `d07d33752168332d` -> `b1fa98e54d685f72` (bay `26cc27b8669ac1f0` -> `1f765c447d14398c`); the deck's are unmoved.
+ * Round 10 (the river's banks: the lower bank steepened so that the water has banks, `RIVER_BANK_MID` 8 -> 3.2 (plus or minus 0.4), `RIVER_BANK_CUT` 3 -> 2.8, the creek's banks no longer steepened further): the arithmetic digest `caf2cda42b628e4e` -> `82c03fe6f1662e10`, the sample's
+ * `b1fa98e54d685f72` -> `4bff988cd1610ec4` (bay `1f765c447d14398c` -> `d0350331191a72ad`); the deck's are unmoved. A bank steeper than 1 in 3 with the pools' scoop laid at its foot is over the rock threshold (0.55), which is why the straight bank is 1 in 3.2 and the cut one 1 in 2.8.
  */
 const PIN = {
-  arithmetic: { count: 107682, digest: "caf2cda42b628e4e" },
-  sample: { plain: { count: 28260, digest: "b1fa98e54d685f72" }, bay: { count: 28260, digest: "1f765c447d14398c" } },
+  arithmetic: { count: 107682, digest: "82c03fe6f1662e10" },
+  sample: { plain: { count: 28260, digest: "4bff988cd1610ec4" }, bay: { count: 28260, digest: "d0350331191a72ad" } },
   deck: { plain: { count: 30480, digest: "2a93083a97b32a5e" }, bay: { count: 30480, digest: "e1d354d8b1357446" } },
 } as {
   arithmetic: { count: number; digest: string };

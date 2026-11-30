@@ -22,7 +22,7 @@ import { RIBBON_LEVELS, ribbonCellSlices, type RibbonArrays, type RibbonLod } fr
 import type { SkyState } from "../skyState.js";
 import type { SyncJobs } from "../syncJobs.js";
 import { WATER_BUMP_SIZE, waterBumpData } from "../waterBump.js";
-import { WATER_ROWS, roughnessFor } from "../waterShading.js";
+import { WATER_ROWS } from "../waterShading.js";
 import type { WeatherParams } from "../weather.js";
 import type { WindRecord } from "../windParams.js";
 import { SEE_THROUGH_ORDER } from "./drawOrder.js";
@@ -40,6 +40,9 @@ export const REFINE_HOLD = 1.25;
 export const MARGIN = 450;
 /** The seconds the water's clock is folded at: a multiple of every period it is read at (the flow's 1.7 s). */
 export const TIME_FOLD = 1700;
+/** The shallows' albedo (the cobbles' amber-green) and the surface's roughness: low, so the sun's glint is small and sharp. */
+export const RIVER_SHALLOW: readonly [number, number, number] = [0.10, 0.10, 0.035];
+export const RIVER_ROUGHNESS = 0.2;
 /** The mesh's place among the see-through draws: the lakes', which it follows. */
 export const RIVER_ORDER = SEE_THROUGH_ORDER.water + 1;
 
@@ -117,10 +120,12 @@ export function createLiteRivers(engine: EngineContext, scene: SceneContext, see
   const uniforms = emptyRiverUniforms();
   const row = WATER_ROWS.river;
   uniforms.riverKd.set(row.kd);
+  uniforms.riverBody.set(row.lInf);
+  uniforms.riverShallow.set(RIVER_SHALLOW);
   uniforms.riverKdSea.set(WATER_ROWS.sea.kd);
   uniforms.riverBodySea.set(WATER_ROWS.sea.lInf);
   const material: PbrMaterialProps = createPbrMaterial({
-    baseColorFactor: [row.lInf[0], row.lInf[1], row.lInf[2], 1], metallicFactor: 0, roughnessFactor: roughnessFor(0.3, row.shelter),
+    baseColorFactor: [row.lInf[0], row.lInf[1], row.lInf[2], 1], metallicFactor: 0, roughnessFactor: RIVER_ROUGHNESS,
     alphaBlend: true, doubleSided: true, usePhysicalLightFalloff: true,
   });
   material.plugins = [riverPlugin(uniforms, bump, options.shared), options.air()];

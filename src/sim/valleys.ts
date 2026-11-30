@@ -91,7 +91,7 @@ export const BASIN_RUN = 32;
 /**
  * The river's channel above the head of tide: a cut carved down to the river's own bed (`riverBedInto`: `RIVER_DEPTH` m under the floor, its swale `RIVER_SWALE` m at a divide), wandering by `RIVER_WANDER` of the floor's half-width
  * across it with a noise of this wavelength. Its bed's half-width is `RIVER_BED_MID` plus or minus `RIVER_BED_VAR` m by a noise of `RIVER_BED_WAVELENGTH` m,
- * and its banks rise 1 in `RIVER_BANK_MID` (plus or minus `RIVER_BANK_VAR`, the wider bed the steeper): the outside of a bend, where the wander's curvature
+ * and its banks rise 1 in `RIVER_BANK_MID` at their steepest (plus or minus `RIVER_BANK_VAR`, the wider bed the steeper: 3.2, so that the water has banks; a pool's scoop at the foot of a bank steepens it by half again, so none is steeper than the rock threshold): the outside of a bend, where the wander's curvature
  * (a bend of `RIVER_BEND` per metre is a full one) turns that bank's side, is cut to 1 in `RIVER_BANK_CUT`, and the inside lies back to 1 in
  * `RIVER_BANK_BAR` with a gravel bar `RIVER_BAR_HEIGHT` m high, whose crest stands `RIVER_BAR_AT` of a bank's run out from the bed's edge and whose half-width is
  * `RIVER_BAR_HALF` of the run. The run of a bank is its depth times its 1 in k times `RIVER_PEAK` (the steepest slope of a smootherstep over its mean).
@@ -103,9 +103,9 @@ export const RIVER_WAVELENGTH = 700;
 export const RIVER_BED_MID = 11;
 export const RIVER_BED_VAR = 4;
 export const RIVER_BED_WAVELENGTH = 300;
-export const RIVER_BANK_MID = 8;
-export const RIVER_BANK_VAR = 2;
-export const RIVER_BANK_CUT = 3;
+export const RIVER_BANK_MID = 3.2;
+export const RIVER_BANK_VAR = 0.4;
+export const RIVER_BANK_CUT = 2.8;
 export const RIVER_BANK_BAR = 12;
 export const RIVER_BEND = 0.0012;
 export const RIVER_BAR_HEIGHT = 1;
@@ -192,7 +192,7 @@ export const RIVER_FOAM_CREST = 0.5;
 export const RIVER_CREEK_HALF = 1.2;
 export const RIVER_CREEK_W0 = 0.25;
 export const RIVER_CREEK_W1 = 0.75;
-export const RIVER_CREEK_BANK = 0.45;
+export const RIVER_CREEK_BANK = 1;
 export const RIVER_CREEK_PRESENT = 0.12;
 export const RIVER_CREEK_DEPTH = 0.15;
 export const RIVER_CREEK_SOFT = 0.05;
@@ -301,7 +301,7 @@ export const LOOK_EDGE_LO = 0.7;
 export const LOOK_EDGE_HI = 0.95;
 export const LOOK_EDGE_SHIFT = 0.22;
 export const LOOK_GRAVEL_FADE = 0.12;
-export const LOOK_CORE = 0.6;
+export const LOOK_CORE = 1.6;
 export const SALT_LOOK = 0x7a1b;
 
 /**
