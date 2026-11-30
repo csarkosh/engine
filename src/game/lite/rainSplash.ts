@@ -25,25 +25,35 @@
  *   written to it**, before the drips and the streaks, as the game draws
  *   them (`SEE_THROUGH_ORDER`).
  *
+ * - **On the sea they ride its waves.** The map holds the sea at rest,
+ *   marked as the sea's (`RAIN_MAP_SEA_MARK`); a ring that lands on that
+ *   texel is placed where the sea's own vertex stage moves the water there,
+ *   from the sea's own text, uniforms and tables (`seaWgsl`, `SeaRide`), so
+ *   it neither hangs over a trough nor sinks under a crest. Every other
+ *   texel's ring stands on the map's height, as before.
+ *
  * None on a tier without a cover map to land them on.
  */
 import {
   addToScene, createPlane, createShaderMaterial, disposeMeshGpu, removeFromScene, setMeshVisible, setShaderTexture,
   setThinInstanceDrawCount, setThinInstances,
-  type EngineContext, type Mesh, type PluginUniformBlock, type SceneContext, type ShaderMaterial,
+  type EngineContext, type Mesh, type PluginUniformBlock, type SceneContext, type ShaderMaterial, type ShaderSamplerDecl,
 } from "@babylonjs/lite";
 import type { AtmosphereRecord } from "../atmosphereParams.js";
 import type { QualityTier } from "../quality.js";
 import type { RainLamp } from "../rainField.js";
 import { RAIN_MAP, SPLASH, SPLASH_CYCLES, SPLASH_LOOK, splashLookGain } from "../rainParams.js";
+import { WATER_RING_CELLS, WATER_RING_COUNT } from "../water.js";
 import { emptySplashStageUniforms, splashInstances, splashStageUniforms, splashUniforms, splashesDrawn } from "../splashField.js";
 import type { WeatherParams } from "../weather.js";
 import { DISPLAY_CURVE_WGSL, onColourPath } from "./displayCurve.js";
 import { SEE_THROUGH_ORDER } from "./drawOrder.js";
 import { wgslFloat } from "./forestPlugins.js";
-import { FRAME_CONTRAST_NAME, FRAME_EXPOSURE_NAME, stageClocks, stageOwn, stageReads, type StageRecord } from "./frameBlock.js";
+import { FRAME_CONTRAST_NAME, FRAME_EXPOSURE_NAME, frameReads, stageClocks, stageOwn, stageReads, type StageRecord } from "./frameBlock.js";
 import type { FrameUploads } from "./frameUploads.js";
 import type { RainCover } from "./rain.js";
+import { SEA_RIDE_BLOCK, type SeaRide } from "./seaPlugin.js";
+import { seaSurfaceWgsl, type SeaLook } from "./seaWgsl.js";
 import { shaderUniformDecls, shaderUniformWriter } from "./shaderUniforms.js";
 import varyingsSource from "../shaders/rainSplash/varyings.wgsl?raw";
 import rainSplashVertexSource from "../shaders/rainSplash/rainSplash.vertex.wgsl?raw";
@@ -53,6 +63,10 @@ import wedgeSource from "../shaders/rainSplash/wedge.wgsl?raw";
 import growSource from "../shaders/rainSplash/grow.wgsl?raw";
 import ringSource from "../shaders/rainSplash/ring.wgsl?raw";
 import ringSoftSource from "../shaders/rainSplash/ringSoft.wgsl?raw";
+import atMapSource from "../shaders/rainSplash/atMap.wgsl?raw";
+import atSeaSource from "../shaders/rainSplash/atSea.wgsl?raw";
+import seaSource from "../shaders/rainSplash/sea.wgsl?raw";
+import seaBedSource from "../shaders/rainSplash/seaBed.wgsl?raw";
 import { fill, wgsl } from "../shaders/shaderText.js";
 
 const f = wgslFloat;
@@ -62,14 +76,54 @@ const VARYINGS =
   wgsl(varyingsSource);
 
 /**
+ * Where a splash on the sea stands, where the world has a sea: the sea's own
+ * surface (`seaSurfaceWgsl`, its uniforms read from the frame's block and
+ * from the sea's own in `SEA_RIDE_BLOCK`), and the splash's place on it
+ * (`sea.wgsl`): on a texel the map marks as the sea's (`RAIN_MAP_SEA_MARK`)
+ * the place the sea's vertex stage moves the water at the splash's place
+ * to, displaced by the swell and the wind sea and lifted by the swash, as
+ * it moves a vertex of its lattice; on any other, the map's height. Held to
+ * the bed (`SeaLook.bed`), the waves read the depth of water there from the
+ * finest ring's table that holds the place, between its four vertices round
+ * it (`seaBed.wgsl`, `splashSeaBed` in `splashField.ts`).
+ */
+function seaWgsl(look: SeaLook): string {
+  const bed = look.bed === true;
+  const text = seaSurfaceWgsl(look)
+    + fill(wgsl(seaSource), { seaMarkEdge: f(0.5), bedArg: bed ? ",splashSeaBed(xz)" : "" })
+    + (bed ? fill(wgsl(seaBedSource), { ringCount: WATER_RING_COUNT, ringCells: WATER_RING_CELLS }) : "");
+  // The frame's moving numbers from the frame's block, as the sea reads them; the rest from the sea's own, in its block for riders.
+  return frameReads(text).replace(/\bmaterial\./g, `${SEA_RIDE_BLOCK}.`);
+}
+
+/**
+ * The sea's tables and pictures a splash on the sea reads, as the stage
+ * declares them: the swell's atlas and the swash's row, read at a whole
+ * texel; the wind sea's field where the look draws one (the loop's frames
+ * or the cascades', a layer each, read bilinear); and the rings' depths
+ * where the look holds the waves to the bed.
+ */
+export function splashSeaSamplers(look: SeaLook): ShaderSamplerDecl[] {
+  return [
+    { name: "oceanAtlas", sampleType: "unfilterable-float" },
+    { name: "oceanSwash", sampleType: "unfilterable-float" },
+    ...(look.loop ? [{ name: "oceanWindDisp", viewDimension: "2d-array" as const }] : []),
+    ...(look.bed === true ? [{ name: "seaBed", sampleType: "unfilterable-float" as const, viewDimension: "2d-array" as const }] : []),
+  ];
+}
+
+/**
  * The vertex stage: the splash plugin's placement (`SPLASH_VERTEX_POSITION`,
  * `rainSplash.ts`), then the Standard material's own, the position taken as
  * the world's (the mesh and every instance stand at the origin) and the
  * fog's distance in the view's space. The map is read at the ring's texel,
- * as the game's sampler reads it: the nearest, at the base level.
+ * as the game's sampler reads it: the nearest, at the base level. Where the
+ * world has a sea (`sea`, the look of its vertex stage), a ring on the sea's
+ * texel stands on the sea's live surface (`seaWgsl`).
  */
-const vertex = (reach: number, texels: number = RAIN_MAP.texels): string => fill(wgsl(rainSplashVertexSource), {
-  varyings: VARYINGS, splashLife: f(SPLASH.life), splashCycles: f(SPLASH_CYCLES), rainMapTexels: f(texels), rainMapLast: f(texels - 1),
+const vertex = (reach: number, texels: number = RAIN_MAP.texels, sea: SeaLook | null = null): string => fill(wgsl(rainSplashVertexSource), {
+  varyings: VARYINGS, sea: sea === null ? "" : seaWgsl(sea), splashAt: wgsl(sea === null ? atMapSource : atSeaSource),
+  splashLife: f(SPLASH.life), splashCycles: f(SPLASH_CYCLES), rainMapTexels: f(texels), rainMapLast: f(texels - 1),
   splashSize0: f(SPLASH.size[0]), splashSize1: f(SPLASH.size[1]),
   // The engine's disc round the eye; under a look's reach, the view's wedge out to it, each ring grown to a few pixels and stronger (`SPLASH_LOOK`).
   place: reach > 0 ? fill(wgsl(wedgeSource), { splashReach: f(reach), splashWedge: f(SPLASH_LOOK.wedge) }) : fill(wgsl(discSource), { splashRadius: f(SPLASH.radius) }),
@@ -97,10 +151,12 @@ export const SPLASH_WGSL = { vertex: VERTEX, fragment: FRAGMENT } as const;
  * straight down or up, where that row has no level part, the heading from the yaw, the level right axis of its first row turned a
  * quarter), grown to at least
  * `SPLASH_LOOK.minPixels` across and `SPLASH_LOOK.alpha` times as strong, and their line widened to a pixel and a half where it
- * is thinner, so a far ring is a soft speck and not a broken one.
+ * is thinner, so a far ring is a soft speck and not a broken one. Where the world has a sea (`sea`, the look of its vertex
+ * stage), a ring on the sea's texel rides the sea's live surface (`seaWgsl`); the fragment is the same.
  */
-export function splashWgsl(reach: number, texels: number = RAIN_MAP.texels): { readonly vertex: string; readonly fragment: string } {
-  return reach > 0 ? { vertex: vertex(reach, texels), fragment: fragment(true) } : SPLASH_WGSL;
+export function splashWgsl(reach: number, texels: number = RAIN_MAP.texels, sea: SeaLook | null = null): { readonly vertex: string; readonly fragment: string } {
+  if (reach > 0) return { vertex: vertex(reach, texels, sea), fragment: fragment(true) };
+  return sea === null ? SPLASH_WGSL : { vertex: vertex(0, texels, sea), fragment: FRAGMENT };
 }
 
 /** What the splashes read from the frame's block under another name: the eye, the scene's fog and the display curve.
@@ -138,12 +194,15 @@ export type LiteRainSplash = {
 };
 
 /** The tier's splashes in `scene` on the map `cover`, reading `frame`, the frame's block; hidden until a frame draws a
- * ring; null on a tier that draws none. `reach` is a look's (`LookRain.splashes`, metres): 0, the engine's disc round the eye. */
+ * ring; null on a tier that draws none. `reach` is a look's (`LookRain.splashes`, metres): 0, the engine's disc round the eye.
+ * `sea` is the world's sea as a splash rides it (`LiteSea.ride`), made before them: a ring that lands on it stands on its live
+ * surface; null for a world with none, or a sea not in the map. */
 export function createLiteRainSplash(
   engine: EngineContext, scene: SceneContext, tier: QualityTier, cover: RainCover, frame: PluginUniformBlock, uploads?: FrameUploads, linear = false, reach = 0,
+  sea: SeaRide | null = null,
 ): LiteRainSplash | null {
   const gain = splashLookGain(reach);
-  const stages = splashWgsl(reach, cover.size?.texels);
+  const stages = splashWgsl(reach, cover.size?.texels, sea?.look ?? null);
   const instances = splashInstances(tier, gain);
   if (instances.count === 0) return null;
   const values = emptySplashStageUniforms();
@@ -157,14 +216,24 @@ export function createLiteRainSplash(
     attributes: ["position"],
     // The view is the scene's own (`frameBlock.ts`): no system uniform, so nothing is written for a camera that moves.
     uniforms: shaderUniformDecls(own),
-    uniformBlocks: [frame],
-    samplers: ["splashMap"],
+    uniformBlocks: sea === null ? [frame] : [frame, sea.block],
+    samplers: sea === null ? ["splashMap"] : ["splashMap", ...splashSeaSamplers(sea.look)],
     needAlphaBlending: true,
     blendMode: "alpha",
     depthWrite: false,
     backFaceCulling: false,
   });
   setShaderTexture(material, "splashMap", cover.texture);
+  /** The sea's tables and pictures as they stand: the wind sea's field may change for another (`seaMeshes.ts`), which binds it again. */
+  const bindSea = (): void => {
+    if (sea === null) return;
+    const { textures, look } = sea;
+    setShaderTexture(material, "oceanAtlas", textures.atlas);
+    setShaderTexture(material, "oceanSwash", textures.swash);
+    if (look.loop && textures.windDisp !== null) setShaderTexture(material, "oceanWindDisp", textures.windDisp);
+    if (look.bed === true) setShaderTexture(material, "seaBed", textures.ringBeds);
+  };
+  bindSea();
   const writeUniforms = shaderUniformWriter(material, own);
 
   const mesh = createPlane(engine, { size: 1 });
@@ -205,6 +274,8 @@ export function createLiteRainSplash(
       splashUniforms(frame.eye, w, frame.lamp, frame.sunTravel, frame.seconds, cover.centre, values);
       splashStageUniforms(frame.milk, frame.air, frame.exposure, frame.contrast, values);
       if (writeUniforms()) uploads?.marked();
+      // Nothing is bound again for a texture that stands as it was.
+      bindSea();
     },
     dispose() {
       removeFromScene(scene, mesh);

@@ -1171,7 +1171,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     side.early({ engine, scene, shared });
     // The rain's cover map, on the tiers that draw one, over the terrain the rings draw: the rings, the patches, the
     // props and the cliffs' near buckets stand in it as they are made. Then the rain, which is the weather's
-    // everywhere, and the splashes, which land on the map.
+    // everywhere; the splashes, which land on the map, are made after the sea.
     const rainMap = forest === null ? null : createLiteRainMap(engine, scene, tier, mapSize);
     // The shore panorama a lake's glass reflects under its skyline, on the tier that draws one: a pass of its own, made
     // before the scene is registered, which the ground, the far forest, the cliffs' far ring, the props and the lakes'
@@ -1196,9 +1196,6 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           remove: (mesh) => panorama.own.remove(mesh),
         };
     const rain = createLiteRain(engine, scene, tier, rainMap, shared, uploads, chained, rainLook);
-    const splash = rainMap === null ? null : createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained, rainLook === null ? 0 : rainLook.splashes);
-    // Their clocks ride in the frame's block.
-    frameValues.clocks = [motes?.clocks, rain.clocks, splash?.clocks].filter((clocks): clocks is StageRecord => clocks !== undefined);
     const coverAs = (kind: "terrain" | "hard" | "water"): CoverRegistry | undefined =>
       rainMap === null ? undefined : { add: (mesh) => rainMap.register(mesh, kind), remove: (mesh) => rainMap.unregister(mesh), show: (mesh, shown) => rainMap.show(mesh, shown) };
     /** One registry for a shell that hands its meshes to two. */
@@ -1418,7 +1415,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
         start, waterLevel, bed, air, shared,
         rings: fittingWaterRings(prepared, forest.seed, start.x, start.z), ocean: fittingOcean(prepared, forest.seed, tier),
         bump: fittingWaterBump(prepared, forest.seed), uploads, fft: seaFft, behind, water: look.water, ripples: rainLook?.ripples,
-        cover: rainMap === null ? undefined : { add: (mesh, place) => rainMap.register(mesh, "water", place), remove: (mesh) => rainMap.unregister(mesh), show: (mesh, shown) => rainMap.show(mesh, shown) },
+        cover: rainMap === null ? undefined : { add: (mesh, place) => rainMap.register(mesh, "sea", place), remove: (mesh) => rainMap.unregister(mesh), show: (mesh, shown) => rainMap.show(mesh, shown) },
       });
       // The spray of the plunges, on the tier whose sea is the cascades': thrown along the swell's travel while the
       // curl is the lip drawn, else along the face's normal.
@@ -1452,6 +1449,10 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
         });
       }
     }
+    // The splashes, which land on the map, after the sea, whose waves a ring that lands on it rides. Their clocks ride in the
+    // frame's block, with the motes' and the rain's.
+    const splash = rainMap === null ? null : createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained, rainLook === null ? 0 : rainLook.splashes, sea?.ride ?? null);
+    frameValues.clocks = [motes?.clocks, rain.clocks, splash?.clocks].filter((clocks): clocks is StageRecord => clocks !== undefined);
     const made: Standing = {
       engine, scene, camera, sun, fill, lamp, dome, capture, shared, chain, line, materials, terrain, road, cloudGround, forest: trees, blades, clutter, duff, cliffs, props, brushes, mist, motes,
       rain, rainMap, panorama, mirror, splash, skinClock, mask, veil, wildlife, bed, sea, spray, lakes: lakeMeshes, waterPlants, waterLives,
