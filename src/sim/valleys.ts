@@ -10,7 +10,7 @@
  * there is no cycle. It follows the simulation's rules: `+ - * /`, `floor`, `round`, `abs`, `min`, `max`, `sqrt`, `imul`; no
  * trigonometry, `pow`, `exp`, `hypot` or `**`; no collection walked; answers left in registers, read by number at once.
  */
-import { fbm2dInto, hash3, NOISE, valueNoise2 } from "./field.js";
+import { fbm2dInto, hash2, hash3, NOISE } from "./field.js";
 import { CORRIDOR, ROAD_CORRIDOR_HALF, corridorAcrossInto } from "./road.js";
 
 // ---- Placement ---------------------------------------------------------------
@@ -299,6 +299,8 @@ export const LOOK_ALDER_LO = 0.3;
 export const LOOK_ALDER_HI = 0.55;
 export const LOOK_PASTURE = 0.03;
 export const LOOK_BRUSH = 0.22;
+/** The ground cover of the open floor (pasture and brush) is `LOOK_COVER_OPEN` of the wood's, and the wood's own on the wood's floor, by the tree share the floor keeps: the open ground bears the grass a forest floor does (1.5 against 0.94 of its field, a share of 0.625) and no more, where it was a forest. */
+export const LOOK_COVER_OPEN = 0.625;
 export const LOOK_PATCH_WAVELENGTH = 380;
 export const LOOK_PATCH_OPEN = 0.5;
 export const LOOK_PATCH_BRUSH = 0.28;
@@ -598,6 +600,7 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_LOOK_ALDER_HI: LOOK_ALDER_HI,
   VALLEYS_LOOK_PASTURE: LOOK_PASTURE,
   VALLEYS_LOOK_BRUSH: LOOK_BRUSH,
+  VALLEYS_LOOK_COVER_OPEN: LOOK_COVER_OPEN,
   VALLEYS_LOOK_PATCH_WAVELENGTH: LOOK_PATCH_WAVELENGTH,
   VALLEYS_LOOK_PATCH_OPEN: LOOK_PATCH_OPEN,
   VALLEYS_LOOK_PATCH_BRUSH: LOOK_PATCH_BRUSH,
@@ -2174,6 +2177,13 @@ export function riverReachesIn(v: Valley, s0: number, s1: number): RiverReach[] 
  * bank's wander only narrows), the dredged channel at the widest its bank's wander makes it, the estuary's basin and its run once the estuary opens, and the mouth's low forms. A point at or beyond it is untouched
  * by every one of them: it is a bound, never less than the real reach, so the stage's answer is false there exactly as the whole stage's is.
  */
+let earlyExits = true;
+/** Turns the early exits (`reachAt` and the pad's and the road's band of z) on or off (on by default) and answers whether they are on. Off, every point goes through the whole stage; the answer is the same either way, to the bit. For the tests. */
+export function valleyEarlyExits(on: boolean): boolean {
+  earlyExits = on;
+  return earlyExits;
+}
+
 function reachAt(v: Valley, s: number): number {
   const sigma = s - v.sb;
   let reach = MOUTH_FORMS_REACH;
@@ -2237,7 +2247,7 @@ function valleyStageInto(v: Valley, x: number, z: number, d: number, dDz: number
   const av = vv < 0 ? -vv : vv;
   if (av >= WF_MAX + WS_MAX) return false;
   // Short of the river's cut, how far from the axis anything of the valley reaches at this `s` is two windows and a few constants (no noise, no floor height, no banks): beyond it the stage touches nothing.
-  if (s < v.sb + v.le - RIVER_CUT_FROM && av >= reachAt(v, s)) return false;
+  if (earlyExits && s < v.sb + v.le - RIVER_CUT_FROM && av >= reachAt(v, s)) return false;
   const sg = vv < 0 ? -1 : 1;
   // d|v|/dx = -sg * a', d|v|/dz = sg.
   const avDx = -sg * aD;
@@ -2574,6 +2584,43 @@ export function lookInto(v: Valley, x: number, z: number, d: number): boolean {
   return true;
 }
 
+/**
+ * `valueNoise2` (`field.ts`), with the four corners of the lattice cell last read for each of the mask's noises kept: the points a clutter job asks are 3 to 48 m apart and the noises' wavelengths are 17 to 380 m, so
+ * nearly every ask is in the cell of the one before and takes its four hashes from here. The arithmetic is `valueNoise2`'s, term for term, so the answer is the same to the bit (`valleyMask.test.ts`).
+ */
+const VN_SLOTS = 8;
+const VN_KEY = new Float64Array(VN_SLOTS * 3).fill(NaN);
+const VN_CORNERS = new Float64Array(VN_SLOTS * 4);
+export function noiseAt(slot: number, x: number, z: number, seed: number): number {
+  const xi = Math.floor(x);
+  const zi = Math.floor(z);
+  const u0 = x - xi;
+  const v0 = z - zi;
+  const u = u0 * u0 * (3 - 2 * u0);
+  const v = v0 * v0 * (3 - 2 * v0);
+  const k = slot * 3;
+  const c = slot * 4;
+  if (VN_KEY[k] !== xi || VN_KEY[k + 1] !== zi || VN_KEY[k + 2] !== seed) {
+    VN_CORNERS[c] = hash2(xi, zi, seed);
+    VN_CORNERS[c + 1] = hash2(xi + 1, zi, seed);
+    VN_CORNERS[c + 2] = hash2(xi, zi + 1, seed);
+    VN_CORNERS[c + 3] = hash2(xi + 1, zi + 1, seed);
+    VN_KEY[k] = xi;
+    VN_KEY[k + 1] = zi;
+    VN_KEY[k + 2] = seed;
+  }
+  const a = VN_CORNERS[c] as number;
+  const b = VN_CORNERS[c + 1] as number;
+  const cc = VN_CORNERS[c + 2] as number;
+  const d = VN_CORNERS[c + 3] as number;
+  const top = a + (b - a) * u;
+  const bot = cc + (d - cc) * u;
+  return top + (bot - top) * v;
+}
+
+/** The point `lookMaskInto` last answered, with `LOOK_STAMP` as it stood: the shore's strip, the alder's band and the feature mask each ask it of one place, one after another, and the last answer is still in `LOOK_MASK`. */
+const MASKED = { seed: NaN, x: NaN, z: NaN, h: NaN, stamp: -1 };
+
 /** Where `lookMaskInto` leaves the valley's share of the feature mask and the strip's weight, and the alder band. Read at once. */
 export const LOOK_MASK = { tree: 1, clutter: 1, bare: 0, alder: 0, strip: 0, drift: 0, boulder: 0 };
 
@@ -2587,6 +2634,12 @@ export const LOOK_MASK = { tree: 1, clutter: 1, bare: 0, alder: 0, strip: 0, dri
  * - `alder`: the strip's share, which the alder habitat reads.
  */
 export function lookMaskInto(seed: number, x: number, z: number, h: number): void {
+  if (MASKED.seed === seed && MASKED.x === x && MASKED.z === z && MASKED.h === h && MASKED.stamp === LOOK_STAMP.n) return;
+  MASKED.seed = seed;
+  MASKED.x = x;
+  MASKED.z = z;
+  MASKED.h = h;
+  MASKED.stamp = LOOK_STAMP.n;
   const floor = LOOK.floor;
   LOOK_MASK.tree = 1;
   LOOK_MASK.clutter = 1;
@@ -2600,7 +2653,7 @@ export function lookMaskInto(seed: number, x: number, z: number, h: number): voi
   // The strip: the floor's weight over a wet margin whose edge is not a contour.
   let strip = 0;
   if (floor > 0) {
-    const edge = LOOK_MUD + LOOK_MUD_NOISE * (2 * valueNoise2(x / LOOK_MUD_WAVELENGTH, z / LOOK_MUD_WAVELENGTH, salt) - 1);
+    const edge = LOOK_MUD + LOOK_MUD_NOISE * (2 * noiseAt(0, x / LOOK_MUD_WAVELENGTH, z / LOOK_MUD_WAVELENGTH, salt) - 1);
     smootherstepInto(edge - LOOK_MUD_FADE, edge + LOOK_MUD_FADE, h);
     strip = floor * STEP.v;
   }
@@ -2609,15 +2662,17 @@ export function lookMaskInto(seed: number, x: number, z: number, h: number): voi
   let tree = 1;
   let clutter = 1;
   if (floor > 0) {
-    const patch = valueNoise2(x / LOOK_PATCH_WAVELENGTH, z / LOOK_PATCH_WAVELENGTH, salt ^ 0x51);
+    const patch = noiseAt(1, x / LOOK_PATCH_WAVELENGTH, z / LOOK_PATCH_WAVELENGTH, salt ^ 0x51);
     smootherstepInto(LOOK_PATCH_OPEN, LOOK_PATCH_OPEN + 0.1, patch);
     const open = STEP.v;
     smootherstepInto(LOOK_PATCH_BRUSH, LOOK_PATCH_BRUSH + 0.1, patch);
     const kept = LOOK_BRUSH + (1 - LOOK_BRUSH) * (1 - STEP.v);
     const floorTree = LOOK_PASTURE + (kept - LOOK_PASTURE) * (1 - open);
-    const shift = LOOK_EDGE_SHIFT * (2 * valueNoise2(x / LOOK_EDGE_WAVELENGTH, z / LOOK_EDGE_WAVELENGTH, salt ^ 0x77) - 1);
+    const shift = LOOK_EDGE_SHIFT * (2 * noiseAt(2, x / LOOK_EDGE_WAVELENGTH, z / LOOK_EDGE_WAVELENGTH, salt ^ 0x77) - 1);
     smootherstepInto(LOOK_EDGE_LO + shift, LOOK_EDGE_HI + shift, floor);
     tree = 1 + (floorTree - 1) * STEP.v;
+    // The open floor's ground cover is the wood's floor's, not more: it is thinned as the trees are, to `LOOK_COVER_OPEN` of itself where there are none, and not at all where the wood stands.
+    clutter = 1 + (LOOK_COVER_OPEN + (1 - LOOK_COVER_OPEN) * floorTree - 1) * STEP.v;
   }
   // The strip of alder beside the river's banks, broken: a share of the habitat, and the trees are let stand there.
   const top = LOOK.top;
@@ -2626,7 +2681,7 @@ export function lookMaskInto(seed: number, x: number, z: number, h: number): voi
     const near = STEP.v;
     smootherstepInto(LOOK_ALDER - LOOK_ALDER_FADE, LOOK_ALDER, top);
     const far = 1 - STEP.v;
-    const gap = valueNoise2(x / LOOK_ALDER_WAVELENGTH, z / LOOK_ALDER_WAVELENGTH, salt ^ 0xa1);
+    const gap = noiseAt(3, x / LOOK_ALDER_WAVELENGTH, z / LOOK_ALDER_WAVELENGTH, salt ^ 0xa1);
     smootherstepInto(LOOK_ALDER_LO, LOOK_ALDER_HI, gap);
     // Not a hedge: where the gap noise is low the strip is open.
     const broken = near * far * LOOK.river * STEP.v;
@@ -2641,8 +2696,9 @@ export function lookMaskInto(seed: number, x: number, z: number, h: number): voi
     smootherstepInto(LOOK_BANK_GRASS - LOOK_BANK_GRASS_FADE, LOOK_BANK_GRASS, top);
     const reach = down * (1 - STEP.v);
     if (reach > 0) {
-      smootherstepInto(LOOK_BANK_GAP_LO, LOOK_BANK_GAP_HI, valueNoise2(x / LOOK_BANK_GAP_WAVELENGTH, z / LOOK_BANK_GAP_WAVELENGTH, salt ^ 0xb3));
-      clutter *= 1 + (LOOK_BANK_BOOST - 1) * reach * river * STEP.v;
+      smootherstepInto(LOOK_BANK_GAP_LO, LOOK_BANK_GAP_HI, noiseAt(4, x / LOOK_BANK_GAP_WAVELENGTH, z / LOOK_BANK_GAP_WAVELENGTH, salt ^ 0xb3));
+      // Toward the bank's own density, whatever the floor's is (thinned or not): the strip keeps its tall rough grass.
+      clutter += (LOOK_BANK_BOOST - clutter) * reach * river * STEP.v;
     }
   }
   // The cut: no tree grows in it but at its lip; nothing grows under the level or in its wet band, the cover comes in over the height above it, and is thinned on a cut bank's soil and a bar's gravel.
@@ -2660,9 +2716,9 @@ export function lookMaskInto(seed: number, x: number, z: number, h: number): voi
       smootherstepInto(LOOK_BAR_DRY, LOOK_BAR_DRY + LOOK_BAR_DRY_FADE, h - LOOK.level);
       const dry = STEP.v * LOOK.inner * LOOK.river;
       if (dry > 0) {
-        smootherstepInto(LOOK_BAR_DRIFT_LO, LOOK_BAR_DRIFT_HI, valueNoise2(x / LOOK_BAR_DRIFT_WAVELENGTH, z / LOOK_BAR_DRIFT_WAVELENGTH, salt ^ 0xd1));
+        smootherstepInto(LOOK_BAR_DRIFT_LO, LOOK_BAR_DRIFT_HI, noiseAt(5, x / LOOK_BAR_DRIFT_WAVELENGTH, z / LOOK_BAR_DRIFT_WAVELENGTH, salt ^ 0xd1));
         LOOK_MASK.drift = LOOK_BAR_DRIFT * dry * STEP.v;
-        smootherstepInto(LOOK_BAR_BOULDER_LO, LOOK_BAR_BOULDER_HI, valueNoise2(x / LOOK_BAR_BOULDER_WAVELENGTH, z / LOOK_BAR_BOULDER_WAVELENGTH, salt ^ 0xe7));
+        smootherstepInto(LOOK_BAR_BOULDER_LO, LOOK_BAR_BOULDER_HI, noiseAt(6, x / LOOK_BAR_BOULDER_WAVELENGTH, z / LOOK_BAR_BOULDER_WAVELENGTH, salt ^ 0xe7));
         LOOK_MASK.boulder = LOOK_BAR_BOULDER * dry * STEP.v;
       }
     }
@@ -2934,7 +2990,7 @@ export function padInto(v: Valley, x: number, z: number, uH: number, uHDz: numbe
   const s = x - v.cx;
   const s0 = (v.side > 0 ? span.xB : span.xA) - v.cx;
   if (s < s0 - PAD_BACK) return false;
-  if (s <= s0 + PAD_WINDOW_S) {
+  if (earlyExits && s <= s0 + PAD_WINDOW_S) {
     if (Number.isNaN(v.padZ0)) padWindowOf(v);
     if (z < v.padZ0 || z > v.padZ1) return false;
   }
@@ -3004,7 +3060,7 @@ export function roadStageInto(v: Valley, x: number, z: number, bh: number, bdx: 
   if (v.span === null) return false;
   const s0 = (v.side > 0 ? v.span.xB : v.span.xA) - v.cx;
   if (s < s0) return false;
-  if (s <= s0 + PAD_WINDOW_S) {
+  if (earlyExits && s <= s0 + PAD_WINDOW_S) {
     if (Number.isNaN(v.padZ0)) padWindowOf(v);
     if (z < v.padZ0 || z > v.padZ1) return false;
   }

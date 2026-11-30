@@ -30,6 +30,15 @@ export type Counts = {
   s: number;
   /** The river lattice's evaluations made by the sample (`riverBuildCounts`'s `evals`). */
   latticeEvals: number;
+  /** The paint's and the growth's reads of the valley (`lookInto` and `lookMaskInto`) and the value noises (`valueNoise2`) made since the last reset. */
+  look: number;
+  mask: number;
+  valueNoises: number;
+  /** The hashes of a lattice corner (`hash2`) the valleys' own value noises take (`noiseAt`), each a quarter of a value noise. */
+  corners: number;
+  /** The full terrain samples (`valleyLazyInto` calls, and those that asked for the mountain's ground). */
+  samples: number;
+  grounded: number;
   /** The valley salts known, to tell a noise's use by its seed (`seed ^ salt` is the use's constant). */
   salts: Set<number>;
 };
@@ -40,7 +49,7 @@ export function counts(): Counts {
   const g = globalThis as G;
   g.__costCounts ??= {
     stage: "coast", oct: zero(), octBy: {}, lines: zero(), calls: zero(),
-    touched: { valley: false, pad: false, road: false }, entered: { valley: false, pad: false, road: false }, v: null, s: 0, latticeEvals: 0, salts: new Set(),
+    touched: { valley: false, pad: false, road: false }, entered: { valley: false, pad: false, road: false }, v: null, s: 0, latticeEvals: 0, look: 0, mask: 0, valueNoises: 0, corners: 0, samples: 0, grounded: 0, salts: new Set(),
   };
   return g.__costCounts;
 }
@@ -58,6 +67,12 @@ export function reset(): void {
   c.v = null;
   c.s = 0;
   c.latticeEvals = 0;
+  c.look = 0;
+  c.mask = 0;
+  c.valueNoises = 0;
+  c.corners = 0;
+  c.samples = 0;
+  c.grounded = 0;
 }
 
 /** The constant a noise's seed was made with, for the known salts (null where it is none of them). */
@@ -100,6 +115,14 @@ export function fieldMock(original: typeof FieldModule): typeof FieldModule {
       c.oct[c.stage] += 1;
       original.gradientNoise2Into(x, z, seed);
     },
+    hash2: (x: number, z: number, seed: number): number => {
+      counts().corners++;
+      return original.hash2(x, z, seed);
+    },
+    valueNoise2: (x: number, z: number, seed: number): number => {
+      counts().valueNoises++;
+      return original.valueNoise2(x, z, seed);
+    },
     hash3: (a: number, b: number, cc: number, d: number): number => {
       const c = counts();
       if (b === 0 && cc === 0) c.lines[c.stage] += 0.5;
@@ -127,15 +150,24 @@ export function valleysMock(original: typeof ValleysModule): typeof ValleysModul
       if (r) c.touched.valley = true;
       return r;
     },
+    lookInto: (v, x, z, d) => {
+      counts().look++;
+      return original.lookInto(v, x, z, d);
+    },
+    lookMaskInto: (seed, x, z, h) => {
+      counts().mask++;
+      original.lookMaskInto(seed, x, z, h);
+    },
     valleyLazyInto: (v, x, z, d, dDz, ask) => {
       const c = counts();
+      c.samples++;
       c.salts.add(v.salt);
       c.entered.valley = true;
       c.v = v;
       c.s = x - v.cx;
       const before = original.riverBuildCounts().evals;
       // The ground the stage asks for is the coast's: its octaves are the coast's and the mountain field's, not the valley's.
-      const r = enter("valley", () => original.valleyLazyInto(v, x, z, d, dDz, () => enter("coast", ask)));
+      const r = enter("valley", () => original.valleyLazyInto(v, x, z, d, dDz, () => { c.grounded++; enter("coast", ask); }));
       c.latticeEvals += original.riverBuildCounts().evals - before;
       if (r) c.touched.valley = true;
       return r;

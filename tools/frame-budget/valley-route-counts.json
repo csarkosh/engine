@@ -1,0 +1,984 @@
+{
+ "note": "Made by test/sim/valleyCostTable.test.ts (VALLEY_COST_OUT=<this file>): evaluation counts of a terrain sample along the drive's routes, 2 m apart, valleys on and off: gradient octaves, 1-D line noises (two hashes each) and the mountain field's calls, per sample, in all and by 500 m stretch; `byRegion` is the same over the route's points by region of the ground, `byRegionBand` over a band 1 km either side of it. `evaluationsOnOverOff` is (octaves + line noises) on over octaves off. Counts, not times.",
+ "seed": -1691382781,
+ "routes": {
+  "hwy": {
+   "on": {
+    "totals": {
+     "samplesPerStretchMean": 235.077,
+     "octaves": 23.037,
+     "lines": 0.145,
+     "denseCalls": 1,
+     "denseOctaves": 19,
+     "valleyOctaves": 0.037,
+     "coastOctaves": 4
+    },
+    "stretches": [
+     {
+      "fromM": 0,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 500,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 1000,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 1500,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 2000,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 2500,
+      "n": 250,
+      "octaves": 23.032,
+      "lines": 0.144,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 3000,
+      "n": 250,
+      "octaves": 23.424,
+      "lines": 1.632,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 3500,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 4000,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 4500,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 5000,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 5500,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 6000,
+      "n": 56,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     }
+    ],
+    "byRegion": {
+     "outside": {
+      "n": 1222,
+      "denseCalls": 1,
+      "denseOct": 19,
+      "valleyOct": 0,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 4,
+      "octBy": {},
+      "lines": 0,
+      "lattice": 0,
+      "onOct": 23,
+      "offOct": 23,
+      "offDenseOct": 19
+     },
+     "reach": {
+      "n": 1704,
+      "denseCalls": 1,
+      "denseOct": 19,
+      "valleyOct": 0,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 4,
+      "octBy": {},
+      "lines": 0.005,
+      "lattice": 0,
+      "onOct": 23,
+      "offOct": 23,
+      "offDenseOct": 19
+     },
+     "estuary": {
+      "n": 99,
+      "denseCalls": 1,
+      "denseOct": 19,
+      "valleyOct": 1,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 4,
+      "octBy": {
+       "relief": 1
+      },
+      "lines": 3.717,
+      "lattice": 0,
+      "onOct": 24,
+      "offOct": 23,
+      "offDenseOct": 19
+     },
+     "road(side)": {
+      "n": 4,
+      "denseCalls": 1,
+      "denseOct": 19,
+      "valleyOct": 1,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 4,
+      "octBy": {
+       "relief": 1
+      },
+      "lines": 4,
+      "lattice": 0,
+      "onOct": 24,
+      "offOct": 23,
+      "offDenseOct": 19
+     },
+     "pad": {
+      "n": 27,
+      "denseCalls": 1,
+      "denseOct": 19,
+      "valleyOct": 0.407,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 4,
+      "octBy": {
+       "relief": 0.407
+      },
+      "lines": 2.519,
+      "lattice": 0,
+      "onOct": 23.407,
+      "offOct": 23,
+      "offDenseOct": 19
+     },
+     "all": {
+      "n": 3056,
+      "denseCalls": 1,
+      "denseOct": 19,
+      "valleyOct": 0.037,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 4,
+      "octBy": {
+       "relief": 0.037
+      },
+      "lines": 0.151,
+      "lattice": 0,
+      "onOct": 23.037,
+      "offOct": 23,
+      "offDenseOct": 19
+     }
+    },
+    "byRegionBand": {
+     "outside": {
+      "n": 13018,
+      "denseCalls": 0.518,
+      "denseOct": 9.833,
+      "valleyOct": 0,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 5.381,
+      "octBy": {},
+      "lines": 0,
+      "lattice": 0,
+      "onOct": 15.214,
+      "offOct": 15.214,
+      "offDenseOct": 9.833
+     },
+     "reach": {
+      "n": 13066,
+      "denseCalls": 0.388,
+      "denseOct": 7.368,
+      "valleyOct": 0,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 5.182,
+      "octBy": {},
+      "lines": 0.072,
+      "lattice": 0,
+      "onOct": 12.55,
+      "offOct": 12.55,
+      "offDenseOct": 7.368
+     },
+     "estuary": {
+      "n": 4611,
+      "denseCalls": 0.952,
+      "denseOct": 18.085,
+      "valleyOct": 0.854,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 7.526,
+      "octBy": {
+       "relief": 0.854
+      },
+      "lines": 2.586,
+      "lattice": 0,
+      "onOct": 26.465,
+      "offOct": 25.611,
+      "offDenseOct": 18.085
+     },
+     "road(floor)": {
+      "n": 110,
+      "denseCalls": 1,
+      "denseOct": 19,
+      "valleyOct": 1,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 9.891,
+      "octBy": {
+       "relief": 1
+      },
+      "lines": 3.655,
+      "lattice": 0,
+      "onOct": 29.891,
+      "offOct": 28.891,
+      "offDenseOct": 19
+     },
+     "road(side)": {
+      "n": 25,
+      "denseCalls": 1,
+      "denseOct": 19,
+      "valleyOct": 1,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 8.16,
+      "octBy": {
+       "relief": 1
+      },
+      "lines": 4,
+      "lattice": 0,
+      "onOct": 28.16,
+      "offOct": 27.16,
+      "offDenseOct": 19
+     },
+     "pad": {
+      "n": 76,
+      "denseCalls": 1,
+      "denseOct": 19,
+      "valleyOct": 0.789,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 6.553,
+      "octBy": {
+       "relief": 0.789
+      },
+      "lines": 3.368,
+      "lattice": 0,
+      "onOct": 26.342,
+      "offOct": 25.553,
+      "offDenseOct": 19
+     },
+     "all": {
+      "n": 30906,
+      "denseCalls": 0.531,
+      "denseOct": 10.085,
+      "valleyOct": 0.134,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 5.638,
+      "octBy": {
+       "relief": 0.134
+      },
+      "lines": 0.441,
+      "lattice": 0,
+      "onOct": 15.856,
+      "offOct": 15.723,
+      "offDenseOct": 10.085
+     }
+    }
+   },
+   "off": {
+    "totals": {
+     "octaves": 23,
+     "lines": 0,
+     "denseCalls": 1,
+     "denseOctaves": 19,
+     "coastOctaves": 4
+    },
+    "stretches": [
+     {
+      "fromM": 0,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 500,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 1000,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 1500,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 2000,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 2500,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 3000,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 3500,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 4000,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 4500,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 5000,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 5500,
+      "n": 250,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 6000,
+      "n": 56,
+      "octaves": 23,
+      "lines": 0,
+      "denseCalls": 1
+     }
+    ]
+   },
+   "evaluationsOnOverOff": 1.008
+  },
+  "inland": {
+   "on": {
+    "totals": {
+     "samplesPerStretchMean": 239.882,
+     "octaves": 15.172,
+     "lines": 2.59,
+     "denseCalls": 0.296,
+     "denseOctaves": 5.628,
+     "valleyOctaves": 4.134,
+     "coastOctaves": 5.409
+    },
+    "stretches": [
+     {
+      "fromM": 0,
+      "n": 250,
+      "octaves": 29.008,
+      "lines": 3.44,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 500,
+      "n": 250,
+      "octaves": 30,
+      "lines": 3.312,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 1000,
+      "n": 250,
+      "octaves": 28.792,
+      "lines": 2.072,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 1500,
+      "n": 250,
+      "octaves": 29.144,
+      "lines": 1.76,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 2000,
+      "n": 250,
+      "octaves": 27.628,
+      "lines": 1.904,
+      "denseCalls": 0.832
+     },
+     {
+      "fromM": 2500,
+      "n": 250,
+      "octaves": 9.648,
+      "lines": 3.824,
+      "denseCalls": 0
+     },
+     {
+      "fromM": 3000,
+      "n": 250,
+      "octaves": 9.536,
+      "lines": 3.768,
+      "denseCalls": 0
+     },
+     {
+      "fromM": 3500,
+      "n": 250,
+      "octaves": 9.616,
+      "lines": 3.808,
+      "denseCalls": 0
+     },
+     {
+      "fromM": 4000,
+      "n": 250,
+      "octaves": 9.568,
+      "lines": 3.784,
+      "denseCalls": 0
+     },
+     {
+      "fromM": 4500,
+      "n": 250,
+      "octaves": 9.076,
+      "lines": 2.416,
+      "denseCalls": 0
+     },
+     {
+      "fromM": 5000,
+      "n": 250,
+      "octaves": 8.856,
+      "lines": 1.928,
+      "denseCalls": 0
+     },
+     {
+      "fromM": 5500,
+      "n": 250,
+      "octaves": 8.872,
+      "lines": 1.936,
+      "denseCalls": 0
+     },
+     {
+      "fromM": 6000,
+      "n": 250,
+      "octaves": 8.68,
+      "lines": 1.84,
+      "denseCalls": 0
+     },
+     {
+      "fromM": 6500,
+      "n": 250,
+      "octaves": 8.616,
+      "lines": 1.808,
+      "denseCalls": 0
+     },
+     {
+      "fromM": 7000,
+      "n": 250,
+      "octaves": 8.792,
+      "lines": 2.112,
+      "denseCalls": 0
+     },
+     {
+      "fromM": 7500,
+      "n": 250,
+      "octaves": 8.936,
+      "lines": 1.968,
+      "denseCalls": 0
+     },
+     {
+      "fromM": 8000,
+      "n": 78,
+      "octaves": 8.692,
+      "lines": 1.846,
+      "denseCalls": 0
+     }
+    ],
+    "byRegion": {
+     "road(floor)": {
+      "n": 3988,
+      "denseCalls": 0.28,
+      "denseOct": 5.326,
+      "valleyOct": 3.926,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 5.368,
+      "octBy": {
+       "relief": 1,
+       "floorWidth": 0.666,
+       "plateau": 0.666,
+       "axis": 1.316,
+       "riverEdge": 0.278
+      },
+      "lines": 2.409,
+      "lattice": 0,
+      "onOct": 14.62,
+      "offOct": 27.549,
+      "offDenseOct": 19
+     },
+     "road(side)": {
+      "n": 67,
+      "denseCalls": 1,
+      "denseOct": 19,
+      "valleyOct": 1,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 7.791,
+      "octBy": {
+       "relief": 1
+      },
+      "lines": 3.284,
+      "lattice": 0,
+      "onOct": 27.791,
+      "offOct": 26.791,
+      "offDenseOct": 19
+     },
+     "pad": {
+      "n": 23,
+      "denseCalls": 1,
+      "denseOct": 19,
+      "valleyOct": 1,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 5.652,
+      "octBy": {
+       "relief": 1
+      },
+      "lines": 3.652,
+      "lattice": 0,
+      "onOct": 25.652,
+      "offOct": 24.652,
+      "offDenseOct": 19
+     },
+     "all": {
+      "n": 4078,
+      "denseCalls": 0.296,
+      "denseOct": 5.628,
+      "valleyOct": 3.861,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 5.409,
+      "octBy": {
+       "relief": 1,
+       "floorWidth": 0.651,
+       "plateau": 0.651,
+       "axis": 1.287,
+       "riverEdge": 0.272
+      },
+      "lines": 2.43,
+      "lattice": 0,
+      "onOct": 14.898,
+      "offOct": 27.52,
+      "offDenseOct": 19
+     }
+    },
+    "byRegionBand": {
+     "reach": {
+      "n": 7971,
+      "denseCalls": 0.964,
+      "denseOct": 18.325,
+      "valleyOct": 3.042,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 8.037,
+      "octBy": {
+       "floorWidth": 0.761,
+       "plateau": 0.761,
+       "axis": 1.519
+      },
+      "lines": 1.559,
+      "lattice": 0,
+      "onOct": 29.404,
+      "offOct": 26.363,
+      "offDenseOct": 18.325
+     },
+     "side": {
+      "n": 16466,
+      "denseCalls": 1,
+      "denseOct": 19,
+      "valleyOct": 4.966,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 8.302,
+      "octBy": {
+       "floorWidth": 1,
+       "plateau": 1,
+       "relief": 1,
+       "axis": 1.964,
+       "riverEdge": 0.002
+      },
+      "lines": 2.004,
+      "lattice": 0,
+      "onOct": 32.269,
+      "offOct": 27.302,
+      "offDenseOct": 19
+     },
+     "floor": {
+      "n": 7449,
+      "denseCalls": 0.163,
+      "denseOct": 3.091,
+      "valleyOct": 5.638,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 4.644,
+      "octBy": {
+       "floorWidth": 1,
+       "plateau": 1,
+       "riverEdge": 0.749,
+       "relief": 1,
+       "axis": 1.889
+      },
+      "lines": 4.426,
+      "lattice": 0,
+      "onOct": 13.374,
+      "offOct": 27.322,
+      "offDenseOct": 19
+     },
+     "cut": {
+      "n": 1144,
+      "denseCalls": 0.2,
+      "denseOct": 3.803,
+      "valleyOct": 4.65,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 4.781,
+      "octBy": {
+       "riverEdge": 1,
+       "relief": 0.005,
+       "floorWidth": 0.926,
+       "plateau": 0.926,
+       "axis": 1.794
+      },
+      "lines": 6.082,
+      "lattice": 0,
+      "onOct": 13.235,
+      "offOct": 27.58,
+      "offDenseOct": 19
+     },
+     "estuary": {
+      "n": 6835,
+      "denseCalls": 1,
+      "denseOct": 19,
+      "valleyOct": 0.914,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 7.688,
+      "octBy": {
+       "relief": 0.859,
+       "riverEdge": 0.055
+      },
+      "lines": 3.007,
+      "lattice": 0,
+      "onOct": 27.602,
+      "offOct": 26.688,
+      "offDenseOct": 19
+     },
+     "road(floor)": {
+      "n": 1193,
+      "denseCalls": 0.279,
+      "denseOct": 5.303,
+      "valleyOct": 4.555,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 5.395,
+      "octBy": {
+       "relief": 1,
+       "floorWidth": 0.8,
+       "plateau": 0.8,
+       "axis": 1.574,
+       "riverEdge": 0.381
+      },
+      "lines": 3.019,
+      "lattice": 0,
+      "onOct": 15.253,
+      "offOct": 27.555,
+      "offDenseOct": 19
+     },
+     "road(side)": {
+      "n": 25,
+      "denseCalls": 1,
+      "denseOct": 19,
+      "valleyOct": 1,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 8.08,
+      "octBy": {
+       "relief": 1
+      },
+      "lines": 4,
+      "lattice": 0,
+      "onOct": 28.08,
+      "offOct": 27.08,
+      "offDenseOct": 19
+     },
+     "pad": {
+      "n": 125,
+      "denseCalls": 1,
+      "denseOct": 19,
+      "valleyOct": 0.888,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 6.768,
+      "octBy": {
+       "relief": 0.888
+      },
+      "lines": 3.616,
+      "lattice": 0,
+      "onOct": 26.656,
+      "offOct": 25.768,
+      "offDenseOct": 19
+     },
+     "all": {
+      "n": 41208,
+      "denseCalls": 0.799,
+      "denseOct": 15.175,
+      "valleyOct": 4.008,
+      "padOct": 0,
+      "roadOct": 0,
+      "coastOct": 7.301,
+      "octBy": {
+       "floorWidth": 0.776,
+       "plateau": 0.776,
+       "axis": 1.515,
+       "relief": 0.755,
+       "riverEdge": 0.184
+      },
+      "lines": 2.671,
+      "lattice": 0,
+      "onOct": 26.484,
+      "offOct": 27.033,
+      "offDenseOct": 18.87
+     }
+    }
+   },
+   "off": {
+    "totals": {
+     "octaves": 27.52,
+     "lines": 0,
+     "denseCalls": 1,
+     "denseOctaves": 19,
+     "coastOctaves": 8.52
+    },
+    "stretches": [
+     {
+      "fromM": 0,
+      "n": 250,
+      "octaves": 28.008,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 500,
+      "n": 250,
+      "octaves": 29,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 1000,
+      "n": 250,
+      "octaves": 27.792,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 1500,
+      "n": 250,
+      "octaves": 27.04,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 2000,
+      "n": 250,
+      "octaves": 26.96,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 2500,
+      "n": 250,
+      "octaves": 27.856,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 3000,
+      "n": 250,
+      "octaves": 28.312,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 3500,
+      "n": 250,
+      "octaves": 28.872,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 4000,
+      "n": 250,
+      "octaves": 26.216,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 4500,
+      "n": 250,
+      "octaves": 29,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 5000,
+      "n": 250,
+      "octaves": 29,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 5500,
+      "n": 250,
+      "octaves": 26.344,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 6000,
+      "n": 250,
+      "octaves": 25,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 6500,
+      "n": 250,
+      "octaves": 27.224,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 7000,
+      "n": 250,
+      "octaves": 29,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 7500,
+      "n": 250,
+      "octaves": 25.192,
+      "lines": 0,
+      "denseCalls": 1
+     },
+     {
+      "fromM": 8000,
+      "n": 78,
+      "octaves": 25.949,
+      "lines": 0,
+      "denseCalls": 1
+     }
+    ]
+   },
+   "evaluationsOnOverOff": 0.645
+  },
+  "rows": {
+   "without": [
+    10,
+    10,
+    10,
+    10,
+    8.59,
+    8.11,
+    7.84,
+    7.57,
+    7.33,
+    7.09,
+    7,
+    7
+   ],
+   "withTable": [
+    10,
+    4,
+    4,
+    4,
+    2.59,
+    2.1100000000000003,
+    1.84,
+    1.5699999999999998,
+    1.33,
+    1.09,
+    1,
+    1
+   ],
+   "note": "valley noises (gradient octaves and line noises) a sample, by row of 100 points 4 m apart on the floor 900 m beyond the head of tide"
+  }
+ }
+}

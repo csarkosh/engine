@@ -12,6 +12,10 @@
     {
       "from": "tools/frame-budget/valley-routes.json",
       "to": "tools/frame-budget/valley-routes.json"
+    },
+    {
+      "from": "tools/frame-budget/valley-route-counts.json",
+      "to": "tools/frame-budget/valley-route-counts.json"
     }
   ],
   "steps": [
