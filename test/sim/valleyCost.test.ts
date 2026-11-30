@@ -114,7 +114,8 @@ describe("the cost of valleys", () => {
       count++;
     }
     // The channel's and the basin's noise (two octaves), the floor's (two) and, within the river's reach, its wander and its bed (one each): six; with the road inland the river is held off the road's side, which asks the floor's noise of that side (two more, only where the point is on the other side): at most eight.
-    expect(worstLines).toBeLessThanOrEqual(8);
+    // Nine since the river's riffles (one more 1-D noise, within the river's reach): six, eight with the road's hold on the far side and the riffles' noise, where the cut is.
+    expect(worstLines).toBeLessThanOrEqual(9);
     // Measured 0.65 a sample over this land, beside 1.03 gradient octaves (1.12 before the banks and the river's bends, the river's wander being one of them).
     expect(total / count).toBeGreaterThan(0.4);
     expect(total / count).toBeLessThan(1);

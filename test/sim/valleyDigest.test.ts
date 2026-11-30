@@ -121,12 +121,14 @@ describe("the pinned deck of a coast with valleys", () => {
  * Round 6 (the river's bed, `riverBedInto`; the plateau's wavelength 7 km -> 18 km, so the floor and the river's divides are in different places): the arithmetic digest `acc988d45c4f2252` -> `61bbdbd517fcb266` (the same
  * count: the floor beyond the head of tide and the river's cut are both in it), the sample's `0af9140dff7ff9f3` -> `6bef1543ea12f022` (bay `0f379c3cd17469db` -> `3645c79a88aef7b0`); the deck's are unmoved (neither the river
  * nor the plateau is near the highway).
+ * Round 7 (riffles and pools in the river's bed): the arithmetic digest `61bbdbd517fcb266` -> `1e4fe2a0330d7203` (the same count), the sample's `6bef1543ea12f022` -> `57226000682100c3` (bay `3645c79a88aef7b0` -> `6916dc6d3938cbe1`); the deck's
+ * are unmoved. The bed's own pin (`riverBed.test.ts`) is unmoved: the riffles and pools are laid over the level, not in it.
  * Round 5 (the pad's depth limit, `PAD_CUT_MAX` 35 m): the arithmetic digest is unmoved (the pad is not in it); the sample's moved (`6e2960b8f497708d` -> `0af9140dff7ff9f3`, bay `8d7fd44656665499` -> `0f379c3cd17469db`) and the deck's, because
  * the pad's cut (254 m deep in a canyon) is now held to 35 m, and 157 of 200 valleys have ground standing in the bend that the cone would have cut away; the pad is under the highway's corridor and the sample's points here are in its reach.
  */
 const PIN = {
-  arithmetic: { count: 107682, digest: "61bbdbd517fcb266" },
-  sample: { plain: { count: 28260, digest: "6bef1543ea12f022" }, bay: { count: 28260, digest: "3645c79a88aef7b0" } },
+  arithmetic: { count: 107682, digest: "1e4fe2a0330d7203" },
+  sample: { plain: { count: 28260, digest: "57226000682100c3" }, bay: { count: 28260, digest: "6916dc6d3938cbe1" } },
   deck: { plain: { count: 30480, digest: "fd49a40cb34c8b82" }, bay: { count: 30480, digest: "54746a7a008d2102" } },
 } as {
   arithmetic: { count: number; digest: string };

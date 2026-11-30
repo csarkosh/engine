@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "../../testing/timeLimit.js";
 import {
-  AXIS, HEAD_HALF, PRO, RIVER_BED, RIVER_CUT_FROM, RIVER_CUT_WHOLE, RIVER_DEPTH, RIVER_LATTICE, RIVER_PERSIST_CELLS, RIVER_SWALE, SHAPE,
-  axisInto, profileInto, riverBedInto, riverExtremaOf, riverReady, valleyInto, type Valley,
+  AXIS, FORM, HEAD_HALF, PRO, REACH, RIVER_BED, RIVER_POOL_SCOUR, RIVER_RIFFLE_RISE, RIVER_CUT_FROM, RIVER_CUT_WHOLE, RIVER_DEPTH, RIVER_LATTICE, RIVER_PERSIST_CELLS, RIVER_SWALE, SHAPE,
+  axisInto, profileInto, riverBedInto, riverExtremaOf, riverReachInto, riverReady, valleyInto, type Valley,
 } from "../../src/sim/valleys.js";
 import { loadValleyWorld, plain, rng, valleyOfWorld } from "../helpers/valleyWorld.js";
 
@@ -275,6 +275,117 @@ describe("the bed's lattice is made without a sample's registers", () => {
     expect(builds).toBeGreaterThan(5);
     expect(cold.valleys.riverBuildCounts().units).toBeGreaterThan(before.units);
   }, timeLimit(240_000));
+});
+
+describe("the bed's riffles and pools", () => {
+  /** The cut's centre at `s` of valley `v`, the stage run there (it leaves `SHAPE`, `FORM` and `REACH` for the point `off` metres from the centre). */
+  function at(v: Valley, s: number, off: number): { x: number; z: number } {
+    riverReady(v, s);
+    axisInto(v, s);
+    const x = v.cx + s;
+    const axis = AXIS.a;
+    valleyInto(v, x, axis, 400, 0, 100, 0, 0);
+    const z = axis + SHAPE.vc + off;
+    valleyInto(v, x, z, 400, 0, 100, 0, 0);
+    return { x, z };
+  }
+
+  it("raise the bed by a riffle's rise at most and lower it by a pool's scour at most, nothing above the head of tide's window or at a divide, and are both common", () => {
+    let riffles = 0;
+    let pools = 0;
+    let n = 0;
+    let atDivides = 0;
+    let highest = -Infinity;
+    let lowest = Infinity;
+    eachValley((v) => {
+      const head = headOf(v);
+      const rand = rng(v.salt ^ 0x77);
+      for (let i = 0; i < 300; i++) {
+        const s = head + 100 + rand() * 40000;
+        const off = (rand() - 0.5) * 20;
+        at(v, s, off);
+        expect(FORM.h).toBeGreaterThanOrEqual(0);
+        expect(FORM.h).toBeLessThanOrEqual(1);
+        const bf = FORM.bf;
+        highest = Math.max(highest, bf);
+        lowest = Math.min(lowest, bf);
+        if (FORM.riffle > 0.5) riffles++;
+        if (FORM.pool > 0.5) pools++;
+        n++;
+      }
+      // Under the river's window nothing; at a divide's control point nothing, to the bit.
+      at(v, head - 150, 0);
+      expect(FORM.bf).toBe(0);
+      riverReady(v, head + 1000);
+      for (let e = 0; e < v.river.extS.length && (v.river.extS[e] as number) < head + 60000; e += 2) {
+        const sd = head + Math.round(((v.river.extS[e] as number) - head) / RIVER_LATTICE) * RIVER_LATTICE;
+        at(v, sd, 0);
+        riverReachInto(v, sd);
+        expect(Math.abs(sd - REACH.dS)).toBeLessThan(1e-6);
+        // (The divide's bed is the lattice's own closed form, the spline's value there to rounding: the factor is its cube of a rounding.)
+        expect(FORM.h).toBeLessThan(1e-30);
+        expect(Math.abs(FORM.bf)).toBeLessThan(1e-30);
+        atDivides++;
+      }
+    });
+    expect(n).toBe(200 * 300);
+    expect(highest).toBeLessThanOrEqual(RIVER_RIFFLE_RISE + 1e-9);
+    expect(highest).toBeGreaterThan(0.5 * RIVER_RIFFLE_RISE);
+    expect(lowest).toBeGreaterThanOrEqual(-RIVER_POOL_SCOUR - 1e-9);
+    expect(lowest).toBeLessThan(-0.5 * RIVER_POOL_SCOUR);
+    // Both are common along the river's centre and neither is everywhere.
+    expect(riffles / n).toBeGreaterThan(0.03);
+    expect(riffles / n).toBeLessThan(0.5);
+    expect(pools / n).toBeGreaterThan(0.01);
+    expect(pools / n).toBeLessThan(0.5);
+    expect(atDivides).toBeGreaterThan(300);
+  }, timeLimit(120_000));
+
+  it("have exact derivatives in the sample, over the bed and its bank, up and down the river", () => {
+    const rand = rng(31);
+    const e = 1e-3;
+    let checked = 0;
+    let worst = 0;
+    eachValley((v, seed) => {
+      const head = headOf(v);
+      for (let i = 0; i < 40; i++) {
+        const s = head + 100 + rand() * 40000;
+        const off = (rand() - 0.5) * 60;
+        const { x, z } = at(v, s, off);
+        const here = world.sample(seed, x, z);
+        const dxFd = (world.sample(seed, x + e, z).h - world.sample(seed, x - e, z).h) / (2 * e);
+        const dzFd = (world.sample(seed, x, z + e).h - world.sample(seed, x, z - e).h) / (2 * e);
+        const errX = Math.abs(dxFd - here.dx) - 2e-5 * (1 + Math.abs(here.dx));
+        const errZ = Math.abs(dzFd - here.dz) - 2e-5 * (1 + Math.abs(here.dz));
+        worst = Math.max(worst, errX, errZ);
+        if (errX > 0 || errZ > 0) throw new Error(`valley ${v.k} of ${seed}: s ${s - head}: dx ${here.dx} against ${dxFd}, dz ${here.dz} against ${dzFd}`);
+        checked++;
+      }
+    });
+    expect(checked).toBe(200 * 40);
+  }, timeLimit(120_000));
+
+  it("leave every bank under the slope at which the engine paints rock (0.55), over 200 valleys and 40 km", () => {
+    let steepest = 0;
+    let sections = 0;
+    eachValley((v, seed) => {
+      const head = headOf(v);
+      const rand = rng(v.salt ^ 0x99);
+      for (let i = 0; i < 40; i++) {
+        const s = head + 100 + rand() * 40000;
+        const { x, z } = at(v, s, 0);
+        for (let off = -45; off <= 45; off += 1.5) {
+          const g = world.sample(seed, x, z + off);
+          steepest = Math.max(steepest, Math.hypot(g.dx, g.dz));
+        }
+        sections++;
+      }
+    });
+    expect(sections).toBe(200 * 40);
+    expect(steepest).toBeLessThan(0.55);
+    // Measured 0.46 before the pools and 0.51 with them (an outer bank, 1 in 3, a pool at its foot).
+    expect(steepest).toBeGreaterThan(0.3);
+  }, timeLimit(120_000));
 });
 
 /** Folds doubles into 64 bits, by their own bits (`valleyDigest.test.ts`'s). */

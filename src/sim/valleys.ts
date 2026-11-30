@@ -158,6 +158,20 @@ export const RIVER_JOIN_LEN = 500;
 export const RIVER_CUT_FROM = (RIVER_LATTICE_BACK - 2) * RIVER_LATTICE;
 export const RIVER_CUT_WHOLE = 200;
 
+/**
+ * Riffles and pools in the bed: a riffle (the bed `RIVER_RIFFLE_RISE` m higher) stands where the bend crosses over (a bend of under `RIVER_RIFFLE_BEND` of a full one) and a noise of `RIVER_RIFFLE_WAVELENGTH` m is
+ * between `RIVER_RIFFLE_LO` and `RIVER_RIFFLE_HI`; a pool (the bed up to `RIVER_POOL_SCOUR` m lower) at the apex of a bend, from a bend of `RIVER_POOL_BEND` of a full one to a full one, a scoop of the bed's own width centred half way to the outer bank. Both are weighted by the reach's stage factor (`riverReachInto`: 0 at a divide, 1 from `RIVER_HEAD_DROP` m of bed under it) and by the river's window above the head of tide, so
+ * that the water is never shallower than the riffle leaves it nor the bed under the river's own stage more than the scour deep: a riffle's water is 0.3 to 0.9 m deep (the stage `RIVER_STAGE` less the rise), and a pool's up to
+ * `RIVER_STAGE` plus the scour (2.1 m; 2.4 m in a slough, whose stage is `RIVER_POOL_STAGE`).
+ */
+export const RIVER_RIFFLE_RISE = 0.6;
+export const RIVER_POOL_SCOUR = 1.2;
+export const RIVER_RIFFLE_BEND = 0.35;
+export const RIVER_POOL_BEND = 0.4;
+export const RIVER_RIFFLE_WAVELENGTH = 160;
+export const RIVER_RIFFLE_LO = -0.05;
+export const RIVER_RIFFLE_HI = 0.3;
+export const RIVER_HEAD_DROP = 2;
 const RIVER_REACH_MAX = RIVER_BED_MID + RIVER_BED_VAR + RIVER_RUN_MAX + 2 * RIVER_EDGE_AMP;
 /**
  * The banks: each bank of the valley wanders by its own noise along the valley (one-dimensional: a value noise of `lineNoiseInto`, cheap, with exact derivatives). The
@@ -313,6 +327,7 @@ export const SALT_RELIEF = 0x7a17;
 export const SALT_BANK = 0x7a18;
 export const SALT_BANK_FLOOR = 0x7a19;
 export const SALT_BED = 0x7a1a;
+export const SALT_RIFFLE = 0x7a1c;
 /** Fixed first coordinate for the 1-D use of the noise: off-lattice on purpose, as the coast's and the road's. */
 export const LINE_X = 0.318;
 
@@ -479,6 +494,7 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_SALT_BANK: SALT_BANK,
   VALLEYS_SALT_BANK_FLOOR: SALT_BANK_FLOOR,
   VALLEYS_SALT_BED: SALT_BED,
+  VALLEYS_SALT_RIFFLE: SALT_RIFFLE,
   VALLEYS_SALT_LOOK: SALT_LOOK,
   VALLEYS_ROAD_OFF_K: ROAD_OFF_K,
   VALLEYS_ROAD_OFF_C: ROAD_OFF_C,
@@ -551,6 +567,14 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_RIVER_JOIN_LEN: RIVER_JOIN_LEN,
   VALLEYS_RIVER_CUT_FROM: RIVER_CUT_FROM,
   VALLEYS_RIVER_CUT_WHOLE: RIVER_CUT_WHOLE,
+  VALLEYS_RIVER_RIFFLE_RISE: RIVER_RIFFLE_RISE,
+  VALLEYS_RIVER_POOL_SCOUR: RIVER_POOL_SCOUR,
+  VALLEYS_RIVER_RIFFLE_BEND: RIVER_RIFFLE_BEND,
+  VALLEYS_RIVER_POOL_BEND: RIVER_POOL_BEND,
+  VALLEYS_RIVER_RIFFLE_WAVELENGTH: RIVER_RIFFLE_WAVELENGTH,
+  VALLEYS_RIVER_RIFFLE_LO: RIVER_RIFFLE_LO,
+  VALLEYS_RIVER_RIFFLE_HI: RIVER_RIFFLE_HI,
+  VALLEYS_RIVER_HEAD_DROP: RIVER_HEAD_DROP,
 };
 
 /**
@@ -981,6 +1005,8 @@ export type RiverBook = {
   extS: number[];
   extF: number[];
   extK: number[];
+  /** The bed's height (the spline's) at each extremum's control point, set when the unit that has it is made. */
+  extB: number[];
   cells: number;
   /** The lattice's control points, in blocks of `RIVER_BLOCK` indexed from `-RIVER_LATTICE_BACK`; a block or a point not made is NaN or absent. */
   blocks: (Float64Array | undefined)[];
@@ -998,7 +1024,7 @@ export function riverBuildCounts(): { cells: number; units: number; evals: numbe
 
 /** A new, empty book for a valley. */
 function newRiverBook(): RiverBook {
-  return { raw: [], extS: [], extF: [], extK: [], cells: 0, blocks: [] };
+  return { raw: [], extS: [], extF: [], extK: [], extB: [], cells: 0, blocks: [] };
 }
 
 /** The floor's extrema in scan cell `j`, as triples (s, height, kind). Written by the scan, so it writes `FLOOR`, `STEP`, `POS` and `NOISE`. */
@@ -1199,6 +1225,7 @@ function riverBuildUnit(v: Valley, m: number): void {
   riverTurn(v, iR, fdR);
   const tR = TURN.t;
   const eR = TURN.e;
+  book.extB[2 * m] = (2 * eR + 4 * tR) / 6;
   if (m === 0) {
     riverSetPoint(book, iR, tR);
     riverSetPoint(book, iR - 1, eR);
@@ -1228,6 +1255,7 @@ function riverBuildUnit(v: Valley, m: number): void {
   riverTurn(v, iL, fdL);
   const tL = TURN.t;
   const eL = TURN.e;
+  book.extB[2 * m - 2] = (2 * eL + 4 * tL) / 6;
   // The reach that drains inland: the running minimum from its divide to the sink.
   let cl = eL;
   riverSetPoint(book, iL, tL);
@@ -1250,7 +1278,9 @@ function riverBuildUnit(v: Valley, m: number): void {
   const eq = Math.min(cl, cr);
   riverSetPoint(book, iQ - 1, eq);
   riverSetPoint(book, iQ + 1, eq);
-  riverSetPoint(book, iQ, Math.min(eq, riverRaw(v, iQ, fdL)));
+  const bq = Math.min(eq, riverRaw(v, iQ, fdL));
+  riverSetPoint(book, iQ, bq);
+  book.extB[2 * m - 1] = (2 * eq + 4 * bq) / 6;
 }
 
 /** Makes the list of surviving extrema long enough that unit `m`'s right divide is in it (the list's `2 * m`th); false where the search's limit was reached first. */
@@ -1278,6 +1308,37 @@ export function riverReady(v: Valley, s: number): void {
   const i0 = Math.floor((s - sh) / RIVER_LATTICE) - 1;
   for (let k = 0; k < 4; k++) {
     if (Number.isNaN(riverPoint(book, i0 + k))) riverBuildUnit(v, riverUnitOf(v, i0 + k));
+  }
+}
+
+/**
+ * Where `riverReachInto` leaves the reach that holds `s`: `kind` 0 for the reach to the sea (R0, from the head of tide to the first divide), 1 for a reach that drains inland (from a divide down to a sink) and 2 for one that
+ * drains seaward (from a sink up to a divide); `n` its number (0 is R0); `dS`, `dB`, `dF` the divide's s, the bed's height there and the floor's; `qS`, `qB` the sink's s and the bed's height there (NaN in R0). A divide or a sink stands on its
+ * control point, `RIVER_LATTICE` m apart. Read at once.
+ */
+export const REACH = { n: 0, kind: 0, dS: 0, dB: 0, dF: 0, qS: NaN, qB: NaN };
+
+/**
+ * The reach that holds `s`, left in `REACH`. Reads what `riverReady` made for `s` (the divides and sinks about it and the bed's height at them) and writes nothing else.
+ */
+export function riverReachInto(v: Valley, s: number): void {
+  const book = v.river;
+  const sh = v.sb + v.le;
+  let n = 0;
+  while (n < book.extS.length && sh + riverIndexOf(v, book.extS[n] as number) * RIVER_LATTICE < s) n++;
+  const d = n % 2 === 0 ? n : n - 1;
+  REACH.n = n;
+  REACH.kind = n === 0 ? 0 : n % 2 === 1 ? 1 : 2;
+  REACH.dS = sh + riverIndexOf(v, book.extS[d] as number) * RIVER_LATTICE;
+  REACH.dB = book.extB[d] as number;
+  REACH.dF = book.extF[d] as number;
+  if (n === 0) {
+    REACH.qS = NaN;
+    REACH.qB = NaN;
+  } else {
+    const q = n % 2 === 1 ? n : n - 1;
+    REACH.qS = sh + riverIndexOf(v, book.extS[q] as number) * RIVER_LATTICE;
+    REACH.qB = book.extB[q] as number;
   }
 }
 
@@ -1358,7 +1419,7 @@ function holdInto(v: Valley, s: number, vc: number, vcD: number): void {
  */
 export const SHAPE = {
   vc: 0, vcD: 0, ao: 0, so: 1, aoDx: 0, aoDz: 1, hw: 0, hwD: 0, run: 0, runD: 0, tau: 0, tauDx: 0, tauDz: 0,
-  inner: 0, innerD: 0, b: 0, bD: 0, rk: 1, rkX: 0, rkZ: 0,
+  inner: 0, innerD: 0, b: 0, bD: 0, rk: 1, rkX: 0, rkZ: 0, kap: 0, kapD: 0, off: 0, offDx: 0, offDz: 1,
 };
 
 /** Where `riverWanderInto` leaves the river's centre line, held off the road's side, with its slope, and the bend's pieces. */
@@ -1459,6 +1520,11 @@ function riverShapeInto(v: Valley, s: number, vv: number, aD: number, x: number,
   SHAPE.tauDz = aoDz / run;
   SHAPE.inner = inner;
   SHAPE.innerD = innerD;
+  SHAPE.kap = kap;
+  SHAPE.kapD = kapD;
+  SHAPE.off = off;
+  SHAPE.offDx = so * aoDx;
+  SHAPE.offDz = so * aoDz;
   SHAPE.b = b;
   SHAPE.bD = bD;
   // The floor's relief returns outside the bank's top: 0 within `hw + run` of the centre, whole from `RIVER_RELIEF_RETURN` m beyond it.
@@ -1466,6 +1532,70 @@ function riverShapeInto(v: Valley, s: number, vv: number, aD: number, x: number,
   SHAPE.rk = STEP.v;
   SHAPE.rkX = STEP.d * (aoDx - hwD - runD);
   SHAPE.rkZ = STEP.d * aoDz;
+}
+
+/**
+ * Where `riverFormInto` leaves the bed's forms at a point: `bf` the metres the bed stands over the level (`B`) there, with its partials (`bfDx` along the valley, `bfDz` across it), `riffle` and `pool` their shares (0 to 1, for
+ * the paint and the water's depth) and `h` the reach's stage factor (0 at a divide, 1 from `RIVER_HEAD_DROP` m of bed under it) with its slope along the valley. Read at once.
+ */
+export const FORM = { bf: 0, bfDx: 0, bfDz: 0, riffle: 0, pool: 0, h: 0, hD: 0 };
+
+/**
+ * The bed's riffles and pools at the point `riverShapeInto` just left in `SHAPE` (s metres inland): a riffle where the bend crosses over and a noise is high, a pool on the outer half of the bed at a bend's apex (see
+ * `RIVER_RIFFLE_RISE`), weighted by the reach's stage factor and the river's window. `riverReady` has made the bed and `PRO` is the profile's at `s`. Writes `LINE`, `STEP`; leaves `REACH` and `FORM`.
+ */
+function riverFormInto(v: Valley, s: number): void {
+  riverReachInto(v, s);
+  smootherstepInto(0, 1, (REACH.dB - SHAPE.b) / RIVER_HEAD_DROP);
+  const hh = STEP.v;
+  const hhD = (-STEP.d * SHAPE.bD) / RIVER_HEAD_DROP;
+  const kap = SHAPE.kap;
+  const kapD = SHAPE.kapD;
+  const ak = kap < 0 ? -kap : kap;
+  const sk = kap < 0 ? -1 : 1;
+  // A riffle: not at a bend, where a noise is high.
+  lineNoiseInto(s / RIVER_RIFFLE_WAVELENGTH, v.salt ^ SALT_RIFFLE);
+  const n = LINE.v;
+  const nD = LINE.d / RIVER_RIFFLE_WAVELENGTH;
+  smootherstepInto(0, RIVER_RIFFLE_BEND, ak);
+  const straight = 1 - STEP.v;
+  const straightD = -STEP.d * sk * kapD;
+  smootherstepInto(RIVER_RIFFLE_LO, RIVER_RIFFLE_HI, n);
+  const high = STEP.v;
+  const highD = STEP.d * nD;
+  const riffle = straight * high;
+  const riffleD = straightD * high + straight * highD;
+  // A pool: at a bend's apex, on the outer half of the bed.
+  smootherstepInto(RIVER_POOL_BEND, 1, ak);
+  const pool = STEP.v;
+  const poolD = STEP.d * sk * kapD;
+  const hw = SHAPE.hw;
+  const u = SHAPE.off / hw;
+  const uDx = (SHAPE.offDx - (u * SHAPE.hwD)) / hw;
+  const uDz = SHAPE.offDz / hw;
+  // A scoop of the bed's own width, centred half way to the outer bank: its slope is under 1.875 `RIVER_POOL_SCOUR` over the bed's half-width.
+  const w = -sk * u - 0.5;
+  const wDx = -sk * uDx;
+  const wDz = -sk * uDz;
+  const aw = w < 0 ? -w : w;
+  const sw = w < 0 ? -1 : 1;
+  smootherstepInto(0, 1, aw);
+  const scoop = 1 - STEP.v;
+  const scoopDx = -STEP.d * sw * wDx;
+  const scoopDz = -STEP.d * sw * wDz;
+  const form = RIVER_RIFFLE_RISE * riffle - RIVER_POOL_SCOUR * pool * scoop;
+  const formDx = RIVER_RIFFLE_RISE * riffleD - RIVER_POOL_SCOUR * (poolD * scoop + pool * scoopDx);
+  const formDz = -RIVER_POOL_SCOUR * pool * scoopDz;
+  const win = PRO.wRiver;
+  const g = win * hh;
+  const gD = PRO.wRiverD * hh + win * hhD;
+  FORM.bf = g * form;
+  FORM.bfDx = gD * form + g * formDx;
+  FORM.bfDz = g * formDz;
+  FORM.riffle = riffle;
+  FORM.pool = pool * scoop;
+  FORM.h = hh;
+  FORM.hD = hhD;
 }
 
 /**
@@ -1649,7 +1779,11 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
       const innerD = SHAPE.innerD;
       smootherstepInto(0, 1, tau);
       const m = wcut * (1 - STEP.v);
-      carve(m, wcutD * (1 - STEP.v) - wcut * STEP.d * tauDx, -wcut * STEP.d * tauDz, SHAPE.b, SHAPE.bD, 0);
+      const mx = wcutD * (1 - STEP.v) - wcut * STEP.d * tauDx;
+      const mz = -wcut * STEP.d * tauDz;
+      // The bed's riffles and pools are laid over its level.
+      riverFormInto(v, s);
+      carve(m, mx, mz, SHAPE.b + FORM.bf, SHAPE.bD + FORM.bfDx, FORM.bfDz);
       // The gravel bar on the inside of a bend: a bump across the bank's run, as high as the bend is full.
       const p = (tau - RIVER_BAR_AT) / RIVER_BAR_HALF;
       const ap = p < 0 ? -p : p;
