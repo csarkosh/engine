@@ -303,11 +303,41 @@ export function engineLoadManifest(options, decoders) {
   };
 }
 
+/** The game's service worker's entry (`src/sw/worker.ts`), which the build emits as `sw.js`. */
+const SW_ENTRY = fileURLToPath(new URL('src/sw/worker.ts', ENGINE));
+
+/**
+ * Emits the game's service worker (`src/sw/worker.ts`) as `sw.js` at the base, unhashed, so the page can register
+ * it at one address that every deploy replaces. It is built as a classic script, which every browser with service
+ * workers runs, not a module: the worker's code is its entry and one module only it imports, so its chunk imports
+ * and exports nothing, and a build where it would fails. The load manifest leaves it out. A development server
+ * builds none.
+ *
+ * @returns {import("vite").Plugin}
+ */
+export function engineServiceWorker() {
+  return {
+    name: 'engine-service-worker',
+    apply: 'build',
+    buildStart() {
+      this.emitFile({ type: 'chunk', id: SW_ENTRY, fileName: 'sw.js' });
+    },
+    generateBundle(_output, bundle) {
+      const sw = bundle['sw.js'];
+      if (sw === undefined || sw.type !== 'chunk') this.error('engine-service-worker: the build emitted no sw.js');
+      else if (sw.imports.length > 0 || sw.dynamicImports.length > 0 || sw.exports.length > 0) {
+        this.error(`engine-service-worker: sw.js must be a classic script, but it imports ${[...sw.imports, ...sw.dynamicImports].join(', ') || 'nothing'} and exports ${sw.exports.join(', ') || 'nothing'}`);
+      }
+    },
+  };
+}
+
 /**
  * The engine's part of a game's Vite config.
  *
  * @param {{ loadManifest?: { loadSet?: { low?: string[], medium?: string[], high?: string[] } } }} [options]
- *   `loadManifest` adds the load manifest plugin; without it the preset is exactly what it was.
+ *   `loadManifest` adds the load manifest plugin and the game's service worker (`sw.js`); without it the preset
+ *   is exactly what it was.
  * @returns {import("vite").UserConfig}
  */
 export function enginePreset(options) {
@@ -328,6 +358,6 @@ export function enginePreset(options) {
     optimizeDeps: { exclude: ['@csarkosh/engine'] },
     // And vitest, which leaves an installed package's modules untransformed, transforms the engine's.
     test: { server: { deps: { inline: [/@csarkosh\/engine/] } } },
-    plugins: [enginePublic(asked ? { decoderFiles: decoders } : undefined), engineCodeAhead(), ...(asked ? [engineLoadManifest(options.loadManifest, decoders)] : [])],
+    plugins: [enginePublic(asked ? { decoderFiles: decoders } : undefined), engineCodeAhead(), ...(asked ? [engineLoadManifest(options.loadManifest, decoders), engineServiceWorker()] : [])],
   };
 }
