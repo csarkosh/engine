@@ -44,7 +44,7 @@ import { NO_FEATURE_MASK, type FeatureMask } from "./features.js";
 import { beachTunables, resolveShape } from "./beach.js";
 import { bayMaskInto, BAY, beachShapeInto, SHAPE_HI, SHAPE_LO, SHAPED } from "./beachShape.js";
 import {
-  CHANNEL_REACH, LOOK, LOOK_LIFT, LOOK_MASK, LOOK_STAMP, ROAD, ROADED, PADDED, PAD_REACH, PAD_WEST, padInto, roadInto, roadStageInto, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, lookInto, lookMaskInto, makeValley, riverPointInto, riverProfileInto, riverReachesIn, estuaryProfileInto, riverEdgeAt, ESTUARY, RIVER_POINT, RIVER_PROFILE, type RiverReach, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
+  BASIN_RUN, CHANNEL_FLAT, CHANNEL_REACH, LOOK, LOOK_LIFT, LOOK_MASK, LOOK_STAMP, ROAD, ROADED, PADDED, PAD_REACH, PAD_WEST, padInto, roadInto, roadStageInto, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, lookInto, lookMaskInto, makeValley, riverPointInto, riverProfileInto, riverReachesIn, estuaryProfileInto, riverEdgeAt, ESTUARY, RIVER_POINT, RIVER_PROFILE, type RiverReach, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
   type ResolvedValleys, type Valley, type ValleyOptions,
 } from "./valleys.js";
 import { MOUTH_HALF } from "./valleyCalm.js";
@@ -1108,6 +1108,62 @@ export function riverProfileAt(seed: number, k: number, x: number): typeof RIVER
   if (options === null) return null;
   const valley = valleyRecord(seed, k, options);
   return riverProfileInto(valley, x - valley.cx) ? RIVER_PROFILE : null;
+}
+
+/**
+ * The estuary of valley `k` at one world `x`, as the ribbon's section is made of it (`estuaryProfileInto`), for a game to lay a quay line on the water's edge.
+ * `axisZ` and `axisDz` the valley's axis z and slope, `floor` the floor's height, `level` the water's (the sea's: 0), `basin` and `channel` the weights of the basin's and the dredged channel's carves (0 to 1),
+ * `river` the river's window (0 below the head of tide). On each bank (P the +z side, M the -z): `basinHalf` the basin's flat half-width (m from the axis; 0 where the basin is not carved), `channelFlat` and
+ * `channelHalf` the channel's flat and its whole reach (0 where it is not carved). The carves rise over `BASIN_RUN` m beyond the basin's flat and over the rest of the channel's reach, so the waterline lies
+ * between `wet` (water inside it, whatever the bank's relief: the larger of the basin's flat and the channel's flat) and `dry` (none beyond it: the larger of the basin's flat plus `basinRun` and the channel's reach).
+ * `narrowsX` and `headX` are the world x of the narrows (the highway's) and of the head of tide, `x` the station. Read at once.
+ */
+export type EstuaryAt = {
+  x: number; k: number; axisZ: number; axisDz: number; floor: number; level: number; basin: number; channel: number; river: number; basinRun: number;
+  basinHalfP: number; basinHalfM: number; channelFlatP: number; channelFlatM: number; channelHalfP: number; channelHalfM: number;
+  wetP: number; wetM: number; dryP: number; dryM: number; narrowsX: number; headX: number;
+};
+const ESTUARY_AT: EstuaryAt = {
+  x: 0, k: 0, axisZ: 0, axisDz: 0, floor: 0, level: SEA_LEVEL, basin: 0, channel: 0, river: 0, basinRun: BASIN_RUN,
+  basinHalfP: 0, basinHalfM: 0, channelFlatP: 0, channelFlatM: 0, channelHalfP: 0, channelHalfM: 0,
+  wetP: 0, wetM: 0, dryP: 0, dryM: 0, narrowsX: 0, headX: 0,
+};
+
+/**
+ * The estuary of valley `k` at world `x` (`EstuaryAt`), or null seaward of the coast line's channel (`CHANNEL_SEA` m out) or where the registered place has no valleys; the same record each time, read at once.
+ * What `riverProfileAt` is for the river: the numbers the ribbon's water and the sea's yielding are made of, so that a quay line follows the ribbon's waterline.
+ */
+export function estuaryProfileAt(seed: number, k: number, x: number): EstuaryAt | null {
+  const options = valleyOptions;
+  if (options === null) return null;
+  const valley = valleyRecord(seed, k, options);
+  if (!estuaryProfileInto(valley, x - valley.cx)) return null;
+  const e = ESTUARY_AT;
+  e.x = x;
+  e.k = k;
+  e.axisZ = ESTUARY.a;
+  e.axisDz = ESTUARY.aD;
+  e.floor = ESTUARY.fl;
+  e.basin = ESTUARY.basin;
+  e.channel = ESTUARY.chan;
+  e.river = ESTUARY.river;
+  const hasBasin = ESTUARY.basin > 0;
+  const hasChannel = ESTUARY.chan > 0;
+  e.basinHalfP = hasBasin ? ESTUARY.wbP : 0;
+  e.basinHalfM = hasBasin ? ESTUARY.wbM : 0;
+  e.channelFlatP = hasChannel ? CHANNEL_FLAT * ESTUARY.kcP : 0;
+  e.channelFlatM = hasChannel ? CHANNEL_FLAT * ESTUARY.kcM : 0;
+  e.channelHalfP = hasChannel ? CHANNEL_REACH * ESTUARY.kcP : 0;
+  e.channelHalfM = hasChannel ? CHANNEL_REACH * ESTUARY.kcM : 0;
+  e.wetP = e.basinHalfP > e.channelFlatP ? e.basinHalfP : e.channelFlatP;
+  e.wetM = e.basinHalfM > e.channelFlatM ? e.basinHalfM : e.channelFlatM;
+  const outerP = hasBasin ? e.basinHalfP + BASIN_RUN : 0;
+  const outerM = hasBasin ? e.basinHalfM + BASIN_RUN : 0;
+  e.dryP = outerP > e.channelHalfP ? outerP : e.channelHalfP;
+  e.dryM = outerM > e.channelHalfM ? outerM : e.channelHalfM;
+  e.narrowsX = valley.cx + valley.sb;
+  e.headX = valley.cx + valley.sb + valley.le;
+  return e;
 }
 
 /** `TerrainVariant.river` where valleys are on: what a ribbon is made from. */

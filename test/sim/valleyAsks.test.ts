@@ -3,7 +3,9 @@ import { timeLimit } from "../../testing/timeLimit.js";
 import type { CoastOverlay } from "../../src/sim/olympic.js";
 import { loadValleyWorld, plain, rng } from "../helpers/valleyWorld.js";
 
-/** The reads a game with valleys asked of the engine: the natural ground (`valleyGroundAt`). */
+/**
+ * The reads a game with valleys asked of the engine: the natural ground (`valleyGroundAt`) and the estuary's profile (`estuaryProfileAt`).
+ */
 const SEEDS = [20261121, 7, 42, 99];
 const KS = [-1, 0, 1, 2];
 
@@ -80,4 +82,92 @@ describe("valleyGroundAt", () => {
       }
     }
   }, timeLimit(60_000));
+});
+
+describe("estuaryProfileAt", () => {
+  it("is null with no valleys and seaward of the channel, and is the ribbon's estuary station field for field", async () => {
+    const off = await loadValleyWorld(plain());
+    expect(off.olympic.estuaryProfileAt(7, 0, 500)).toBeNull();
+    const world = await loadValleyWorld(plain({ valleys: {} }));
+    const o = world.olympic;
+    const hooks = world.variant.river as NonNullable<typeof world.variant.river>;
+    let stations = 0;
+    for (const seed of SEEDS) {
+      for (const k of KS) {
+        const v = hooks.valley(seed, k);
+        expect(o.estuaryProfileAt(seed, k, v.cx - 600)).toBeNull();
+        const rand = rng(seed ^ (k * 977));
+        for (let n = 0; n < 40; n++) {
+          const x = v.cx + v.sb - 200 + rand() * (v.le + 400);
+          const want = hooks.estuary(seed, k, x);
+          const got = o.estuaryProfileAt(seed, k, x);
+          if (want === null) { expect(got).toBeNull(); continue; }
+          const g = got as NonNullable<typeof got>;
+          expect(g.axisZ).toBe(want.a);
+          expect(g.axisDz).toBe(want.aD);
+          expect(g.floor).toBe(want.fl);
+          expect(g.basin).toBe(want.basin);
+          expect(g.channel).toBe(want.chan);
+          expect(g.river).toBe(want.river);
+          expect(g.basinHalfP).toBe(want.basin > 0 ? want.wbP : 0);
+          expect(g.basinHalfM).toBe(want.basin > 0 ? want.wbM : 0);
+          expect(g.channelHalfP).toBe(want.chan > 0 ? 60 * want.kcP : 0);
+          expect(g.channelHalfM).toBe(want.chan > 0 ? 60 * want.kcM : 0);
+          expect(g.narrowsX).toBe(v.cx + v.sb);
+          expect(g.headX).toBe(v.cx + v.sb + v.le);
+          expect(g.level).toBe(0);
+          expect(g.wetP).toBeLessThanOrEqual(g.dryP);
+          expect(g.wetM).toBeLessThanOrEqual(g.dryM);
+          stations++;
+        }
+      }
+    }
+    expect(stations).toBeGreaterThan(400);
+  }, timeLimit(60_000));
+
+  it("brackets the ribbon's own waterline: the water's edge on each bank lies between wet and dry, and the ground inside wet is under the sea's level", async () => {
+    const world = await loadValleyWorld(plain({ valleys: {} }));
+    const o = world.olympic;
+    const { RIBBON_LEVELS, ribbonCell, ribbonColumns, ribbonStations } = await import("../../src/game/riverRibbon.js");
+    const hooks = world.variant.river as NonNullable<typeof world.variant.river>;
+    let waterlines = 0;
+    let worstOut = 0;
+    let wetUnder = 0;
+    for (const seed of SEEDS) {
+      for (const k of KS) {
+        const v = hooks.valley(seed, k);
+        const rand = rng(seed ^ (k * 31));
+        for (let n = 0; n < 10; n++) {
+          const x = v.cx + v.sb + 360 + rand() * Math.max(v.le - 520, 1);
+          const i = Math.floor(x / (RIBBON_LEVELS[0]?.cell as number));
+          const arrays = ribbonCell(hooks, seed, k, 0, i);
+          if (arrays === null) continue;
+          const columns = ribbonColumns(0);
+          const j = Math.floor(rand() * ribbonStations(0));
+          // The road inland keeps to one bank, whose corridor stands over the estuary's bank near the mouth: the other is read.
+          const bank = v.side > 0 ? -1 : 1;
+          const c = bank > 0 ? columns - 2 : 1;
+          const at = j * columns + c;
+          const px = arrays.positions[3 * at] as number;
+          const pz = arrays.positions[3 * at + 2] as number;
+          if (pz === 0) continue;
+          const p = o.estuaryProfileAt(seed, k, px) as NonNullable<ReturnType<typeof o.estuaryProfileAt>>;
+          const off = bank > 0 ? pz - p.axisZ : p.axisZ - pz;
+          const wet = bank > 0 ? p.wetP : p.wetM;
+          const dry = bank > 0 ? p.dryP : p.dryM;
+          // The ribbon's waterline columns carry an overhang under the ground (RIBBON_OVERHANG_ESTUARY: up to 8 m).
+          expect(off).toBeGreaterThan(wet - 8);
+          expect(off).toBeLessThan(dry + 8);
+          worstOut = Math.max(worstOut, off - dry, wet - off);
+          // Inside the basin's flat, the ground is under the sea.
+          const probe = o.valleyGroundAt(seed, px, p.axisZ + bank * 0.5 * wet);
+          if (probe.h < 0) wetUnder++;
+          waterlines++;
+        }
+      }
+    }
+    expect(waterlines).toBeGreaterThan(60);
+    expect(wetUnder).toBeGreaterThan(0.9 * waterlines);
+    console.log(`estuaryProfileAt: ${waterlines} waterlines bracketed, worst outside the bracket ${worstOut.toFixed(2)} m, ${wetUnder} half-wet probes under the sea`);
+  }, timeLimit(120_000));
 });
