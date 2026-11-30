@@ -31,6 +31,8 @@ export function loadPlan(manifest: LoadManifest, tier: QualityTier, held: Readon
 export interface DownloadMeter {
   /** Records that `bytes` of the file at `path` have arrived so far (a running total, not a step); ignored for a path outside the plan, capped at the file's size, and never moves back. */
   received(path: string, bytes: number): void;
+  /** Marks the file at `path` fully received, for a stream whose counted bytes fall short of its built size. */
+  complete(path: string): void;
   /** The bytes arrived over all the plan's files, and the plan's total. */
   view(): { loaded: number; total: number };
 }
@@ -48,6 +50,10 @@ export function createDownloadMeter(plan: LoadPlan): DownloadMeter {
       if (next <= before) return;
       got.set(path, next);
       loaded += next - before;
+    },
+    complete(path) {
+      const size = plan.files.get(path);
+      if (size !== undefined) this.received(path, size);
     },
     view: () => ({ loaded, total: plan.total }),
   };

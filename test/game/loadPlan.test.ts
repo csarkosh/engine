@@ -46,4 +46,11 @@ describe("download meter", () => {
     meter.received("a", 10);
     expect(meter.view()).toEqual({ loaded: 30, total: 30 });
   });
+  it("reaches the whole file when a stream is marked complete", () => {
+    const meter = createDownloadMeter(loadPlan(manifest(), "medium", new Set()));
+    meter.received("b", 7);
+    meter.complete("b");
+    meter.complete("nope");
+    expect(meter.view().loaded).toBe(20);
+  });
 });
