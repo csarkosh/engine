@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { timeLimit } from "../../testing/timeLimit.js";
-import { loadValleyWorld, plain, rng } from "../helpers/valleyWorld.js";
+import { loadValleyWorld, plain, rng, valleyOfWorld } from "../helpers/valleyWorld.js";
 
 /**
  * What a ground sample pays for the valleys: gradient-noise evaluations (octaves), counted at the one function that makes the valleys' noise,
@@ -148,4 +148,37 @@ describe("the cost of valleys", () => {
     expect(landTotal / land).toBeGreaterThan(0.8);
     expect(landTotal / land).toBeLessThan(1.5);
   }, timeLimit(120_000));
+
+  it("adds no noise to a sample for the river's bed (the spline reads four control points), and makes the bed in a few thousand evaluations of the floor when first asked, a cell and a unit a divide after", () => {
+    const head = (v: { sb: number; le: number }): number => v.sb + v.le;
+    let firstEvals = 0;
+    let firstCells = 0;
+    let driveUnits = 0;
+    let driveCells = 0;
+    let n = 0;
+    for (const seed of [20261121, 7, 42, 1, 99]) {
+      for (const k of [0, 1, -1, 2]) {
+        const v = valleyOfWorld(on, seed, k);
+        const c0 = on.valleys.riverBuildCounts();
+        on.valleys.riverReady(v, head(v) + 1000);
+        const c1 = on.valleys.riverBuildCounts();
+        // The first ask of a valley's river: the persistence window's cells, the head's unit, and each unit costs the floor's height once a control point.
+        expect(c1.units - c0.units).toBe(1);
+        firstEvals = Math.max(firstEvals, c1.evals - c0.evals);
+        firstCells = Math.max(firstCells, c1.cells - c0.cells);
+        // A drive up 30 km of it: the cells and units it makes beyond the first.
+        for (let s = head(v) + 1000; s < head(v) + 30000; s += 20) on.valleys.riverReady(v, s);
+        const c2 = on.valleys.riverBuildCounts();
+        driveUnits = Math.max(driveUnits, c2.units - c1.units);
+        driveCells = Math.max(driveCells, c2.cells - c1.cells);
+        n++;
+      }
+    }
+    expect(n).toBe(20);
+    // Measured: 5 to 9 cells (scans of 361 evaluations each) and up to 5700 evaluations the first ask, about 0.1 ms and 2 ms at worst; to 30 km at most 5 cells more and 2 units.
+    expect(firstCells).toBeLessThanOrEqual(10);
+    expect(firstEvals).toBeLessThan(7000);
+    expect(driveCells).toBeLessThanOrEqual(6);
+    expect(driveUnits).toBeLessThanOrEqual(3);
+  }, timeLimit(60_000));
 });

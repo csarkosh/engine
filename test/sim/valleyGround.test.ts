@@ -457,7 +457,9 @@ describe("the estuary and the valley, measured", () => {
       // length now 800 to 1100 m and the flats given their fall and relief. Valley 0 is a harbour: its estuary 660 m longer (1460 to 1760 m from the narrows to the head of tide, which
       // was 0.9 to 1.2 km before the harbour, and 1.1 to 1.5 with the first 250 m), so that a quay's 450 m of straight bank stands between its opening and the taper of its head (480 m).
       expect(c.lenFromNarrows).toBeGreaterThan(1400);
-      expect(c.lenFromNarrows).toBeLessThan(1900);
+      // The river's channel now runs on into the estuary, under the sea to about 220 m inland of the head of tide (its bed rises 1 m in 100 from 1.2 m under the sea at 100 m inland of it): the first dry point on the axis was
+      // under 1900 m from the narrows before, and is under 2100 now (the upper bound moved by those 200 m: the one bound of this test that did).
+      expect(c.lenFromNarrows).toBeLessThan(2100);
       expect(c.minBed).toBeLessThan(-6.9);
       expect(c.minBed).toBeGreaterThan(-7.1);
       expect(c.waterMean).toBeGreaterThan(170);

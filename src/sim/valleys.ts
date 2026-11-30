@@ -70,7 +70,7 @@ export const FLOOR_GRADE = 0.005;
 export const FLOOR_KNEE = 100;
 export const PLATEAU_MID = 55;
 export const PLATEAU_AMP = 25;
-export const PLATEAU_WAVELENGTH = 7000;
+export const PLATEAU_WAVELENGTH = 18000;
 export const PLATEAU_BLEND = 8000;
 /** Where the body of the valley begins along its axis, as a window rising from `sb - BODY_FROM` to `sb - BODY_TO` (m from the coast line, `sb` the highway's offset). */
 export const BODY_FROM = 100;
@@ -89,7 +89,7 @@ export const CHANNEL_REACH = 60;
 export const BASIN_DEPTH = -5;
 export const BASIN_RUN = 32;
 /**
- * The river's channel above the head of tide: a cut `RIVER_DEPTH` m under the floor's own ground, wandering by `RIVER_WANDER` of the floor's half-width
+ * The river's channel above the head of tide: a cut carved down to the river's own bed (`riverBedInto`: `RIVER_DEPTH` m under the floor, its swale `RIVER_SWALE` m at a divide), wandering by `RIVER_WANDER` of the floor's half-width
  * across it with a noise of this wavelength. Its bed's half-width is `RIVER_BED_MID` plus or minus `RIVER_BED_VAR` m by a noise of `RIVER_BED_WAVELENGTH` m,
  * and its banks rise 1 in `RIVER_BANK_MID` (plus or minus `RIVER_BANK_VAR`, the wider bed the steeper): the outside of a bend, where the wander's curvature
  * (a bend of `RIVER_BEND` per metre is a full one) turns that bank's side, is cut to 1 in `RIVER_BANK_CUT`, and the inside lies back to 1 in
@@ -119,7 +119,46 @@ export const RIVER_EDGE_WAVELENGTH = 40;
 /** The farthest a river's cut reaches from its own centre line (m): the widest bed and the longest bank's run. */
 /** The wander's second derivative in `s` per unit of `t`, over a full bend's: the factor `kap` is scaled by. */
 const BEND_K = 1 / (RIVER_WAVELENGTH * RIVER_WAVELENGTH * RIVER_BEND);
-const RIVER_REACH_MAX = RIVER_BED_MID + RIVER_BED_VAR + RIVER_DEPTH * RIVER_BANK_BAR * RIVER_PEAK + 2 * RIVER_EDGE_AMP;
+/**
+ * The river's bed is a level of its own (`riverBedInto`), so the cut's depth under the floor is not `RIVER_DEPTH` everywhere: where the bed has been carried through a hump of the floor it is deeper (by up to the
+ * hump's height, `RIVER_DIVIDE_MIN`), and a bank's run follows its depth (never under `RIVER_RUN_DEPTH_MIN` m of it, softly over `RIVER_RUN_SOFT`), but is held to `RIVER_RUN_MAX` m (softly, over `RIVER_RUN_LEN_SOFT`)
+ * so that the cut's reach is bounded: a bank whose run is held is steeper than its 1 in k, by less than the rock threshold at the depth the floor allows.
+ * The wander is held to the axis at the head of tide: its share of the floor's half-width is `RIVER_WANDER_HEAD` there and `RIVER_WANDER` from `RIVER_HOLD` m inland of it. The floor's relief returns to
+ * the banks over `RIVER_RELIEF_RETURN` m outside them (so that the carve stands on the floor's smooth body; it is under `RIVER_HOLD_EXTRA`, so that the river's reach holds it).
+ */
+export const RIVER_WANDER_HEAD = 0.04;
+export const RIVER_HOLD = 600;
+export const RIVER_RUN_DEPTH_MIN = 0.3;
+export const RIVER_RUN_SOFT = 0.4;
+export const RIVER_RUN_MAX = 60;
+export const RIVER_RUN_LEN_SOFT = 4;
+export const RIVER_RELIEF_RETURN = 36;
+/** The scan: from `RIVER_SCAN_FROM` m inland of the head of tide, every `RIVER_SCAN` m, a cell being `RIVER_CELL_STEPS` of them. */
+export const RIVER_SCAN = 50;
+export const RIVER_SCAN_FROM = 300;
+/** The halvings with which an extremum is found between two steps of the scan. */
+export const RIVER_BISECT = 40;
+/** The drop (m) an extremum of the floor must have to be a divide or a sink; the plateau wavelengths either side of an extremum that its persistence reads; the most cells the search for the next one goes on for. */
+export const RIVER_DIVIDE_MIN = 4;
+export const RIVER_PERSIST_CELLS = 4;
+export const RIVER_CELLS_MAX = 16;
+const RIVER_CELL_STEPS = Math.floor(PLATEAU_WAVELENGTH / RIVER_SCAN);
+/** The lattice: its spacing (m), how many points it has under the head of tide, and its block's size. */
+export const RIVER_LATTICE = 40;
+export const RIVER_LATTICE_BACK = 10;
+export const RIVER_BLOCK = 128;
+/** The river's depth under the floor at a divide (a swale, m) and the metres of floor under the divide at which it has its full `RIVER_DEPTH`. */
+export const RIVER_SWALE = 0.4;
+export const RIVER_CHANNEL_HEAD = 1.5;
+/** The head's join: in R0 the bed's ceiling is a line that rises `RIVER_JOIN_GRADE` per metre to `RIVER_JOIN_BED` m (under the sea) at `HEAD_HALF` m inland of the head of tide, and inland of that the bed stands the extra depth under the floor that this leaves there, fading over `RIVER_JOIN_LEN` m. */
+export const RIVER_JOIN_BED = -1.2;
+export const RIVER_JOIN_GRADE = 0.01;
+export const RIVER_JOIN_LEN = 500;
+/** The river's carve begins this many metres short of the head of tide (the bed's lattice begins 8 points before it) and is whole from `RIVER_CUT_WHOLE` m short of it. */
+export const RIVER_CUT_FROM = (RIVER_LATTICE_BACK - 2) * RIVER_LATTICE;
+export const RIVER_CUT_WHOLE = 200;
+
+const RIVER_REACH_MAX = RIVER_BED_MID + RIVER_BED_VAR + RIVER_RUN_MAX + 2 * RIVER_EDGE_AMP;
 /**
  * The banks: each bank of the valley wanders by its own noise along the valley (one-dimensional: a value noise of `lineNoiseInto`, cheap, with exact derivatives). The
  * dredged channel's reach and flat, and the estuary basin's half-width, take a noise whose lattice is `BANK_CHANNEL_WAVELENGTH` m (its waves 300 and 150 m long, two octaves) of
@@ -489,6 +528,29 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_RIVER_OCTAVES: RIVER_OCTAVES,
   VALLEYS_RELIEF_OCTAVES: RELIEF_OCTAVES,
   VALLEYS_SPAN_BISECT: SPAN_BISECT,
+  VALLEYS_RIVER_WANDER_HEAD: RIVER_WANDER_HEAD,
+  VALLEYS_RIVER_HOLD: RIVER_HOLD,
+  VALLEYS_RIVER_RUN_DEPTH_MIN: RIVER_RUN_DEPTH_MIN,
+  VALLEYS_RIVER_RUN_MAX: RIVER_RUN_MAX,
+  VALLEYS_RIVER_RUN_LEN_SOFT: RIVER_RUN_LEN_SOFT,
+  VALLEYS_RIVER_RUN_SOFT: RIVER_RUN_SOFT,
+  VALLEYS_RIVER_RELIEF_RETURN: RIVER_RELIEF_RETURN,
+  VALLEYS_RIVER_SCAN: RIVER_SCAN,
+  VALLEYS_RIVER_SCAN_FROM: RIVER_SCAN_FROM,
+  VALLEYS_RIVER_BISECT: RIVER_BISECT,
+  VALLEYS_RIVER_DIVIDE_MIN: RIVER_DIVIDE_MIN,
+  VALLEYS_RIVER_PERSIST_CELLS: RIVER_PERSIST_CELLS,
+  VALLEYS_RIVER_CELLS_MAX: RIVER_CELLS_MAX,
+  VALLEYS_RIVER_LATTICE: RIVER_LATTICE,
+  VALLEYS_RIVER_LATTICE_BACK: RIVER_LATTICE_BACK,
+  VALLEYS_RIVER_BLOCK: RIVER_BLOCK,
+  VALLEYS_RIVER_SWALE: RIVER_SWALE,
+  VALLEYS_RIVER_CHANNEL_HEAD: RIVER_CHANNEL_HEAD,
+  VALLEYS_RIVER_JOIN_BED: RIVER_JOIN_BED,
+  VALLEYS_RIVER_JOIN_GRADE: RIVER_JOIN_GRADE,
+  VALLEYS_RIVER_JOIN_LEN: RIVER_JOIN_LEN,
+  VALLEYS_RIVER_CUT_FROM: RIVER_CUT_FROM,
+  VALLEYS_RIVER_CUT_WHOLE: RIVER_CUT_WHOLE,
 };
 
 /**
@@ -558,6 +620,8 @@ export type Valley = {
   readonly deck: number;
   /** The road inland's table of knots (`roadInto`): chunks made when first asked. */
   readonly roadTable: (Float64Array | undefined)[];
+  /** The river's bed above the head of tide (`riverReady`, `riverBedInto`): the floor's extrema and the lattice's points, made when first asked. */
+  readonly river: RiverBook;
   /** Where the coast highway's bridge begins and ends: set once, when the valley is made, by the coast that knows the ground along the highway. */
   span: Span | null;
 };
@@ -595,6 +659,7 @@ export function makeValley(seed: number, k: number, z: number, cx: number, sb: n
     flats: r.flats,
     deck: r.deck,
     roadTable: [],
+    river: newRiverBook(),
     span: null,
   };
 }
@@ -857,7 +922,21 @@ export function profileInto(v: Valley, s: number): void {
   PRO.ws = sideBase * sideK;
   PRO.wsD = WS_PER_WF * wfD * sideK + sideBase * sideKD;
 
-  // The floor's height: the flats to the head of tide, the climb from it (its corner rounded), the plateau over it.
+  floorHeightInto(v, s);
+  PRO.fl = FLOOR.h;
+  PRO.flD = FLOOR.d;
+}
+
+/** Where `floorHeightInto` leaves the floor's height and its slope along the valley. Read at once. */
+const FLOOR = { h: 0, d: 0 };
+
+/**
+ * The floor's height at `s` metres inland of the coast line, left in `FLOOR` with its slope: the flats to the head of tide, the climb from it (its corner rounded), the plateau over it.
+ * `profileInto`'s `fl` and `flD`, and the river's bed is made of it (it writes `STEP`, `POS` and `NOISE`, and no other register).
+ */
+function floorHeightInto(v: Valley, s: number): void {
+  const sigma = s - v.sb;
+  const head = v.le;
   smoothPosInto(sigma - head, FLOOR_KNEE);
   const clim = v.flats + FLOOR_GRADE * POS.v;
   const climD = FLOOR_GRADE * POS.d;
@@ -873,10 +952,360 @@ export function profileInto(v: Valley, s: number): void {
     fl = clim + toPlateau * (plateau - clim);
     flD = climD * (1 - toPlateau) + toPlateauD * (plateau - clim) + toPlateau * plateauD;
   }
-  PRO.fl = fl;
-  PRO.flD = flD;
+  FLOOR.h = fl;
+  FLOOR.d = flD;
 }
 
+
+// ---- The river's bed: a level along the valley ------------------------------------------------------
+/**
+ * The river's own bed `B(s)`, a smooth profile along the valley that the cut is carved down to (it is not "the floor less 2.2 m": the floor's height carries humps and pits that no level can sit in).
+ * It is a cubic B-spline over control points `RIVER_LATTICE` m apart (`s_i = s_h + i * RIVER_LATTICE`, `i >= -RIVER_LATTICE_BACK`, `s_h` the head of tide), made of the floor's height `F` as follows.
+ *
+ * The floor's own rises and falls above the head of tide are cut into **reaches** at its extrema: a *divide* is a maximum of `F` (the river heads there, as a swale, and drains each way), a *sink* a minimum (the water of two reaches
+ * meets there in a slack slough). Extrema whose drop is under `RIVER_DIVIDE_MIN` are cancelled by persistence: a maximum stays if the floor falls at least that far from it (to the saddle) before it rises over its own height on
+ * the side that is the higher saddle, a minimum likewise (`riverSurvives`). The test reads the extrema within `RIVER_PERSIST_CELLS` plateau wavelengths of the one tested, never a window of the caller's, so a
+ * point has the same answer however it was asked, and surviving maxima and minima alternate. From the head of tide to the first divide the reach drains to the sea (R0); every other reach runs from a divide
+ * down to a sink.
+ *
+ * A control point is `F - DEPTH`, `DEPTH` the river's depth under the floor (`RIVER_DEPTH` less the swale head: `RIVER_SWALE` at a divide, the full depth `RIVER_CHANNEL_HEAD` m of floor below it),
+ * made monotone in its reach (the running minimum from the divide toward the sink: a bed is never lower upstream than downstream, and never has a hump); in R0 it is also held under a line that rises
+ * `RIVER_JOIN_GRADE` per metre from `RIVER_JOIN_BED` at `HEAD_HALF` m inland of the head of tide and runs below the sea seaward of it (the channel into the estuary). A divide and a sink stand on a control point
+ * whose two neighbours are equal, so the spline's slope is exactly 0 there and the bed is monotone on each side of it to the bit. The lattice is made a unit at a time (the reaches from one divide to the next),
+ * each when first asked, into blocks of `RIVER_BLOCK` points (NaN until made): a unit's arithmetic reads nothing of another's, so any order of asking gives the same bits.
+ */
+export type RiverBook = {
+  /** The floor's extrema by scan cell (`RIVER_SCAN` m apart over cells of `PLATEAU_WAVELENGTH`), as triples: s, the floor's height there, +1 for a maximum and -1 for a minimum. */
+  raw: (Float64Array | undefined)[];
+  /** The extrema that survive, in order of s, from the first divide: s, the floor's height and the kind; `cells` is how many scan cells they are complete for. */
+  extS: number[];
+  extF: number[];
+  extK: number[];
+  cells: number;
+  /** The lattice's control points, in blocks of `RIVER_BLOCK` indexed from `-RIVER_LATTICE_BACK`; a block or a point not made is NaN or absent. */
+  blocks: (Float64Array | undefined)[];
+};
+
+
+/** Where `riverBedInto` leaves the bed's height and its slope along the valley. Read at once. */
+export const RIVER_BED = { b: 0, bD: 0 };
+
+/** How much the bed's lattices have cost so far, across every valley made in this thread: scan cells scanned, units made and evaluations of the floor's height (the work of a build). A count only: nothing reads it. */
+const RIVER_COUNTS = { cells: 0, units: 0, evals: 0 };
+export function riverBuildCounts(): { cells: number; units: number; evals: number } {
+  return { cells: RIVER_COUNTS.cells, units: RIVER_COUNTS.units, evals: RIVER_COUNTS.evals };
+}
+
+/** A new, empty book for a valley. */
+function newRiverBook(): RiverBook {
+  return { raw: [], extS: [], extF: [], extK: [], cells: 0, blocks: [] };
+}
+
+/** The floor's extrema in scan cell `j`, as triples (s, height, kind). Written by the scan, so it writes `FLOOR`, `STEP`, `POS` and `NOISE`. */
+function riverRawCell(v: Valley, j: number): Float64Array {
+  const book = v.river;
+  const made = book.raw[j];
+  if (made !== undefined) return made;
+  RIVER_COUNTS.cells++;
+  const found: number[] = [];
+  let sa = v.sb + v.le + RIVER_SCAN_FROM + j * RIVER_CELL_STEPS * RIVER_SCAN;
+  floorHeightInto(v, sa);
+  let da = FLOOR.d;
+  for (let a = 0; a < RIVER_CELL_STEPS; a++) {
+    const sb = sa + RIVER_SCAN;
+    floorHeightInto(v, sb);
+    const db = FLOOR.d;
+    if ((da > 0 && db <= 0) || (da < 0 && db >= 0)) {
+      const max = da > 0;
+      let lo = sa;
+      let hi = sb;
+      for (let k = 0; k < RIVER_BISECT; k++) {
+        const mid = 0.5 * (lo + hi);
+        floorHeightInto(v, mid);
+        if ((FLOOR.d > 0) === max) lo = mid;
+        else hi = mid;
+      }
+      const at = 0.5 * (lo + hi);
+      floorHeightInto(v, at);
+      found.push(at, FLOOR.h, max ? 1 : -1);
+    }
+    sa = sb;
+    da = db;
+  }
+  RIVER_COUNTS.evals += RIVER_CELL_STEPS + 1 + (found.length / 3) * (RIVER_BISECT + 1);
+  const out = Float64Array.from(found);
+  book.raw[j] = out;
+  return out;
+}
+
+/**
+ * Whether extremum `e` of the window (`ws`, `wf`, `wk`: s, height and kind of each, in order of s) survives: a maximum if its height less the higher of its two saddles is `RIVER_DIVIDE_MIN` or more, a saddle being the lowest
+ * height between it and the nearest higher maximum on that side (no such maximum on a side: no saddle, which is as if infinitely deep); a minimum likewise the other way up, where the head of tide counts as a lower point
+ * on its seaward side if the window reaches it (`edge`).
+ */
+function riverSurvives(wf: number[], wk: number[], e: number, edge: boolean): boolean {
+  const fe = wf[e] as number;
+  const n = wf.length;
+  if ((wk[e] as number) > 0) {
+    let sad = -Infinity;
+    let m = Infinity;
+    for (let x = e + 1; x < n; x++) {
+      const f = wf[x] as number;
+      if ((wk[x] as number) < 0) {
+        if (f < m) m = f;
+      } else if (f > fe) {
+        if (m > sad) sad = m;
+        break;
+      }
+    }
+    m = Infinity;
+    for (let x = e - 1; x >= 0; x--) {
+      const f = wf[x] as number;
+      if ((wk[x] as number) < 0) {
+        if (f < m) m = f;
+      } else if (f > fe) {
+        if (m > sad) sad = m;
+        break;
+      }
+    }
+    return fe - sad >= RIVER_DIVIDE_MIN;
+  }
+  let sad = Infinity;
+  let m = -Infinity;
+  for (let x = e + 1; x < n; x++) {
+    const f = wf[x] as number;
+    if ((wk[x] as number) > 0) {
+      if (f > m) m = f;
+    } else if (f < fe) {
+      if (m < sad) sad = m;
+      break;
+    }
+  }
+  m = -Infinity;
+  let lower = false;
+  for (let x = e - 1; x >= 0; x--) {
+    const f = wf[x] as number;
+    if ((wk[x] as number) > 0) {
+      if (f > m) m = f;
+    } else if (f < fe) {
+      if (m < sad) sad = m;
+      lower = true;
+      break;
+    }
+  }
+  if (!lower && edge && m > -Infinity && m < sad) sad = m;
+  return sad - fe >= RIVER_DIVIDE_MIN;
+}
+
+/**
+ * Scan cell `j`'s surviving extrema, appended to `outS`, `outF` and `outK` (the book's own lists, or a caller's): the cell's own extrema read against those of the `window` cells either side of it
+ * (the book's is `RIVER_PERSIST_CELLS`; a test asks for another to see that the answer does not depend on it).
+ */
+function riverSurvivorsOf(v: Valley, j: number, window: number, outS: number[], outF: number[], outK: number[]): void {
+  const j0 = j - window < 0 ? 0 : j - window;
+  const ws: number[] = [];
+  const wf: number[] = [];
+  const wk: number[] = [];
+  let first = 0;
+  let last = 0;
+  for (let c = j0; c <= j + window; c++) {
+    const raw = riverRawCell(v, c);
+    if (c === j) first = ws.length;
+    for (let a = 0; a < raw.length; a += 3) {
+      ws.push(raw[a] as number);
+      wf.push(raw[a + 1] as number);
+      wk.push(raw[a + 2] as number);
+    }
+    if (c === j) last = ws.length;
+  }
+  const edge = j - window <= 0;
+  for (let e = first; e < last; e++) {
+    if (!riverSurvives(wf, wk, e, edge)) continue;
+    outS.push(ws[e] as number);
+    outF.push(wf[e] as number);
+    outK.push(wk[e] as number);
+  }
+}
+
+/** The divides and sinks of valley `v`'s river in the first `cells` scan cells above the head of tide, read with a persistence window of `window` cells: s of each, in order, and +1 for a divide and -1 for a sink. For maps and for tests of the window. */
+export function riverExtremaOf(v: Valley, cells: number, window: number): { s: number[]; k: number[] } {
+  const s: number[] = [];
+  const f: number[] = [];
+  const k: number[] = [];
+  for (let j = 0; j < cells; j++) riverSurvivorsOf(v, j, window, s, f, k);
+  return { s, k };
+}
+
+/** Makes the list of surviving extrema complete for one more scan cell; false, doing nothing, at `RIVER_CELLS_MAX`. */
+function riverExtend(v: Valley): boolean {
+  const book = v.river;
+  if (book.cells >= RIVER_CELLS_MAX) return false;
+  riverSurvivorsOf(v, book.cells, RIVER_PERSIST_CELLS, book.extS, book.extF, book.extK);
+  book.cells++;
+  return true;
+}
+
+/** The lattice index of a surviving extremum: the control point nearest it. */
+function riverIndexOf(v: Valley, s: number): number {
+  return Math.round((s - v.sb - v.le) / RIVER_LATTICE);
+}
+
+function riverPoint(book: RiverBook, i: number): number {
+  const k = i + RIVER_LATTICE_BACK;
+  const b = Math.floor(k / RIVER_BLOCK);
+  const blk = book.blocks[b];
+  return blk === undefined ? NaN : (blk[k - b * RIVER_BLOCK] as number);
+}
+
+function riverSetPoint(book: RiverBook, i: number, value: number): void {
+  const k = i + RIVER_LATTICE_BACK;
+  const b = Math.floor(k / RIVER_BLOCK);
+  let blk = book.blocks[b];
+  if (blk === undefined) {
+    blk = new Float64Array(RIVER_BLOCK).fill(NaN);
+    book.blocks[b] = blk;
+  }
+  blk[k - b * RIVER_BLOCK] = value;
+}
+
+/** The raw bed at control point `i`: the floor's height there less the river's depth, which is the swale's under a divide of height `fd` and fills to its whole over `RIVER_CHANNEL_HEAD` m of floor below it. */
+function riverRaw(v: Valley, i: number, fd: number): number {
+  RIVER_COUNTS.evals++;
+  floorHeightInto(v, v.sb + v.le + i * RIVER_LATTICE);
+  const f = FLOOR.h;
+  smootherstepInto(0, 1, (fd - f) / RIVER_CHANNEL_HEAD);
+  return f - (RIVER_SWALE + (RIVER_DEPTH - RIVER_SWALE) * STEP.v);
+}
+
+/** Where `riverTurn` leaves a divide's control point and the value its two neighbours share. */
+const TURN = { t: 0, e: 0 };
+function riverTurn(v: Valley, i: number, fd: number): void {
+  const t = riverRaw(v, i, fd);
+  const a = riverRaw(v, i - 1, fd);
+  const b = riverRaw(v, i + 1, fd);
+  TURN.t = t;
+  TURN.e = Math.min(a, b, t);
+}
+
+/**
+ * Makes unit `m` of the lattice: the control points from the divide before it (or the lattice's start, for unit 0) to the divide after it, the sink between them standing on a point whose two neighbours are equal.
+ * Needs the surviving extrema up to the unit's right divide (`riverExtendTo`). Writes the registers `riverRaw` does.
+ */
+function riverBuildUnit(v: Valley, m: number): void {
+  RIVER_COUNTS.units++;
+  const book = v.river;
+  const iR = riverIndexOf(v, book.extS[2 * m] as number);
+  const fdR = book.extF[2 * m] as number;
+  riverTurn(v, iR, fdR);
+  const tR = TURN.t;
+  const eR = TURN.e;
+  if (m === 0) {
+    riverSetPoint(book, iR, tR);
+    riverSetPoint(book, iR - 1, eR);
+    // The head's join: the raw bed is held under a line that runs below the sea seaward of `HEAD_HALF` m inland of the head of tide and, inland of it, under the bed less an extra depth that fades over `RIVER_JOIN_LEN` m.
+    const sj = v.sb + v.le + HEAD_HALF;
+    floorHeightInto(v, sj);
+    const extra = FLOOR.h - RIVER_DEPTH - RIVER_JOIN_BED;
+    let c = eR;
+    for (let i = iR - 2; i >= -RIVER_LATTICE_BACK; i--) {
+      let r = riverRaw(v, i, fdR);
+      const si = v.sb + v.le + i * RIVER_LATTICE;
+      if (si <= sj) {
+        const line = RIVER_JOIN_BED + RIVER_JOIN_GRADE * (si - sj);
+        if (line < r) r = line;
+      } else if (si < sj + RIVER_JOIN_LEN) {
+        smootherstepInto(0, 1, (si - sj) / RIVER_JOIN_LEN);
+        r -= extra * (1 - STEP.v);
+      }
+      if (r < c) c = r;
+      riverSetPoint(book, i, c);
+    }
+    return;
+  }
+  const iL = riverIndexOf(v, book.extS[2 * m - 2] as number);
+  const fdL = book.extF[2 * m - 2] as number;
+  const iQ = riverIndexOf(v, book.extS[2 * m - 1] as number);
+  riverTurn(v, iL, fdL);
+  const tL = TURN.t;
+  const eL = TURN.e;
+  // The reach that drains inland: the running minimum from its divide to the sink.
+  let cl = eL;
+  riverSetPoint(book, iL, tL);
+  riverSetPoint(book, iL + 1, eL);
+  for (let i = iL + 2; i < iQ; i++) {
+    const r = riverRaw(v, i, fdL);
+    if (r < cl) cl = r;
+    riverSetPoint(book, i, cl);
+  }
+  // The reach that drains seaward: from the other divide down to the sink.
+  let cr = eR;
+  riverSetPoint(book, iR, tR);
+  riverSetPoint(book, iR - 1, eR);
+  for (let i = iR - 2; i > iQ; i--) {
+    const r = riverRaw(v, i, fdR);
+    if (r < cr) cr = r;
+    riverSetPoint(book, i, cr);
+  }
+  // The sink: its two neighbours take the lower of the two chains' last values, so that the bed's slope there is exactly 0, and it is lower than both.
+  const eq = Math.min(cl, cr);
+  riverSetPoint(book, iQ - 1, eq);
+  riverSetPoint(book, iQ + 1, eq);
+  riverSetPoint(book, iQ, Math.min(eq, riverRaw(v, iQ, fdL)));
+}
+
+/** Makes the list of surviving extrema long enough that unit `m`'s right divide is in it (the list's `2 * m`th); false where the search's limit was reached first. */
+function riverExtendTo(v: Valley, m: number): boolean {
+  while (v.river.extS.length <= 2 * m) if (!riverExtend(v)) return false;
+  return true;
+}
+
+/** The unit that holds control point `i`: the first whose right divide is at or past it. */
+function riverUnitOf(v: Valley, i: number): number {
+  for (let m = 0; ; m++) {
+    if (!riverExtendTo(v, m)) throw new Error(`valley ${v.k}: the floor has no divide within ${RIVER_CELLS_MAX} plateau wavelengths of the head of tide`);
+    if (i <= riverIndexOf(v, v.river.extS[2 * m] as number)) return m;
+  }
+}
+
+/**
+ * Makes whatever of the bed's lattice a bed at `s` reads (the four control points about it) and does not have yet: asked at the top of the stage that reads the bed, because the work writes `PRO`, `STEP`, `POS`,
+ * `FLOOR` and `NOISE`, which nothing that has read one may hold across it. Does nothing where `s` is short of the lattice, or once its points are made (four reads).
+ */
+export function riverReady(v: Valley, s: number): void {
+  const sh = v.sb + v.le;
+  if (s < sh - RIVER_CUT_FROM) return;
+  const book = v.river;
+  const i0 = Math.floor((s - sh) / RIVER_LATTICE) - 1;
+  for (let k = 0; k < 4; k++) {
+    if (Number.isNaN(riverPoint(book, i0 + k))) riverBuildUnit(v, riverUnitOf(v, i0 + k));
+  }
+}
+
+/**
+ * The bed `B` at `s` and its slope along the valley, left in `RIVER_BED`: the cubic B-spline of the four control points about `s` (`riverReady` has made them), with its derivative exact. For `s` from
+ * `RIVER_CUT_FROM` m short of the head of tide.
+ */
+export function riverBedInto(v: Valley, s: number): void {
+  const f = (s - v.sb - v.le) / RIVER_LATTICE;
+  const i = Math.floor(f);
+  const t = f - i;
+  const book = v.river;
+  const p0 = riverPoint(book, i - 1);
+  const p1 = riverPoint(book, i);
+  const p2 = riverPoint(book, i + 1);
+  const p3 = riverPoint(book, i + 2);
+  const omt = 1 - t;
+  const b0 = (omt * omt * omt) / 6;
+  const b1 = (3 * t * t * t - 6 * t * t + 4) / 6;
+  const b2 = (-3 * t * t * t + 3 * t * t + 3 * t + 1) / 6;
+  const b3 = (t * t * t) / 6;
+  const db0 = -(omt * omt) / 2;
+  const db1 = (3 * t * t - 4 * t) / 2;
+  const db2 = (-3 * t * t + 2 * t + 1) / 2;
+  const db3 = (t * t) / 2;
+  RIVER_BED.b = b0 * p0 + b1 * p1 + b2 * p2 + b3 * p3;
+  RIVER_BED.bD = (db0 * p0 + db1 * p1 + db2 * p2 + db3 * p3) / RIVER_LATTICE;
+}
 
 // ---- The ground ------------------------------------------------------------
 /** Where `valleyInto` leaves the ground it made, when it returns true. Read by number, at once. */
@@ -920,6 +1349,125 @@ function holdInto(v: Valley, s: number, vc: number, vcD: number): void {
   HELD.vcD = v.side * (capD - POS.d * (capD - v.side * vcD));
 }
 
+// ---- The river's cut ---------------------------------------------------------------------------------
+/**
+ * Where `riverShapeInto` leaves the river's cut at one point, with the derivatives the ground needs (`...Dx` along the valley, `...Dz` across it): `vc` its centre's offset from the axis and its slope `vcD`; `ao` and `so`
+ * the point's distance from the centre and its sign (the centre moved by the edge's noise: `aoDx`, `aoDz` its partials); `hw` the bed's half-width and `run` the bank's run (each with its slope along the valley); `tau`
+ * the bank's coordinate (0 at the bed's edge, 1 where the bank has met the floor) with its partials; `inner` the share of the bend this side is the inside of (and `innerD` its slope); `core` is the share of the
+ * point's distance from the centre over the bed (for the paint); `b` the bed's height (`B`) and `bD` its slope; `rk` the share of the floor's relief that stands at the point, and its partials. Read at once.
+ */
+export const SHAPE = {
+  vc: 0, vcD: 0, ao: 0, so: 1, aoDx: 0, aoDz: 1, hw: 0, hwD: 0, run: 0, runD: 0, tau: 0, tauDx: 0, tauDz: 0,
+  inner: 0, innerD: 0, b: 0, bD: 0, rk: 1, rkX: 0, rkZ: 0,
+};
+
+/** Where `riverWanderInto` leaves the river's centre line, held off the road's side, with its slope, and the bend's pieces. */
+const WANDER = { vc: 0, vcD: 0, ac: 0, acD: 0, nw2: 0, nw3: 0 };
+
+/**
+ * The river's centre line at `s`: the wander (a noise of `RIVER_WAVELENGTH` m) of an amplitude that is `RIVER_WANDER_HEAD` of the floor's half-width at the head of tide and `RIVER_WANDER` of it from `RIVER_HOLD`
+ * m inland, held off the road's side (`holdInto`). `PRO` is the profile's at `s`. Writes `LINE`, `STEP`, `BANK`, `POS`; leaves `WANDER`.
+ */
+function riverWanderInto(v: Valley, s: number): void {
+  lineFbmInto(s / RIVER_WAVELENGTH, v.salt ^ SALT_WANDER, RIVER_OCTAVES);
+  const nw = LINE.v;
+  const nw1 = LINE.d / RIVER_WAVELENGTH;
+  WANDER.nw2 = LINE.dd;
+  WANDER.nw3 = LINE.ddd / RIVER_WAVELENGTH;
+  smootherstepInto(v.sb + v.le, v.sb + v.le + RIVER_HOLD, s);
+  const k = RIVER_WANDER_HEAD + (RIVER_WANDER - RIVER_WANDER_HEAD) * STEP.v;
+  const kD = (RIVER_WANDER - RIVER_WANDER_HEAD) * STEP.d;
+  // The wander's amplitude is the profile's nominal half-width, the same on both sides of the axis (the floor's wander is each side's own, and would break the line at the axis).
+  const ac = PRO.wf * k;
+  const acD = PRO.wfD * k + PRO.wf * kD;
+  WANDER.ac = ac;
+  WANDER.acD = acD;
+  holdInto(v, s, ac * nw, acD * nw + ac * nw1);
+  WANDER.vc = HELD.vc;
+  WANDER.vcD = HELD.vcD;
+}
+
+/**
+ * The river's cut at the point (x, z), `vv` metres from the axis at `s` whose slope is `aD`: its bank's coordinate and the rest of `SHAPE`. The bed's lattice is made (`riverReady`) and `PRO` is the profile's at `s`. The cut's edge
+ * is moved by a small noise so that it is not two parallel lines; the bank's run follows the cut's depth (the floor and the crossfall at the centre, less the bed, never under `RIVER_RUN_DEPTH_MIN`) and held to `RIVER_RUN_MAX` m.
+ * Writes `LINE`, `STEP`, `BANK`, `POS`, `NOISE`; leaves `WANDER` and `SHAPE`.
+ */
+function riverShapeInto(v: Valley, s: number, vv: number, aD: number, x: number, z: number): void {
+  riverWanderInto(v, s);
+  const vc = WANDER.vc;
+  const vcD = WANDER.vcD;
+  const ac = WANDER.ac;
+  const acD = WANDER.acD;
+  const nw2 = WANDER.nw2;
+  const nw3 = WANDER.nw3;
+  fbm2dInto(x / RIVER_EDGE_WAVELENGTH, z / RIVER_EDGE_WAVELENGTH, v.salt ^ SALT_BED ^ 0x33, 1);
+  const edgeX = (RIVER_EDGE_AMP * NOISE.dx) / RIVER_EDGE_WAVELENGTH;
+  const edgeZ = (RIVER_EDGE_AMP * NOISE.dz) / RIVER_EDGE_WAVELENGTH;
+  const off = vv - vc + RIVER_EDGE_AMP * NOISE.v;
+  const ao = off < 0 ? -off : off;
+  const so = off < 0 ? -1 : 1;
+  // The bend: the wander's curvature at the point's s, as a share of a full bend; positive where the line turns toward +z, so that +z is the inside.
+  const kap = ac * nw2 * BEND_K;
+  const kapD = (acD * nw2 + ac * nw3) * BEND_K;
+  lineFbmInto(s / RIVER_BED_WAVELENGTH, v.salt ^ SALT_BED, 1);
+  bankShareInto(LINE.v, LINE.d / RIVER_BED_WAVELENGTH, RIVER_BED_GAIN);
+  const nb = SHARE.v;
+  const nbD = SHARE.d;
+  const hw = RIVER_BED_MID + RIVER_BED_VAR * nb;
+  const hwD = RIVER_BED_VAR * nbD;
+  const kmid = RIVER_BANK_MID - RIVER_BANK_VAR * nb;
+  const kmidD = -RIVER_BANK_VAR * nbD;
+  smootherstepInto(0, 1, -so * kap);
+  const outer = STEP.v;
+  const outerD = STEP.d * -so * kapD;
+  smootherstepInto(0, 1, so * kap);
+  const inner = STEP.v;
+  const innerD = STEP.d * so * kapD;
+  const kb = kmid + (RIVER_BANK_CUT - kmid) * outer + (RIVER_BANK_BAR - kmid) * inner;
+  const kbD = kmidD * (1 - outer - inner) + (RIVER_BANK_CUT - kmid) * outerD + (RIVER_BANK_BAR - kmid) * innerD;
+  // The cut's depth at the centre: the floor and the crossfall there less the bed, softly held to the run's depths.
+  riverBedInto(v, s);
+  const b = RIVER_BED.b;
+  const bD = RIVER_BED.bD;
+  const cf = Math.sqrt(vc * vc + CROSSFALL_SOFT * CROSSFALL_SOFT);
+  const depth = PRO.fl + CROSSFALL * (cf - CROSSFALL_SOFT) - b;
+  const depthD = PRO.flD + (CROSSFALL * vc * vcD) / cf - bD;
+  smoothPosInto(depth - RIVER_RUN_DEPTH_MIN, RIVER_RUN_SOFT);
+  const over = RIVER_RUN_DEPTH_MIN + POS.v;
+  const overD = POS.d * depthD;
+  const wide = over * RIVER_PEAK * kb;
+  const wideD = RIVER_PEAK * (overD * kb + over * kbD);
+  smoothPosInto(wide - RIVER_RUN_MAX, RIVER_RUN_LEN_SOFT);
+  const run = wide - POS.v;
+  const runD = wideD * (1 - POS.d);
+  // The bank's coordinate: 0 at the bed's edge, 1 where the bank has met the floor.
+  const aoDx = so * (-aD - vcD + edgeX);
+  const aoDz = so * (1 + edgeZ);
+  const tau = (ao - hw) / run;
+  SHAPE.vc = vc;
+  SHAPE.vcD = vcD;
+  SHAPE.ao = ao;
+  SHAPE.so = so;
+  SHAPE.aoDx = aoDx;
+  SHAPE.aoDz = aoDz;
+  SHAPE.hw = hw;
+  SHAPE.hwD = hwD;
+  SHAPE.run = run;
+  SHAPE.runD = runD;
+  SHAPE.tau = tau;
+  SHAPE.tauDx = (aoDx - hwD) / run - (tau * runD) / run;
+  SHAPE.tauDz = aoDz / run;
+  SHAPE.inner = inner;
+  SHAPE.innerD = innerD;
+  SHAPE.b = b;
+  SHAPE.bD = bD;
+  // The floor's relief returns outside the bank's top: 0 within `hw + run` of the centre, whole from `RIVER_RELIEF_RETURN` m beyond it.
+  smootherstepInto(hw + run, hw + run + RIVER_RELIEF_RETURN, ao);
+  SHAPE.rk = STEP.v;
+  SHAPE.rkX = STEP.d * (aoDx - hwD - runD);
+  SHAPE.rkZ = STEP.d * aoDz;
+}
+
 /**
  * The valley's stage of the sample: the ground (`bh`, `bdx`, `bdz`, the coast's with the beach's relief and before the place's own shape)
  * with the valley laid over it, at (x, z), whose own coast distance is `d` (and `dDz` its slope in z). Returns false, writing nothing,
@@ -936,6 +1484,8 @@ function holdInto(v: Valley, s: number, vc: number, vcD: number): void {
 export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: number, bh: number, bdx: number, bdz: number): boolean {
   const s = x - v.cx;
   if (s <= -CHANNEL_SEA) return false;
+  // The river's bed is made before any register is read: its lattice's work writes `PRO`, `STEP`, `POS` and `NOISE`.
+  riverReady(v, s);
   axisInto(v, s);
   const aD = AXIS.aD;
   const vv = z - AXIS.a;
@@ -956,8 +1506,6 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
   const basinD = PRO.wBasinD;
   const chan = PRO.wChan;
   const chanD = PRO.wChanD;
-  const river = PRO.wRiver;
-  const riverD = PRO.wRiverD;
 
   // The banks' wander on this side, each noise made once and only where something reads it: the channel's and the basin's within `BANK_NEAR` of the axis (beyond it
   // the basin's relief has returned whatever its half-width), the floor's wherever the floor can be.
@@ -978,6 +1526,23 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
     floorBankInto(v, s, sg);
     wfD = PRO.wfD * BANK.kf + PRO.wf * BANK.kfD;
     wf = PRO.wf * BANK.kf;
+  }
+
+  // The river's cut, whose shape the floor's relief gives way to: the carve begins `RIVER_CUT_FROM` m short of the head of tide and is whole from `RIVER_CUT_WHOLE` m short of it.
+  smootherstepInto(v.sb + v.le - RIVER_CUT_FROM, v.sb + v.le - RIVER_CUT_WHOLE, s);
+  const wcut = STEP.v;
+  const wcutD = STEP.d;
+  let riverOn = false;
+  let rk = 1;
+  let rkX = 0;
+  let rkZ = 0;
+  if (wcut > 0 && av < RIVER_WANDER * PRO.wf + RIVER_REACH_MAX + RIVER_HOLD_EXTRA) {
+    riverShapeInto(v, s, vv, aD, x, z);
+    riverOn = true;
+    // The relief gives way as the carve comes in.
+    rk = 1 - wcut * (1 - SHAPE.rk);
+    rkX = -wcutD * (1 - SHAPE.rk) + wcut * SHAPE.rkX;
+    rkZ = wcut * SHAPE.rkZ;
   }
 
   RUN.h = bh;
@@ -1015,9 +1580,10 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
     // The relief comes back from RELIEF_RETURN m outside the estuary's water: keep = 1 - basin * (1 - back).
     smootherstepInto(wb, wb + RELIEF_RETURN, av);
     const back = STEP.v;
-    const keep = 1 - basin * (1 - back);
-    const keepX = -basinD * (1 - back) + basin * STEP.d * (avDx - wbD);
-    const keepZ = basin * STEP.d * sg;
+    const keep0 = 1 - basin * (1 - back);
+    const keep = keep0 * rk;
+    const keepX = (-basinD * (1 - back) + basin * STEP.d * (avDx - wbD)) * rk + keep0 * rkX;
+    const keepZ = basin * STEP.d * sg * rk + keep0 * rkZ;
     let own = 0;
     let ownX = 0;
     let ownZ = 0;
@@ -1072,69 +1638,29 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
     }
   }
 
-  // ---- The river above the head of tide: a cut `RIVER_DEPTH` m under the floor's own ground, wandering across it, its bed and banks drawn by the bend. The cut is
-  // subtracted from the ground the floor made, not from a level of its own, so that its depth is the same wherever the floor's relief stands.
-  if (river > 0 && av < RIVER_WANDER * PRO.wf + RIVER_REACH_MAX + RIVER_HOLD_EXTRA) {
-    lineFbmInto(s / RIVER_WAVELENGTH, v.salt ^ SALT_WANDER, RIVER_OCTAVES);
-    const nw = LINE.v;
-    const nw1 = LINE.d / RIVER_WAVELENGTH;
-    const nw2 = LINE.dd;
-    const nw3 = LINE.ddd / RIVER_WAVELENGTH;
-    // The wander's amplitude is the profile's nominal half-width, the same on both sides of the axis (the floor's wander is each side's own, and would break the line at the axis).
-    const ac = RIVER_WANDER * PRO.wf;
-    const acD = RIVER_WANDER * PRO.wfD;
-    holdInto(v, s, ac * nw, acD * nw + ac * nw1);
-    const vc = HELD.vc;
-    const vcD = HELD.vcD;
-    // The cut's edge is moved a little by a noise, so that it is not two parallel lines.
-    fbm2dInto(x / RIVER_EDGE_WAVELENGTH, z / RIVER_EDGE_WAVELENGTH, v.salt ^ SALT_BED ^ 0x33, 1);
-    const edgeX = (RIVER_EDGE_AMP * NOISE.dx) / RIVER_EDGE_WAVELENGTH;
-    const edgeZ = (RIVER_EDGE_AMP * NOISE.dz) / RIVER_EDGE_WAVELENGTH;
-    const off = vv - vc + RIVER_EDGE_AMP * NOISE.v;
-    const ao = off < 0 ? -off : off;
-    const so = off < 0 ? -1 : 1;
-    // The bend: the wander's curvature at the point's s, as a share of a full bend; positive where the line turns toward +z, so that +z is the inside.
-    const kap = ac * nw2 * BEND_K;
-    const kapD = (acD * nw2 + ac * nw3) * BEND_K;
-    lineFbmInto(s / RIVER_BED_WAVELENGTH, v.salt ^ SALT_BED, 1);
-    bankShareInto(LINE.v, LINE.d / RIVER_BED_WAVELENGTH, RIVER_BED_GAIN);
-    const nb = SHARE.v;
-    const nbD = SHARE.d;
-    const bed = RIVER_BED_MID + RIVER_BED_VAR * nb;
-    const bedD = RIVER_BED_VAR * nbD;
-    const kmid = RIVER_BANK_MID - RIVER_BANK_VAR * nb;
-    const kmidD = -RIVER_BANK_VAR * nbD;
-    smootherstepInto(0, 1, -so * kap);
-    const outer = STEP.v;
-    const outerD = STEP.d * -so * kapD;
-    smootherstepInto(0, 1, so * kap);
-    const inner = STEP.v;
-    const innerD = STEP.d * so * kapD;
-    const kb = kmid + (RIVER_BANK_CUT - kmid) * outer + (RIVER_BANK_BAR - kmid) * inner;
-    const kbD = kmidD * (1 - outer - inner) + (RIVER_BANK_CUT - kmid) * outerD + (RIVER_BANK_BAR - kmid) * innerD;
-    const run = RIVER_DEPTH * RIVER_PEAK * kb;
-    const runD = RIVER_DEPTH * RIVER_PEAK * kbD;
-    // The bank's coordinate: 0 at the bed's edge, 1 where the bank has met the floor.
-    const tau = (ao - bed) / run;
+  // ---- The river above the head of tide: the ground is carved down to the river's own bed (`riverBedInto`), wandering across the floor, its bed and banks drawn by the bend. The carve never raises
+  // the ground, so inside the estuary's basin it does nothing, and the bar on the inside of a bend is laid over it.
+  if (riverOn) {
+    const tau = SHAPE.tau;
     if (tau < 1) {
-      const aoDx = so * (-aD - vcD + edgeX);
-      const tauDx = (aoDx - bedD) / run - (tau * runD) / run;
-      const tauDz = (so * (1 + edgeZ)) / run;
+      const tauDx = SHAPE.tauDx;
+      const tauDz = SHAPE.tauDz;
+      const inner = SHAPE.inner;
+      const innerD = SHAPE.innerD;
       smootherstepInto(0, 1, tau);
-      const cut = river * RIVER_DEPTH * (1 - STEP.v);
-      const cutX = riverD * RIVER_DEPTH * (1 - STEP.v) - river * RIVER_DEPTH * STEP.d * tauDx;
-      const cutZ = -river * RIVER_DEPTH * STEP.d * tauDz;
+      const m = wcut * (1 - STEP.v);
+      carve(m, wcutD * (1 - STEP.v) - wcut * STEP.d * tauDx, -wcut * STEP.d * tauDz, SHAPE.b, SHAPE.bD, 0);
       // The gravel bar on the inside of a bend: a bump across the bank's run, as high as the bend is full.
       const p = (tau - RIVER_BAR_AT) / RIVER_BAR_HALF;
       const ap = p < 0 ? -p : p;
       smootherstepInto(0, 1, ap);
       const g = 1 - STEP.v;
       const gT = ((p < 0 ? STEP.d : -STEP.d) / RIVER_BAR_HALF);
-      const amp = river * RIVER_BAR_HEIGHT * inner;
-      const ampD = RIVER_BAR_HEIGHT * (riverD * inner + river * innerD);
-      RUN.dx = RUN.dx - cutX + ampD * g + amp * gT * tauDx;
-      RUN.dz = RUN.dz - cutZ + amp * gT * tauDz;
-      RUN.h = RUN.h - cut + amp * g;
+      const amp = PRO.wRiver * RIVER_BAR_HEIGHT * inner;
+      const ampD = RIVER_BAR_HEIGHT * (PRO.wRiverD * inner + PRO.wRiver * innerD);
+      RUN.dx = RUN.dx + ampD * g + amp * gT * tauDx;
+      RUN.dz = RUN.dz + amp * gT * tauDz;
+      RUN.h = RUN.h + amp * g;
       touched = true;
     }
   }
@@ -1202,7 +1728,9 @@ export function lookInto(v: Valley, x: number, z: number, d: number): boolean {
   LOOK_STAMP.n++;
   const s = x - v.cx;
   if (s <= -CHANNEL_SEA) return false;
+  riverReady(v, s);
   axisInto(v, s);
+  const aD = AXIS.aD;
   const vv = z - AXIS.a;
   const av = vv < 0 ? -vv : vv;
   if (av >= WF_MAX + WS_MAX) return false;
@@ -1228,38 +1756,23 @@ export function lookInto(v: Valley, x: number, z: number, d: number): boolean {
   LOOK.bar = 0;
   LOOK.core = 0;
   LOOK.top = Infinity;
-  if (river > 0 && av < RIVER_WANDER * PRO.wf + RIVER_REACH_MAX + RIVER_HOLD_EXTRA) {
-    lineFbmInto(s / RIVER_WAVELENGTH, v.salt ^ SALT_WANDER, RIVER_OCTAVES);
-    const nw = LINE.v;
-    const nw2 = LINE.dd;
-    const ac = RIVER_WANDER * PRO.wf;
-    holdInto(v, s, ac * nw, 0);
-    fbm2dInto(x / RIVER_EDGE_WAVELENGTH, z / RIVER_EDGE_WAVELENGTH, v.salt ^ SALT_BED ^ 0x33, 1);
-    const off = vv - HELD.vc + RIVER_EDGE_AMP * NOISE.v;
-    const ao = off < 0 ? -off : off;
-    const so = off < 0 ? -1 : 1;
-    const kap = ac * nw2 * BEND_K;
-    lineFbmInto(s / RIVER_BED_WAVELENGTH, v.salt ^ SALT_BED, 1);
-    bankShareInto(LINE.v, LINE.d / RIVER_BED_WAVELENGTH, RIVER_BED_GAIN);
-    const nb = SHARE.v;
-    const bed = RIVER_BED_MID + RIVER_BED_VAR * nb;
-    const kmid = RIVER_BANK_MID - RIVER_BANK_VAR * nb;
-    smootherstepInto(0, 1, -so * kap);
-    const outer = STEP.v;
-    smootherstepInto(0, 1, so * kap);
-    const inner = STEP.v;
-    const kb = kmid + (RIVER_BANK_CUT - kmid) * outer + (RIVER_BANK_BAR - kmid) * inner;
-    const run = RIVER_DEPTH * RIVER_PEAK * kb;
-    const tau = (ao - bed) / run;
-    LOOK.top = ao - bed - run;
+  smootherstepInto(v.sb + v.le - RIVER_CUT_FROM, v.sb + v.le - RIVER_CUT_WHOLE, s);
+  const wcut = STEP.v;
+  if (wcut > 0 && av < RIVER_WANDER * PRO.wf + RIVER_REACH_MAX + RIVER_HOLD_EXTRA) {
+    riverShapeInto(v, s, vv, aD, x, z);
+    const tau = SHAPE.tau;
+    LOOK.top = SHAPE.ao - SHAPE.hw - SHAPE.run;
     if (tau < 1) {
+      const inner = SHAPE.inner;
+      const ao = SHAPE.ao;
+      const hw = SHAPE.hw;
       smootherstepInto(0, 1, tau);
-      LOOK.cut = river * (1 - STEP.v);
+      LOOK.cut = wcut * (1 - STEP.v);
       const p = (tau - RIVER_BAR_AT) / RIVER_BAR_HALF;
       smootherstepInto(0, 1, p < 0 ? -p : p);
       LOOK.bar = river * inner * (1 - STEP.v);
-      smootherstepInto(0, 1, ao / (LOOK_CORE * bed));
-      LOOK.core = river * (1 - STEP.v);
+      smootherstepInto(0, 1, ao / (LOOK_CORE * hw));
+      LOOK.core = wcut * (1 - STEP.v);
     }
   }
   return true;

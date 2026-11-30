@@ -118,12 +118,15 @@ describe("the pinned deck of a coast with valleys", () => {
  * - arithmetic: 108244 numbers `a26d6da8a06087d8` -> 107726 `1da00e9ddb10d5a3` -> 107684 `09f9b61dd34f0fe8` -> 107684 `ecb6bef71cec5494` -> 107682 `0803726287231f5a` -> 107682 `80ce4dbf71c0de88` (round 3: the river's bed width and edge) -> `acc988d45c4f2252` (round 3: the river held off the road inland's side).
  * - sample, plain: `ef28113fee8d7fe3` -> `162088aec4428c6a` -> `d79592f36e822bcc` -> `9f8d60260ce1eb6e` -> `1a144b155a3291af` -> `ca19ea352b6dd616` -> `79644f924126f55a` (the road inland's corridor, and the river held off it) -> `6e2960b8f497708d` (round 4: the pad of the bend where the road inland leaves the highway); bay: `14d8ed6f89531398` -> `39dc35f228bc3f78` -> `cc3b0da6934f38eb` -> `b932ecf4b422e302` -> `dc31f253bcc835ce` -> `d0b61d83ae056c32` -> `42d18443e69e62e1` -> `8d7fd44656665499` (the same counts).
  * - deck, plain: `736d36fe2d9170a6` -> `a1adab19ad41e43b` -> `bba507178b8f74c3` (unmoved after round 1: neither the river nor the head is near the highway) -> `ad6224cdecdf7a4e` (round 3: the road inland leaves the highway at the end of the span, and its corridor is laid over the highway's ground for the first 30 m) -> `2a93083a97b32a5e` (round 4: the pad cuts the hill between the roads) -> `fd49a40cb34c8b82` (round 5: the pad's cut is held to 35 m); bay: `925774a2a44c836b` -> `5c8bd1eaafe85304` -> `8ff42cf75185f6c2` (unmoved after round 1) -> `c8d5c6f47eb64eda` (round 3, as plain) -> `e1d354d8b1357446` (round 4, as plain) -> `54746a7a008d2102` (round 5, as plain).
+ * Round 6 (the river's bed, `riverBedInto`; the plateau's wavelength 7 km -> 18 km, so the floor and the river's divides are in different places): the arithmetic digest `acc988d45c4f2252` -> `61bbdbd517fcb266` (the same
+ * count: the floor beyond the head of tide and the river's cut are both in it), the sample's `0af9140dff7ff9f3` -> `6bef1543ea12f022` (bay `0f379c3cd17469db` -> `3645c79a88aef7b0`); the deck's are unmoved (neither the river
+ * nor the plateau is near the highway).
  * Round 5 (the pad's depth limit, `PAD_CUT_MAX` 35 m): the arithmetic digest is unmoved (the pad is not in it); the sample's moved (`6e2960b8f497708d` -> `0af9140dff7ff9f3`, bay `8d7fd44656665499` -> `0f379c3cd17469db`) and the deck's, because
  * the pad's cut (254 m deep in a canyon) is now held to 35 m, and 157 of 200 valleys have ground standing in the bend that the cone would have cut away; the pad is under the highway's corridor and the sample's points here are in its reach.
  */
 const PIN = {
-  arithmetic: { count: 107682, digest: "acc988d45c4f2252" },
-  sample: { plain: { count: 28260, digest: "0af9140dff7ff9f3" }, bay: { count: 28260, digest: "0f379c3cd17469db" } },
+  arithmetic: { count: 107682, digest: "61bbdbd517fcb266" },
+  sample: { plain: { count: 28260, digest: "6bef1543ea12f022" }, bay: { count: 28260, digest: "3645c79a88aef7b0" } },
   deck: { plain: { count: 30480, digest: "fd49a40cb34c8b82" }, bay: { count: 30480, digest: "54746a7a008d2102" } },
 } as {
   arithmetic: { count: number; digest: string };
