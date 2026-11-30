@@ -214,6 +214,37 @@ describe("the game's service worker", () => {
     expect(moved.cache()?.store.size).toBe(0);
   });
 
+  it("never keeps a page of HTML under the name of a file that is no page", async () => {
+    for (const type of ["text/html", "text/html; charset=utf-8", "TEXT/HTML"]) {
+      const { cache, clients, deps, settled } = await setup(() => new Response("<!doctype html>", { status: 200, headers: { "content-type": type } }));
+      const page = await respond(get("assets/oak-3f2a.glb"), BASE, deps)!;
+      expect(await page.text()).toBe("<!doctype html>");
+      await settled();
+      expect(cache()?.store.size, type).toBe(0);
+      expect(clients.posted, type).toEqual([[], []]);
+    }
+    const html = await setup(() => new Response("<p>", { status: 200, headers: { "content-type": "text/html" } }));
+    await (await respond(get("assets/notes-1a.html"), BASE, html.deps)!).text();
+    await html.settled();
+    expect(html.cache()?.store.size).toBe(1);
+    const glb = await setup(() => new Response("glTF", { status: 200, headers: { "content-type": "model/gltf-binary" } }));
+    await (await respond(get("assets/oak-3f2a.glb"), BASE, glb.deps)!).text();
+    await glb.settled();
+    expect(glb.cache()?.store.size).toBe(1);
+  });
+
+  it("names a file by its decoded path, as the load list does, and leaves an address that will not decode to the network", async () => {
+    const { cache, clients, deps, settled, messages } = await setup(() => new Response(chunked([3])));
+    await (await respond(get("assets/my%20oak-3f2a.glb"), BASE, deps)!).arrayBuffer();
+    await settled();
+    expect(clients.posted[0]).toEqual([bytes("assets/my oak-3f2a.glb", 3), done("assets/my oak-3f2a.glb")]);
+    expect([...cache()!.store.keys()]).toEqual([`${BASE}assets/my%20oak-3f2a.glb`]);
+    expect(await answer({ v: 1, type: "held", paths: ["assets/my oak-3f2a.glb", "assets/my%20oak-3f2a.glb"] }, BASE, messages)).toEqual({ v: 1, type: "held", paths: ["assets/my oak-3f2a.glb"] });
+    expect(respond(get("assets/bad%E0%A4%A-1.glb"), BASE, deps)).toBeNull();
+    await answer({ v: 1, type: "prune", keep: ["assets/my oak-3f2a.glb"] }, BASE, messages);
+    expect(cache()!.store.size).toBe(1);
+  });
+
   it("fails as the network fails", async () => {
     const down = await setup(() => Promise.reject(new TypeError("Failed to fetch")));
     await expect(respond(get("assets/a.bin"), BASE, down.deps)!).rejects.toThrow("Failed to fetch");

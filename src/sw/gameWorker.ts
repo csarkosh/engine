@@ -84,12 +84,21 @@ export async function prepare(base: string, deps: { caches: Pick<CachesLike, "op
   }
 }
 
-/** The path of `url` under the base (`assets/oak-3f2a.glb`) where it is one of the game's hashed files, else null. */
+/**
+ * The path of `url` under the base (`assets/oak-3f2a.glb`) where it is one of the game's hashed files, else null. The
+ * path is decoded, as the load list names its files (`assets/my oak-3f2a.glb`, where the address has `%20`); an address
+ * that does not decode is left to the network.
+ */
 function assetPath(url: string, base: string): string | null {
   if (!base.endsWith("/") || !url.startsWith(base + ASSETS)) return null;
   const path = url.slice(base.length);
   // A hashed file is named by its path alone; an address with a query or a fragment is left to the network.
-  return path.includes("?") || path.includes("#") ? null : path;
+  if (path.includes("?") || path.includes("#")) return null;
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -106,11 +115,15 @@ export function respond(request: Request, base: string, deps: WorkerDeps): Promi
 }
 
 /**
- * Whether a response is whole and the worker's to keep: a plain 200 with a body, not an opaque or partial one, and
- * not one reached by a redirect (served later to a request that refuses redirects, it would fail that request).
+ * Whether a response is whole and the worker's to keep for `path`: a plain 200 with a body, not an opaque or partial
+ * one, not one reached by a redirect (served later to a request that refuses redirects, it would fail that request),
+ * and not a page of HTML for a file that is no page: the site's rewrite to the game's page answers a file it does not
+ * have with one, which kept under the file's name would be served for it ever after.
  */
-function storable(response: Response): boolean {
-  return response.ok && response.status === 200 && response.type !== "opaque" && response.type !== "opaqueredirect" && !response.redirected && response.body !== null;
+function storable(response: Response, path: string): boolean {
+  if (!response.ok || response.status !== 200 || response.type === "opaque" || response.type === "opaqueredirect" || response.redirected || response.body === null) return false;
+  const type = (response.headers.get("content-type") ?? "").trim().toLowerCase();
+  return !(type.startsWith("text/html") && !path.toLowerCase().endsWith(".html"));
 }
 
 /** Hands `promise` to the event's `waitUntil`, where the event can still be extended. */
@@ -141,7 +154,7 @@ async function serve(request: Request, path: string, base: string, deps: WorkerD
   // No cache: the network's answer, kept by no one and counted by no one, as if there were no worker.
   if (cache === null) return deps.fetch(request);
   const response = await deps.fetch(request);
-  if (!storable(response)) return response;
+  if (!storable(response, path)) return response;
   let copy: Response;
   try {
     copy = response.clone();
