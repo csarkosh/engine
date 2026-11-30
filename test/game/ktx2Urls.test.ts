@@ -51,7 +51,7 @@ describe("the texture decoder's files", () => {
     }
     // The manifest plugin classes them as decoders, lists them in no tier (a visit fetches only some), and no other chunk of code.
     const manifestPlugin = plugins.find((p) => p.name === "engine-load-manifest") as unknown as {
-      generateBundle: (this: unknown, o: unknown, b: unknown) => void;
+      generateBundle: { handler: (this: unknown, o: unknown, b: unknown) => void };
     };
     const bundle: Record<string, unknown> = { "assets/index-a1.js": { type: "chunk", fileName: "assets/index-a1.js", code: "x" } };
     for (const url of Object.values(urls)) {
@@ -59,7 +59,7 @@ describe("the texture decoder's files", () => {
       bundle[name] = { type: "asset", fileName: name, source: new Uint8Array(3), originalFileNames: [] };
     }
     const out: { source: string }[] = [];
-    manifestPlugin.generateBundle.call({ emitFile: (f: { source: string }) => (out.push(f), "r"), getFileName: () => "assets/m.json", error: (m: string) => { throw new Error(m); } }, {}, bundle);
+    manifestPlugin.generateBundle.handler.call({ emitFile: (f: { source: string }) => (out.push(f), "r"), getFileName: () => "assets/m.json", error: (m: string) => { throw new Error(m); } }, {}, bundle);
     const manifest = JSON.parse(out[0]!.source) as { files: Record<string, { kind: string }>; load: Record<string, string[]> };
     for (const url of Object.values(urls)) {
       const name = url.slice("/game/".length);

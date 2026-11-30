@@ -1,7 +1,10 @@
 // Types for `preset.mjs`, which a game's Vite config imports as `@csarkosh/engine/vite/preset`.
 import type { Plugin, UserConfig } from "vite";
 
-/** Makes every file under `engine/public/` part of the game's site, at its path under the game's base; with `decoderFiles`, the texture decoder's files are hashed assets whose built names are added to it. */
+/**
+ * Makes every file under `engine/public/` part of the game's site, at its path under the game's base; with `decoderFiles`, the texture decoder's files are hashed assets whose built names are added to it.
+ * @param options @internal The preset's plumbing between this plugin and the load list's (`enginePreset({ loadManifest })`); a game passes none.
+ */
 export declare function enginePublic(options?: { decoderFiles?: Set<string> }): Plugin;
 /** The id of the page's block mapping each texture decoder file to its address, which `src/game/lite/ktx2Urls.ts` reads. */
 export declare const KTX2_URLS_ID: string;
@@ -15,7 +18,10 @@ export declare function engineCodeAhead(): Plugin;
 export declare const LOAD_MANIFEST_ID: string;
 /** What a game that opts in to the load list asks of it. */
 export interface LoadManifestOptions {
-  /** The game's load set per quality tier, as source file names (`client/assets/models/oak.glb`). */
+  /**
+   * The game's load set per quality tier, as Vite names the source files: relative to the Vite root
+   * (`assets/models/oak.glb` for a root of `client/`), or by their built names. A name the build did not emit fails it.
+   */
   loadSet?: { low?: string[]; medium?: string[]; high?: string[] };
   /**
    * The kill switch of the game's service worker: the load list says `workerOff: true`, and the build emits in place
@@ -28,9 +34,15 @@ export interface LoadManifestOptions {
    */
   workerOff?: boolean;
 }
-/** The kind of the file at `path`, from its name alone: code, worker, decoder, model, texture, sound, video or other. */
+/**
+ * The kind of the file at `path`, from its name alone: code, worker, decoder, model, texture, sound, video or other.
+ * @param decoders The built names of the texture decoder's files where the build hashed them (`enginePublic`'s `decoderFiles`): each is a decoder's however it is named.
+ */
 export declare function fileKind(path: string, decoders?: ReadonlySet<string>): "code" | "worker" | "decoder" | "model" | "texture" | "sound" | "video" | "other";
-/** Writes a manifest of every file a build emits, each with its built size and kind, and the game's load set per tier. */
+/**
+ * Writes a manifest of every file a build emits, each with its size as served, its kind and its source where known (`src`), and the game's load set per tier; fails the config where `build.assetsDir` is not `assets`.
+ * @param decoders @internal The preset's plumbing from `enginePublic`; a game passes none.
+ */
 export declare function engineLoadManifest(options: LoadManifestOptions, decoders?: ReadonlySet<string>): Plugin;
 /** Builds the game's service worker (`src/sw/worker.ts`), or its stub (`src/sw/stub.ts`), apart from the game, everything inlined, as one classic script, and gives its text. */
 export declare function buildServiceWorker(which?: "worker" | "stub"): Promise<string>;

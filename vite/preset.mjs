@@ -8,7 +8,7 @@
 // Plain JavaScript with JSDoc types, not TypeScript: a Vite config loads it from the installed
 // package, where Node does not strip types.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { extname, join, posix, relative, sep } from 'node:path';
+import { extname, isAbsolute, join, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { liteVersion } from './liteVersion.mjs';
 
@@ -222,6 +222,8 @@ const MANIFEST_PLACEHOLDER = '__ENGINE_LOAD_MANIFEST__';
  * `sound`, `video` or `other`. `src/game/loadManifest.ts` holds the same rule for the page.
  *
  * @param {string} path
+ * @param {ReadonlySet<string>} [decoders] The built names of the texture decoder's files where the build hashed them
+ *   (`enginePublic`'s `decoderFiles`): each is a decoder's however it is named. Unhashed, they are known by their folder.
  * @returns {"code" | "worker" | "decoder" | "model" | "texture" | "sound" | "video" | "other"}
  */
 export function fileKind(path, decoders) {
@@ -239,12 +241,17 @@ export function fileKind(path, decoders) {
 
 /**
  * Writes a manifest of every file a build emits, for the page to know before loading what a visit
- * downloads (`src/game/loadManifest.ts`): each file's built size and kind, and the game's load set per
- * quality tier. The set names source files as the game knows them (`client/assets/models/oak.glb`); the
- * manifest holds their built names. Every file of code and every worker is in every tier's set without being named,
- * and a video or a file of the texture decoder is in none (it is listed, so a prune keeps it). A name the build does not have fails the build. The manifest does
- * not list itself, the page, source maps or `sw.js`. The page's block of JSON names the hashed manifest.
- * A development server has no bundle and writes none.
+ * downloads (`src/game/loadManifest.ts`): each file's built size and kind, the source it was built from where
+ * the build says (`src`), and the game's load set per quality tier. The set names source files as Vite names
+ * them, relative to the Vite root (`assets/models/oak.glb` for a root of `client/`), or by their built names; the
+ * manifest holds their built names. Every file of code and every worker is in every tier's set without being
+ * named, and a video or a file of the texture decoder is in none (it is listed, so a prune keeps it). A name the
+ * build does not have fails the build. The manifest does not list itself, the page, source maps or `sw.js`. The
+ * page's block of JSON names the hashed manifest. A development server has no bundle and writes none.
+ *
+ * Sizes are read after every other plugin's `generateBundle`, Vite's own included (which rewrites a chunk's list of
+ * the files it preloads), so each is the size of the file as served. The game's service worker keeps only what is
+ * under `assets/`, so a build whose `build.assetsDir` is another folder fails as its config is resolved.
  *
  * @param {LoadManifestOptions} options
  * @param {ReadonlySet<string>} [decoders] The built names of the decoder's files, where `enginePublic` hashed them.
@@ -252,12 +259,33 @@ export function fileKind(path, decoders) {
  */
 export function engineLoadManifest(options, decoders) {
   let base = '/';
+  let root = '';
   const loadSet = options?.loadSet ?? {};
+  /**
+   * The source a built file came from, relative to the root with `/` separators, where the build says: an asset's
+   * first original file, or a chunk's facade module; a virtual module or a chunk of many modules has none.
+   *
+   * @param {{ type: string, originalFileNames?: readonly string[], facadeModuleId?: string | null }} file
+   * @returns {string | undefined}
+   */
+  const sourceOf = (file) => {
+    if (file.type === 'asset') return file.originalFileNames?.[0] || undefined;
+    const id = file.facadeModuleId;
+    if (typeof id !== 'string' || id === '' || id.startsWith('\0')) return undefined;
+    const path = id.split('?')[0] ?? '';
+    if (!isAbsolute(path)) return undefined;
+    return root === '' ? undefined : relative(root, path).split(sep).join(posix.sep);
+  };
   return {
     name: 'engine-load-manifest',
     enforce: 'post',
     configResolved(config) {
       base = config.base;
+      root = config.root ?? '';
+      const dir = config.build?.assetsDir;
+      if (dir !== undefined && dir !== 'assets') {
+        throw new Error(`engine-load-manifest: build.assetsDir is "${dir}", but the game's service worker keeps only the files under assets/; leave it as "assets"`);
+      }
     },
     transformIndexHtml: {
       order: 'post',
@@ -268,47 +296,56 @@ export function engineLoadManifest(options, decoders) {
         return [{ tag: 'script', attrs: { type: 'application/json', id: LOAD_MANIFEST_ID }, children: json, injectTo: 'head' }];
       },
     },
-    generateBundle(_output, bundle) {
-      /** @type {Record<string, { bytes: number, kind: ReturnType<typeof fileKind> }>} */
-      const files = {};
-      /** Built names by source name. @type {Map<string, string>} */
-      const bySource = new Map();
-      /** @type {string[]} */
-      const always = [];
-      for (const [key, file] of Object.entries(bundle)) {
-        const name = file.fileName ?? key;
-        if (name === 'sw.js' || /\.(html|map)$/.test(name) || /(^|\/)load-files[^/]*\.json$/.test(name)) continue;
-        const content = file.type === 'chunk' ? file.code : file.source;
-        const kind = fileKind(name, decoders);
-        files[name] = { bytes: Buffer.byteLength(content), kind };
-        // The decoder's files are listed, so a prune keeps them, but are in no tier's set: a visit fetches only those its
-        // GPU's format needs, some from workers the page never sees, so a download that waited on all would never end.
-        if (kind === 'code' || kind === 'worker') always.push(name);
-        bySource.set(name, name);
-        for (const original of file.originalFileNames ?? []) bySource.set(original, name);
-      }
-      /** @param {string[] | undefined} wanted */
-      const tier = (wanted) => {
-        const set = new Set(always);
-        for (const source of wanted ?? []) {
-          const built = bySource.get(source);
-          if (built === undefined) this.error(`engine-load-manifest: the load set names "${source}", which the build did not emit`);
-          else if (files[built]?.kind !== 'video' && files[built]?.kind !== 'decoder') set.add(built);
-        }
-        return Object.keys(files).filter((name) => set.has(name));
-      };
-      const load = { low: tier(loadSet.low), medium: tier(loadSet.medium), high: tier(loadSet.high) };
-      const manifest = { version: 1, files, load, ...(options?.workerOff === true ? { workerOff: true } : {}) };
-      const ref = this.emitFile({ type: 'asset', name: 'load-files.json', source: JSON.stringify(manifest) });
-      const address = `${base}${this.getFileName(ref)}`;
-      for (const file of Object.values(bundle)) {
-        if (file.type !== 'asset' || !String(file.fileName).endsWith('.html')) continue;
-        const text = typeof file.source === 'string' ? file.source : Buffer.from(file.source).toString('utf8');
-        if (!text.includes(MANIFEST_PLACEHOLDER)) this.error(`engine-load-manifest: the page ${file.fileName} has no block naming the manifest to fill in`);
-        file.source = text.replaceAll(`${base}${MANIFEST_PLACEHOLDER}`, address);
-      }
-    },
+    // After every other plugin's, Vite's own too: its import analysis rewrites each chunk's preload list here.
+    generateBundle: { order: 'post', handler: writeManifest },
   };
+
+  /**
+   * @this {import("vite").Rollup.PluginContext}
+   * @param {unknown} _output
+   * @param {import("vite").Rollup.OutputBundle} bundle
+   */
+  function writeManifest(_output, bundle) {
+    /** @type {Record<string, { bytes: number, kind: ReturnType<typeof fileKind>, src?: string }>} */
+    const files = {};
+    /** Built names by source name. @type {Map<string, string>} */
+    const bySource = new Map();
+    /** @type {string[]} */
+    const always = [];
+    for (const [key, file] of Object.entries(bundle)) {
+      const name = file.fileName ?? key;
+      if (name === 'sw.js' || /\.(html|map)$/.test(name) || /(^|\/)load-files[^/]*\.json$/.test(name)) continue;
+      const content = file.type === 'chunk' ? file.code : file.source;
+      const kind = fileKind(name, decoders);
+      const src = sourceOf(file);
+      files[name] = { bytes: Buffer.byteLength(content), kind, ...(src === undefined ? {} : { src }) };
+      // The decoder's files are listed, so a prune keeps them, but are in no tier's set: a visit fetches only those its
+      // GPU's format needs, some from workers the page never sees, so a download that waited on all would never end.
+      if (kind === 'code' || kind === 'worker') always.push(name);
+      bySource.set(name, name);
+      for (const original of file.originalFileNames ?? []) bySource.set(original, name);
+    }
+    /** @param {string[] | undefined} wanted */
+    const tier = (wanted) => {
+      const set = new Set(always);
+      for (const source of wanted ?? []) {
+        const built = bySource.get(source);
+        if (built === undefined) this.error(`engine-load-manifest: the load set names "${source}", which the build did not emit`);
+        else if (files[built]?.kind !== 'video' && files[built]?.kind !== 'decoder') set.add(built);
+      }
+      return Object.keys(files).filter((name) => set.has(name));
+    };
+    const load = { low: tier(loadSet.low), medium: tier(loadSet.medium), high: tier(loadSet.high) };
+    const manifest = { version: 1, files, load, ...(options?.workerOff === true ? { workerOff: true } : {}) };
+    const ref = this.emitFile({ type: 'asset', name: 'load-files.json', source: JSON.stringify(manifest) });
+    const address = `${base}${this.getFileName(ref)}`;
+    for (const file of Object.values(bundle)) {
+      if (file.type !== 'asset' || !String(file.fileName).endsWith('.html')) continue;
+      const text = typeof file.source === 'string' ? file.source : Buffer.from(file.source).toString('utf8');
+      if (!text.includes(MANIFEST_PLACEHOLDER)) this.error(`engine-load-manifest: the page ${file.fileName} has no block naming the manifest to fill in`);
+      file.source = text.replaceAll(`${base}${MANIFEST_PLACEHOLDER}`, address);
+    }
+  }
 }
 
 /** The entries of the game's service worker (`src/sw/worker.ts`) and of its stub (`src/sw/stub.ts`), either emitted as `sw.js`. */

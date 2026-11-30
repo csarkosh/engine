@@ -2,7 +2,7 @@
  * What a visit must download, known before it starts.
  *
  * The build (the preset's `engineLoadManifest`) writes a manifest of every file it emitted, each with
- * its built size and kind, and the game's load set for each quality tier: the files a visit at that tier
+ * its size as served, its kind and its source where known, and the game's load set for each quality tier: the files a visit at that tier
  * fetches. The page names the manifest's address in a block of JSON under `LOAD_MANIFEST_ID`. A page with
  * no such block (a development server, an older build) has no manifest, and reads as `null`.
  */
@@ -16,10 +16,14 @@ export type FileKind = "code" | "worker" | "decoder" | "model" | "texture" | "so
 /** One tier name of the load set. */
 export type LoadTier = "low" | "medium" | "high";
 
-/** The build's manifest, its paths relative to the build's base (`assets/oak-3f2a.glb`). */
+/**
+ * The build's manifest, its paths relative to the build's base (`assets/oak-3f2a.glb`). Each file's `bytes` is its size
+ * as served; `src` is the source it was built from, relative to the Vite root (`assets/models/oak.glb`, `index.html`),
+ * where the build knows it: what maps a resource timing back to the game's own name for the file.
+ */
 export interface LoadManifest {
   version: 1;
-  files: Record<string, { bytes: number; kind: FileKind }>;
+  files: Record<string, { bytes: number; kind: FileKind; src?: string }>;
   load: Record<LoadTier, string[]>;
   /** The game's service worker is retired: the build's `sw.js` is the stub that unregisters it, and the page asks the worker to turn itself off (`GameWorkerLink.off`). */
   workerOff?: boolean;
