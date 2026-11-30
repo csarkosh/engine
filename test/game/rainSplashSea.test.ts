@@ -12,7 +12,7 @@ import { RAIN_MAP } from "../../src/game/rainParams.js";
 import { SEA_RING_FLOATS, SEA_SIDE } from "../../src/game/seaLattice.js";
 import { emptySeaUniforms } from "../../src/game/seaUniforms.js";
 import { splashPlace, splashSeaBed, type SplashSea } from "../../src/game/splashField.js";
-import { WATER_RING_CELLS, WATER_RING_COUNT, waterRingSpacing } from "../../src/game/water.js";
+import { WATER_BASE_SPACING, WATER_RING_CELLS, WATER_RING_COUNT, waterRingSpacing } from "../../src/game/water.js";
 import { coveFor, registerOlympic } from "../../src/sim/olympic.js";
 import { sourceText } from "../helpers/source.js";
 
@@ -169,6 +169,14 @@ describe("the depth of water a splash on the sea reads, where the look holds the
   it("is the coarser ring's past the finest one's square", () => {
     // 100 m east of the centre: outside the finest ring (64 m), inside the next (128 m), on its vertex (ix 114, iz 64).
     expect(splashSeaBed(rings, depths, 12.5 + 100, -40)).toBeCloseTo(100 + 0.5 * 114 + 0.25 * 64, 9);
+  });
+});
+
+describe("the splash shader's bed read", () => {
+  it("assumes the finest water ring is 1 m apart and each ring twice the last", () => {
+    const why = "seaBed.wgsl reads ring r at f32(1u<<r) metres; it assumes this";
+    expect(WATER_BASE_SPACING, why).toBe(1);
+    for (let r = 0; r <= 4; r++) expect(waterRingSpacing(r), why).toBe(2 ** r);
   });
 });
 

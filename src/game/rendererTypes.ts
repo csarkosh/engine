@@ -246,10 +246,12 @@ export type WorldRenderer<S> = {
   /** `null` restores the weather-driven speed; otherwise clamped to [0, 1]
    * and used in place of it (the `/wind` command). */
   setWindOverride(level: number | null): void;
-  /** Sheet lightning at `level`, a film's (`lightningLevelAt`): 0 none, the
-   * frame as it is drawn without; above 0 the fill light and the sky lifted
-   * by it (`lightningLights`, `lightningSkyGain`), unclamped above. Under 0
-   * is taken as 0. Play never sets it. */
+  /** Sheet lightning at `level`, a film's (`lightningLevelAt`): 0 is none,
+   * the frame as it is drawn without. Above 0 the level lifts the fill light
+   * (`lightningLights`) and the grade's palette (`lightningPalette`, weighted
+   * to the sky), unclamped above. A tier with no post chain gets only the
+   * fill: materials are graded from `gradeRecordUnder` and never see the
+   * lift. Under 0 is taken as 0. Play never sets it. */
   setLightning(level: number): void;
   /** The far forest's billboard bakes as they stand (`ForestMeshes.impostorBakes`):
    * still baking, ready or failed, and how long each took. Empty without a
