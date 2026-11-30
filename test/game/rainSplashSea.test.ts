@@ -244,16 +244,16 @@ describe("the splashes' stages", () => {
   it("are pinned where they read the sea", () => {
     const digests = Object.fromEntries(Object.entries(looks).map(([name, look]) => [name, sha(splashWgsl(0, RAIN_MAP.texels, look).vertex)]));
     expect(digests).toEqual({
-      medium: "2ad7bdcfc0dea0240b8cb734707e28d32d23085c5bf96bd6294376e3d4af04c3",
-      high: "7009f1246a6ff21ffd27fc5bb6613b5ceb5fc90b7a8ee00e91bc73088f6a5a2d",
-      mediumBed: "3d5b0a42e13c007728a03dec10d706966ed2d9cfee3cde55a7087952cc9bcbf0",
-      highBed: "de44b8238fff47a93984e0eeb9c11b526394e6cbdb5ddc8031e0e7e562f55259",
+      medium: "e70c3d2937f59e8afc8ab8ff68eacd57a58d73bebef365a31c1a5aa607854d05",
+      high: "42d52cc77818acc857fd660c3a0f1921a098a2ea2eca51ac520f72139bfa487c",
+      mediumBed: "af52d837e8417c561e4a22de937306885909b3f78ce7aece9b06a037250ef97c",
+      highBed: "6361bb16278c72a7bde9b0998410768fd1e404ce65546a42dbb31223fe8ebbbd",
     });
   });
 
   it("ride the sea the renderer hands them, made after it", () => {
     const renderer = sourceText("game/lite/renderer.ts");
-    expect(renderer).toContain("createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained, rainLook === null ? 0 : rainLook.splashes, sea?.ride ?? null)");
+    expect(renderer).toContain("createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained, rainLook === null ? 0 : rainLook.splashes, sea?.ride ?? null, rainLook === null ? 1 : rainLook.splashFar)");
     expect(renderer.indexOf("createLiteRainSplash(engine")).toBeGreaterThan(renderer.indexOf("sea = createLiteSea("));
   });
 });
