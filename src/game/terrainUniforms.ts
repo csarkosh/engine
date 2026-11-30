@@ -125,7 +125,7 @@ export type TerrainUniforms = {
   terrainEye: V3;
   /** (z0, step, N, asphalt repeats per metre) for the road's centreline table; zero in a world with no road, whose paint is compiled out. */
   roadTable: V4;
-  /** (x0, step, N, 1) for the road inland's row of the same table; zero where the world has no road inland, whose paint is skipped. */
+  /** (x0, step, N, rows) for the road inland's row of the same table, `rows` 1 and 2 where the table has a third row (the highway's paint weight under bridge spans); zero where the world has no road inland, whose paint is skipped. */
   roadInland: V4;
   /** (x0, z0, 1 / bucket, grid) for the trail's table; zero in a world with no trail. */
   trailInfo: V4;
@@ -235,7 +235,7 @@ export function terrainUniforms(inputs: TerrainUniformInputs, out: TerrainUnifor
   if (inputs.road === null) set4(out.roadTable, 0, 0, 0, 0);
   else set4(out.roadTable, roadTableZ0(inputs.road.centreZ), ROAD_TABLE_STEP, ROAD_TABLE_N, 1 / TILING_METRES.asphalt);
   if (inputs.road === null || inputs.road.inland === null) set4(out.roadInland, 0, 0, 0, 0);
-  else set4(out.roadInland, roadTableZ0(inputs.road.inlandX), ROAD_TABLE_STEP, ROAD_TABLE_N, 1);
+  else set4(out.roadInland, roadTableZ0(inputs.road.inlandX), ROAD_TABLE_STEP, ROAD_TABLE_N, inputs.road.height >= 3 ? 2 : 1);
   if (inputs.trail === null) set4(out.trailInfo, 0, 0, 0, 0);
   else set4(out.trailInfo, inputs.trail.x0, inputs.trail.z0, 1 / TRAIL_PAINT_BUCKET, TRAIL_PAINT_GRID);
   out.terrainWet[0] = Math.min(1, Math.max(0, inputs.wetness));

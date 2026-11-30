@@ -14,7 +14,7 @@ import type { Feature } from "../sim/features.js";
 import { activeTerrainVariant } from "../sim/terrain.js";
 import type { TrailGraph } from "../sim/trail.js";
 import { FEATURE_PAINT_MAX, FEATURE_TEX_ROWS, FEATURE_TEX_WIDTH, featureTable, paintedLakes } from "./featureTable.js";
-import { ROAD_TABLE_N, buildInlandTable, buildRoadTable, roadTableStale, type InlandCentreZ, type RoadCenterX } from "./roadPaint.js";
+import { ROAD_TABLE_N, buildInlandTable, buildRoadTable, buildSpanTable, roadTableStale, type InlandCentreZ, type RoadCenterX, type RoadSpans } from "./roadPaint.js";
 import { bakeShoreAtlas } from "./shoreAtlas.js";
 import { TRAIL_PAINT_MAX_SEGMENTS, TRAIL_PAINT_TABLE_ROWS, buildTrailTable, trailSegments } from "./trailPaint.js";
 
@@ -29,7 +29,7 @@ export type FloatTable = {
 };
 
 /**
- * The road's centreline (`roadPaint.ts`): one row, texel i the centreline's x
+ * The road's centreline (`roadPaint.ts`): one row (a world with valleys: the road inland's below it, and the paint's weight over bridge spans below that), texel i the centreline's x
  * at `roadTableZ0(centreZ)` + i · ROAD_TABLE_STEP. It follows the eye
  * (`followRoadCentre`), so it keeps the seed and the hook it is filled from.
  */
@@ -39,7 +39,7 @@ export type RoadCentreTable = FloatTable & {
   /** The world z the table is centred on. */
   centreZ: number;
   /** The road inland (a place with valleys): the second row, texel i its centre's z at x = `roadTableZ0(inlandX)` + i · ROAD_TABLE_STEP, of the valley `inlandK`. Null where the place has none. */
-  inland: { nearest: (seed: number, z: number) => number; centreZ: InlandCentreZ } | null;
+  inland: { nearest: (seed: number, z: number) => number; centreZ: InlandCentreZ; spans?: RoadSpans } | null;
   inlandX: number;
   inlandK: number;
 };
@@ -48,12 +48,15 @@ export type RoadCentreTable = FloatTable & {
 export function roadCentreTable(
   seed: number, centerX: RoadCenterX, inland: RoadCentreTable["inland"] = null,
 ): RoadCentreTable {
-  const data = new Float32Array(ROAD_TABLE_N * (inland === null ? 1 : 2));
+  // A third row, where the world has bridge spans (`TerrainVariant.roadSpans`): the highway's paint weight, 0 under a span.
+  const rows = inland === null ? 1 : inland.spans === undefined ? 2 : 3;
+  const data = new Float32Array(ROAD_TABLE_N * rows);
   buildRoadTable(seed, 0, centerX, data);
-  const table: RoadCentreTable = { data, width: ROAD_TABLE_N, height: inland === null ? 1 : 2, channels: 1, seed, centerX, centreZ: 0, inland, inlandX: 0, inlandK: 0 };
+  const table: RoadCentreTable = { data, width: ROAD_TABLE_N, height: rows, channels: 1, seed, centerX, centreZ: 0, inland, inlandX: 0, inlandK: 0 };
   if (inland !== null) {
     table.inlandK = inland.nearest(seed, 0);
     buildInlandTable(seed, table.inlandK, 0, inland.centreZ, data, ROAD_TABLE_N);
+    if (inland.spans !== undefined) buildSpanTable(seed, 0, inland.spans, data, 2 * ROAD_TABLE_N);
   }
   return table;
 }
@@ -69,6 +72,7 @@ export function followRoadCentre(table: RoadCentreTable, eyeZ: number, eyeX = 0)
   if (roadTableStale(table.centreZ, eyeZ)) {
     table.centreZ = eyeZ;
     buildRoadTable(table.seed, eyeZ, table.centerX, table.data);
+    if (table.inland?.spans !== undefined) buildSpanTable(table.seed, eyeZ, table.inland.spans, table.data, 2 * ROAD_TABLE_N);
     moved = true;
   }
   const inland = table.inland;
@@ -148,7 +152,7 @@ export function terrainTablesFor(seed: number, features?: Float32Array | null): 
   return {
     road: variant.roadCenterX === undefined ? null : roadCentreTable(
       seed, variant.roadCenterX,
-      variant.inlandRoadValley === undefined || variant.inlandRoadCentreZ === undefined ? null : { nearest: variant.inlandRoadValley, centreZ: variant.inlandRoadCentreZ },
+      variant.inlandRoadValley === undefined || variant.inlandRoadCentreZ === undefined ? null : { nearest: variant.inlandRoadValley, centreZ: variant.inlandRoadCentreZ, spans: variant.roadSpans },
     ),
     trail: graph === undefined ? null : trailPaintTable(graph),
     features: graph === undefined ? null : featurePaintTable(graph.features, features),

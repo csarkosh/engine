@@ -1764,6 +1764,7 @@ export function registerOlympic(place: CoastOverlay | null): void {
     coastDistance: signedCoastDistance,
     roadDistance: valleys === null ? roadDistance : roadDistanceWithInland,
     roadCenterX,
+    roadSpans: valleys === null ? undefined : bridgeSpansIn,
     inlandRoadValley: valleys === null ? undefined : inlandRoadValley,
     inlandRoadCentreZ: valleys === null ? undefined : inlandRoadCentreZ,
     trailDistance: place?.trailDistance,

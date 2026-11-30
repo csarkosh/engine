@@ -91,6 +91,35 @@ export function buildInlandTable(seed: number, k: number, centreX: number, hook:
 }
 
 /**
+ * The highway's paint over a bridge span (`TerrainVariant.roadSpans`): the third row of the road's table holds, at the highway's texels, the paint's weight, 1 on the road and 0 under a span
+ * (the game draws its own deck there, and the ground under it shows as it is), fading over `ROAD_SPAN_FADE` m inside each end of the span. Read by the fragment stage only where the world has a road inland (a world with valleys).
+ */
+export const ROAD_SPAN_FADE = 12;
+export type RoadSpan = { readonly zA: number; readonly zB: number };
+export type RoadSpans = (seed: number, z0: number, z1: number) => readonly RoadSpan[];
+
+/** The paint's weight at world `z` of the highway: 1 clear of every span, 0 inside one but its two fades. */
+export function roadSpanWeight(z: number, spans: readonly RoadSpan[]): number {
+  let under = 0;
+  for (const s of spans) {
+    if (z <= s.zA || z >= s.zB) continue;
+    const a = smoothstep(s.zA, s.zA + ROAD_SPAN_FADE, z);
+    const b = 1 - smoothstep(s.zB - ROAD_SPAN_FADE, s.zB, z);
+    const inside = a * b;
+    if (inside > under) under = inside;
+  }
+  return 1 - under;
+}
+
+/** Fill (or refill) the span row for a table centred on `centreZ`: texel i the weight at z0 + i * step. */
+export function buildSpanTable(seed: number, centreZ: number, spans: RoadSpans, out: Float32Array, at: number): Float32Array {
+  const z0 = roadTableZ0(centreZ);
+  const near = spans(seed, z0 - ROAD_TABLE_STEP, z0 + (ROAD_TABLE_N + 1) * ROAD_TABLE_STEP);
+  for (let i = 0; i < ROAD_TABLE_N; i++) out[at + i] = roadSpanWeight(z0 + i * ROAD_TABLE_STEP, near);
+  return out;
+}
+
+/**
  * Per-dash wear: does dash `dashIndex` (floor(z / 12)) survive? The same
  * 32-bit unsigned multiply/xor-shift the shader runs — `Math.imul` and `>>>`
  * reproduce uint arithmetic exactly, including the two's-complement wrap of

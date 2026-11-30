@@ -88,6 +88,11 @@ export type TerrainVariant = {
    * road. Pure and deterministic like sample. A function, not a tunable, so
    * it never enters the level id. */
   roadCenterX?: (seed: number, z: number) => number;
+  /**
+   * Where the coast highway runs on a bridge, as spans along z (`zA < zB`): those meeting [z0, z1], in order. The renderer paints no road over them (the game draws its own deck there).
+   * Absent where the coast has no valleys. Pure and deterministic; a function, so no part of the level id.
+   */
+  roadSpans?: (seed: number, z0: number, z1: number) => readonly { zA: number; zB: number }[];
   /** The index of the valley whose road inland is nearest `z` (a place with valleys), or absent. Pure and deterministic. */
   inlandRoadValley?: (seed: number, z: number) => number;
   /** The road inland of valley `k`'s centre z at world `x`, or null where it has none there (before its start). With `inlandRoadValley`, what the paint's table is made of. */
