@@ -40,10 +40,10 @@ describe("the river's shader constants", () => {
     for (const [name, value] of [["FAR_RIPPLE", RIVER_FAR_RIPPLE], ["FAR_FROM", RIVER_FAR_FROM], ["FAR_TO", RIVER_FAR_TO], ["DEEP_FROM", RIVER_DEEP_FROM], ["DEEP_TO", RIVER_DEEP_TO], ["OPACITY_K", RIVER_OPACITY_K], ["FOAM_SCALE", RIVER_FOAM_SCALE], ["FOAM_AMOUNT", RIVER_FOAM_AMOUNT], ["WET_LINE", RIVER_WET_LINE], ["SEA_SKY", RIVER_SEA_SKY]] as const) {
       expect(RIVER_DEFS_WGSL).toContain(`const RIVER_${name}:f32=${value.toFixed(4)};`);
     }
-    // The opacity by depth: about 0.35 at 0.3 m, 0.75 at 1 m, 0.95 at 2 m.
-    expect(1 - Math.exp(-RIVER_OPACITY_K * 0.3)).toBeCloseTo(0.35, 1);
-    expect(1 - Math.exp(-RIVER_OPACITY_K * 1)).toBeCloseTo(0.75, 1);
-    expect(1 - Math.exp(-RIVER_OPACITY_K * 2)).toBeCloseTo(0.95, 1);
+    // The opacity by depth: about 0.45 at 0.3 m, 0.86 at 1 m, 0.98 at 2 m (it was 0.35, 0.75 and 0.95: the shallows over the pale cobbles read as bare gravel, so the water is a little more opaque).
+    expect(1 - Math.exp(-RIVER_OPACITY_K * 0.3)).toBeCloseTo(0.45, 1);
+    expect(1 - Math.exp(-RIVER_OPACITY_K * 1)).toBeCloseTo(0.86, 1);
+    expect(1 - Math.exp(-RIVER_OPACITY_K * 2)).toBeCloseTo(0.98, 1);
   });
 
   it("are the chop's: every wave's wavenumber, frequency, amplitude, turn and phase, as the CPU reads them", () => {
@@ -111,6 +111,8 @@ describe("the river's shader constants", () => {
 
 /**
  * Pinned when the shader was made; re-pinned (defs, vertex, compose; lights and split are as they were) when the far bank's reflection came from the banks' own trees: ten vec4s a vertex, the tree bins' table, the
- * tree mass's edge, darkness and calm, the far body's share and the ripples' nearer far damping.
+ * tree mass's edge, darkness and calm, the far body's share and the ripples' nearer far damping; again (defs, lights) when the water faded out over the last stretch of the ribbon's reach into the ground's own paint
+ * of the river (`RIVER_REACH_FADE`, the `riverReach` uniform); and again (defs, compose) when the tree line's edge was softened, an estuary's line and a river's were blended by the vertex's share of a river, and the
+ * water's opacity rose (`RIVER_OPACITY_K` 1.4 to 2.0).
  */
-const PIN = { defs: "68e3cc6d", vertex: "7648daa5", lights: "e8f5a8a6", split: "1ca0e99c", compose: "20b3fa0d" };
+const PIN = { defs: "fe056ae6", vertex: "7648daa5", lights: "e8f5a8a6", split: "1ca0e99c", compose: "b78a1c6d" };

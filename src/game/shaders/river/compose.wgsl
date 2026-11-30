@@ -8,23 +8,18 @@ var rSkyCol=environmentRadiance;
   var rAcrossK=rRayDir.x*(-rTan.y)+rRayDir.y*rTan.x;
   let rSideSign=select(-1.0,1.0,rAcrossK>=0.0);
   rAcrossK=max(abs(rAcrossK),0.05);
-  var rSky=0.0;
-  var rShadeOcc=0.0;
-  if(input.vRG.z>0.5){
-    // A river: the trees of the bank the ray looks at, bin by bin past its top (the sim's own forest, `riverTrees.ts`), each a tangent of its height over its distance along the ray.
-    let rBankTop=select(input.vRJ.z,input.vRJ.w,rSideSign>0.0);
-    let rToBank=max(rBankTop-rSideSign*input.vRA.y,0.5);
-    rSky=riverTreeSky(select(input.vRH,input.vRI,rSideSign>0.0),select(input.vRJ.x,input.vRJ.y,rSideSign>0.0),rToBank,rAcrossK);
-    rShadeOcc=(1.0-smoothstep(rSky*(1.0-RIVER_TREE_EDGE),rSky*(1.0+RIVER_TREE_EDGE)+0.01,rRay.y/rH))*step(0.0,rRay.y);
-    rSkyCol=mix(environmentRadiance,material.riverShade*RIVER_TREE_DARK,rShadeOcc*material.riverShadeOn);
-  }else{
-    // An estuary: the hills' line over the basin's bank, as it was.
-    let rBankTop=select(input.vRB.y+input.vRB.z,input.vRC.y+input.vRC.z,input.vRC.w>0.0);
-    let rToBank=max(rBankTop-rSideSign*input.vRA.x,0.5);
-    rSky=RIVER_TREE_ESTUARY/(rToBank/rAcrossK+RIVER_TREE_SETBACK);
-    rShadeOcc=(1.0-smoothstep(rSky-RIVER_TREE_SOFT,rSky+RIVER_TREE_SOFT,rRay.y/rH))*step(0.0,rRay.y)*RIVER_TREE_ESTUARY_SHARE;
-    rSkyCol=mix(environmentRadiance,material.riverShade,rShadeOcc*material.riverShadeOn);
-  }
+  // A river's mass is the trees of the bank the ray looks at, bin by bin past its top (the sim's own forest, `riverTrees.ts`), each a tangent of its height over its distance along the ray; an estuary's is the hills' line over
+  // the basin's bank. Both are read and blended by how much of a river the vertex is (`vRG.z`, which runs between stations), so that no edge of a triangle shows where one gives way to the other.
+  let rRiverW=clamp(input.vRG.z,0.0,1.0);
+  let rBankTopR=select(input.vRJ.z,input.vRJ.w,rSideSign>0.0);
+  let rToBankR=max(rBankTopR-rSideSign*input.vRA.y,0.5);
+  let rSkyR=riverTreeSky(select(input.vRH,input.vRI,rSideSign>0.0),select(input.vRJ.x,input.vRJ.y,rSideSign>0.0),rToBankR,rAcrossK);
+  let rOccR=(1.0-smoothstep(rSkyR*(1.0-RIVER_TREE_EDGE),rSkyR*(1.0+RIVER_TREE_EDGE)+0.03,rRay.y/rH))*step(0.0,rRay.y);
+  let rBankTopE=select(input.vRB.y+input.vRB.z,input.vRC.y+input.vRC.z,input.vRC.w>0.0);
+  let rToBankE=max(rBankTopE-rSideSign*input.vRA.x,0.5);
+  let rSkyE=RIVER_TREE_ESTUARY/(rToBankE/rAcrossK+RIVER_TREE_SETBACK);
+  let rOccE=(1.0-smoothstep(rSkyE-RIVER_TREE_SOFT,rSkyE+RIVER_TREE_SOFT,rRay.y/rH))*step(0.0,rRay.y)*RIVER_TREE_ESTUARY_SHARE;
+  rSkyCol=mix(environmentRadiance,material.riverShade*mix(1.0,RIVER_TREE_DARK,rRiverW),mix(rOccE,rOccR,rRiverW)*material.riverShadeOn);
 }
 // What the blend needs: the reflection by its Fresnel, the body by what the water takes of the light, the sun's glint, over the ground that shows through the rest.
 rSkyCol*=mix(RIVER_SEA_SKY,1.0,rRiverShare);

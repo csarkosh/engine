@@ -40,8 +40,8 @@ export const REFINE_HOLD = 1.25;
 export const MARGIN = 450;
 /** The seconds the water's clock is folded at: a multiple of every period it is read at (the flow's 1.7 s). */
 export const TIME_FOLD = 1700;
-/** The shallows' albedo (the cobbles' amber-green) and the surface's roughness: low, so the sun's glint is small and sharp. */
-export const RIVER_SHALLOW: readonly [number, number, number] = [0.10, 0.10, 0.035];
+/** The shallows' albedo (the cobbles' green-grey) and the surface's roughness: low, so the sun's glint is small and sharp. */
+export const RIVER_SHALLOW: readonly [number, number, number] = [0.05, 0.10, 0.06];
 export const RIVER_ROUGHNESS = 0.2;
 /** The mesh's place among the see-through draws: the lakes', which it follows. */
 export const RIVER_ORDER = SEE_THROUGH_ORDER.water + 1;

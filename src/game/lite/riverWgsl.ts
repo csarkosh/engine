@@ -41,12 +41,12 @@ export const RIVER_TREE_SETBACK = 6;
  * A river's tree mass: its edge is soft by this share of its own tangent (the ripples' slopes break it further), and its colour is the bank's shade colour (`riverShade`, a share of the horizon's) times this: the forest
  * is dark against the sky it stands under, and reads in clear air and under cloud, by day, at dusk and at night.
  */
-export const RIVER_TREE_EDGE = 0.3;
+export const RIVER_TREE_EDGE = 0.45;
 export const RIVER_TREE_DARK = 0.14;
 /** The share of the shallows' lit body colour the far water keeps (it falls to it over the ripples' own distances, `RIVER_FAR_FROM` to `RIVER_FAR_TO`): the far water is the deep river's, dark. */
 export const RIVER_BODY_FAR = 0.3;
 /** The share of the ripples' slope taken off the surface the tree line is read along, from `RIVER_TREE_CALM_FROM` to `RIVER_TREE_CALM_TO` m of the eye: the far bank's mass stands whole in the water and its edge alone is broken. */
-export const RIVER_TREE_CALM = 0.88;
+export const RIVER_TREE_CALM = 0.8;
 export const RIVER_TREE_CALM_FROM = 8;
 export const RIVER_TREE_CALM_TO = 40;
 /** The tree line's softness (in the tangent of the ray's elevation) over an estuary, and the share of it the estuary has (the sea, which it joins, has none, so a hill's dark line is a faint one there). */
@@ -65,10 +65,10 @@ export const RIVER_SCATTER = 0.35;
 export const RIVER_FAR_RIPPLE = 0.2;
 export const RIVER_FAR_FROM = 8;
 export const RIVER_FAR_TO = 50;
-/** The body's colour goes from the shallows' to the deep's over these depths (m), and the opacity by depth is `1 - exp(-RIVER_OPACITY_K * depth)`: 0.35 at 0.3 m, 0.75 at 1 m, 0.95 at 2 m. */
+/** The body's colour goes from the shallows' to the deep's over these depths (m), and the opacity by depth is `1 - exp(-RIVER_OPACITY_K * depth)`: 0.45 at 0.3 m, 0.86 at 1 m, 0.98 at 2 m. */
 export const RIVER_DEEP_FROM = 0.25;
 export const RIVER_DEEP_TO = 1.6;
-export const RIVER_OPACITY_K = 1.4;
+export const RIVER_OPACITY_K = 2.0;
 /** The foam's patches: their scale (per metre, so 0.2 to 1 m across), the share of a crest that is foam, and its light. The bank's wet line is this deep (m). */
 export const RIVER_FOAM_SCALE = 3.6;
 export const RIVER_FOAM_AMOUNT = 0.45;
