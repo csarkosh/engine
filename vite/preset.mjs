@@ -14,6 +14,11 @@ import { liteVersion } from './liteVersion.mjs';
 
 /** The engine's package folder. */
 const ENGINE = new URL('../', import.meta.url);
+/** The folder of the texture decoder's files under the public folder. */
+const KTX2_DIR = 'libs/ktx2/';
+/** The id of the page's block mapping each texture decoder file to its address (`src/game/lite/ktx2Urls.ts` reads it by the same id). */
+export const KTX2_URLS_ID = 'engine-ktx2-urls';
+
 /** The engine's public files, served and built at their paths under this folder. */
 const PUBLIC = fileURLToPath(new URL('public/', ENGINE));
 
@@ -79,11 +84,24 @@ function filesUnder(dir) {
  * the dev server and `vite preview` answer a request for it. The game's own `publicDir` is not
  * touched.
  *
+ * With `options.decoderFiles` (a game that asks for the load manifest), the texture decoder's files
+ * under `libs/ktx2/` are instead emitted as hashed assets under `assets/`, keeping their extensions; the
+ * built names are added to `decoderFiles` for the manifest to class them by, and the page gets a block of
+ * JSON under `KTX2_URLS_ID` mapping each file's bare name to its address under the base.
+ *
+ * @param {{ decoderFiles?: Set<string> }} [options]
  * @returns {import("vite").Plugin}
  */
-export function enginePublic() {
+export function enginePublic(options) {
+  const hashed = options?.decoderFiles;
   /** The game's base, as the config resolved it. */
   let base = '/';
+  /** Whether this is a build (a development server emits nothing). */
+  let building = false;
+  /** Built name by bare file name of the decoder's files, once a build has emitted them. @type {Map<string, string>} */
+  const decoderBuilt = new Map();
+  /** @param {string} name */
+  const isDecoder = (name) => hashed !== undefined && name.startsWith(KTX2_DIR);
   /** @type {import("vite").Connect.NextHandleFunction} */
   const middleware = (req, res, next) => {
     let path;
@@ -105,6 +123,27 @@ export function enginePublic() {
     name: 'engine-public',
     configResolved(config) {
       base = config.base;
+      building = config.command === 'build';
+    },
+    buildStart() {
+      if (hashed === undefined || !building) return;
+      decoderBuilt.clear();
+      for (const name of filesUnder(PUBLIC).filter(isDecoder)) {
+        const bare = name.slice(KTX2_DIR.length);
+        const ref = this.emitFile({ type: 'asset', name: bare, source: readFileSync(join(PUBLIC, ...name.split('/'))) });
+        const built = this.getFileName(ref);
+        decoderBuilt.set(bare, built);
+        hashed.add(built);
+      }
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler() {
+        if (decoderBuilt.size === 0) return undefined;
+        const urls = Object.fromEntries([...decoderBuilt].map(([bare, built]) => [bare, `${base}${built}`]));
+        const json = JSON.stringify(urls).replaceAll('<', '\\u003c');
+        return [{ tag: 'script', attrs: { type: 'application/json', id: KTX2_URLS_ID }, children: json, injectTo: 'head' }];
+      },
     },
     configureServer(server) {
       server.middlewares.use(middleware);
@@ -114,6 +153,7 @@ export function enginePublic() {
     },
     generateBundle() {
       for (const name of filesUnder(PUBLIC)) {
+        if (isDecoder(name)) continue;
         this.emitFile({ type: 'asset', fileName: name, source: readFileSync(join(PUBLIC, ...name.split('/'))) });
       }
     },
@@ -178,11 +218,11 @@ const MANIFEST_PLACEHOLDER = '__ENGINE_LOAD_MANIFEST__';
  * @param {string} path
  * @returns {"code" | "worker" | "decoder" | "model" | "texture" | "sound" | "video" | "other"}
  */
-export function fileKind(path) {
+export function fileKind(path, decoders) {
   const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
   const ext = extname(name);
   // The texture decoder's files, and only they: a built chunk is code however it is named.
-  if (path.startsWith('libs/ktx2/')) return 'decoder';
+  if (path.startsWith(KTX2_DIR) || decoders?.has(path) === true) return 'decoder';
   if (ext === '.js' || ext === '.mjs') return /worker/.test(name) ? 'worker' : 'code';
   if (ext === '.glb' || ext === '.gltf') return 'model';
   if (['.ktx2', '.basis', '.webp', '.png', '.jpg', '.jpeg', '.avif'].includes(ext)) return 'texture';
@@ -201,9 +241,10 @@ export function fileKind(path) {
  * A development server has no bundle and writes none.
  *
  * @param {{ loadSet?: { low?: string[], medium?: string[], high?: string[] } }} options
+ * @param {ReadonlySet<string>} [decoders] The built names of the decoder's files, where `enginePublic` hashed them.
  * @returns {import("vite").Plugin}
  */
-export function engineLoadManifest(options) {
+export function engineLoadManifest(options, decoders) {
   let base = '/';
   const loadSet = options?.loadSet ?? {};
   return {
@@ -232,7 +273,7 @@ export function engineLoadManifest(options) {
         const name = file.fileName ?? key;
         if (name === 'sw.js' || /\.(html|map)$/.test(name) || /(^|\/)load-manifest[^/]*\.json$/.test(name)) continue;
         const content = file.type === 'chunk' ? file.code : file.source;
-        const kind = fileKind(name);
+        const kind = fileKind(name, decoders);
         files[name] = { bytes: Buffer.byteLength(content), kind };
         if (kind === 'code' || kind === 'worker' || kind === 'decoder') always.push(name);
         bySource.set(name, name);
@@ -270,6 +311,9 @@ export function engineLoadManifest(options) {
  * @returns {import("vite").UserConfig}
  */
 export function enginePreset(options) {
+  const asked = options?.loadManifest !== undefined;
+  /** The built names of the decoder's files, shared by the plugin that emits them and the one that classes them. */
+  const decoders = new Set();
   return {
     define: {
       // The version of Babylon Lite the page is drawn with, as the engine pins it: the fork's tag,
@@ -284,6 +328,6 @@ export function enginePreset(options) {
     optimizeDeps: { exclude: ['@csarkosh/engine'] },
     // And vitest, which leaves an installed package's modules untransformed, transforms the engine's.
     test: { server: { deps: { inline: [/@csarkosh\/engine/] } } },
-    plugins: [enginePublic(), engineCodeAhead(), ...(options?.loadManifest === undefined ? [] : [engineLoadManifest(options.loadManifest)])],
+    plugins: [enginePublic(asked ? { decoderFiles: decoders } : undefined), engineCodeAhead(), ...(asked ? [engineLoadManifest(options.loadManifest, decoders)] : [])],
   };
 }

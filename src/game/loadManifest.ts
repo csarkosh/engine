@@ -24,13 +24,13 @@ export interface LoadManifest {
   workerOff?: boolean;
 }
 
-/** The kind of the file at `path`, from its name alone; the build's `fileKind` gives the same answers. */
-export function fileKind(path: string): FileKind {
+/** The kind of the file at `path`, from its name alone; the build's `fileKind` gives the same answers. `decoders` holds the built names of the texture decoder's files where the build hashed them. */
+export function fileKind(path: string, decoders?: ReadonlySet<string>): FileKind {
   const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
   const dot = name.lastIndexOf(".");
   const ext = dot < 0 ? "" : name.slice(dot);
   // The texture decoder's files, and only they: a built chunk is code however it is named.
-  if (path.startsWith("libs/ktx2/")) return "decoder";
+  if (path.startsWith("libs/ktx2/") || decoders?.has(path) === true) return "decoder";
   if (ext === ".js" || ext === ".mjs") return /worker/.test(name) ? "worker" : "code";
   if (ext === ".glb" || ext === ".gltf") return "model";
   if ([".ktx2", ".basis", ".webp", ".png", ".jpg", ".jpeg", ".avif"].includes(ext)) return "texture";

@@ -22,6 +22,7 @@ import { glbParts, type GlbPart } from "../glbParts.js";
 import { bakeGeometry, boundsOf, chainMatrix, type PlacedNode } from "../modelBake.js";
 import type { Vec3 } from "../instancePose.js";
 import { BASE } from "../router.js";
+import { ktx2Urls } from "./ktx2Urls.js";
 import { fetchedOrAhead } from "../filesAhead.js";
 import { pageTurns } from "../downloadTurns.js";
 import { modelLoadTold } from "../loadReport.js";
@@ -144,29 +145,30 @@ async function readModelFile(
   return { model, file };
 }
 
-const KTX2_BASE = `${BASE}libs/ktx2`;
 let decoderPointed = false;
 
 /**
  * Points Lite's KTX2 decoder at the copies the game vendors under its own
  * base (`tools/vendor-ktx2.mjs`), every transcoder by name, so nothing
  * reaches for a CDN: a transcoder left unnamed keeps the address it was
- * built with. Once a page, before the first map is read. The maps are
+ * built with. The addresses are the page's own where the build hashed the
+ * files (`ktx2Urls`). Once a page, before the first map is read. The maps are
  * transcoded in Lite's pool of workers, from the same files into the same
  * formats: the page's thread hands the bytes over and takes the levels back.
  */
 function pointKtx2Decoder(): void {
   if (decoderPointed) return;
   decoderPointed = true;
-  const wasm = (file: string): { WasmModuleURL: string } => ({ WasmModuleURL: `${KTX2_BASE}/${file}` });
-  setKtx2DecoderUrl(`${KTX2_BASE}/babylon.ktx2Decoder.js`, {
+  const url = ktx2Urls(document, BASE);
+  const wasm = (file: string): { WasmModuleURL: string } => ({ WasmModuleURL: url[file] ?? "" });
+  setKtx2DecoderUrl(url["babylon.ktx2Decoder.js"] ?? "", {
     LiteTranscoder_UASTC_ASTC: wasm("uastc_astc.wasm"),
     LiteTranscoder_UASTC_BC7: wasm("uastc_bc7.wasm"),
     LiteTranscoder_UASTC_RGBA_UNORM: wasm("uastc_rgba8_unorm_v2.wasm"),
     LiteTranscoder_UASTC_RGBA_SRGB: wasm("uastc_rgba8_srgb_v2.wasm"),
     LiteTranscoder_UASTC_R8_UNORM: wasm("uastc_r8_unorm.wasm"),
     LiteTranscoder_UASTC_RG8_UNORM: wasm("uastc_rg8_unorm.wasm"),
-    MSCTranscoder: { JSModuleURL: `${KTX2_BASE}/msc_basis_transcoder.js`, WasmModuleURL: `${KTX2_BASE}/msc_basis_transcoder.wasm` },
+    MSCTranscoder: { JSModuleURL: url["msc_basis_transcoder.js"] ?? "", WasmModuleURL: url["msc_basis_transcoder.wasm"] ?? "" },
     ZSTDDecoder: wasm("zstddec.wasm"),
   });
   enableKtx2WorkerDecoding();
