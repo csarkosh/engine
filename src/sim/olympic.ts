@@ -1156,7 +1156,7 @@ function withValleyMask(place: CoastOverlay): NonNullable<TerrainVariant["featur
     const base = inner === undefined ? NO_FEATURE_MASK : inner(seed, x, z, h);
     if (valleyLookHook(seed, x, z) === null) return base;
     lookMaskInto(seed, x, z, h ?? olympicSample(seed, x, z).h);
-    return { tree: base.tree * LOOK_MASK.tree, clutter: base.clutter * LOOK_MASK.clutter, meadow: base.meadow, bare: base.bare > LOOK_MASK.bare ? base.bare : LOOK_MASK.bare, ...(base.loose === undefined ? {} : { loose: base.loose }) };
+    return { tree: base.tree * LOOK_MASK.tree, clutter: base.clutter * LOOK_MASK.clutter, meadow: base.meadow, bare: base.bare > LOOK_MASK.bare ? base.bare : LOOK_MASK.bare, ...(base.loose === undefined ? {} : { loose: base.loose }), ...(LOOK_MASK.drift > 0 ? { drift: LOOK_MASK.drift } : {}), ...(LOOK_MASK.boulder > 0 ? { boulder: LOOK_MASK.boulder } : {}) };
   };
 }
 

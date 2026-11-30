@@ -765,6 +765,11 @@ export type FeatureMask = {
    * put them. Ground a game has made (a town's fill) sets it to 0.
    */
   loose?: number;
+  /**
+   * A floor on the gates of driftwood and drift logs, and of boulders, where a place says wood and stones lie: a river's gravel bars (`valleys.ts` `lookMaskInto`). Left out, 0: nothing is raised.
+   */
+  drift?: number;
+  boulder?: number;
 };
 const MASK_SHORE = newLakeShore();
 

@@ -848,7 +848,9 @@ export function clutterDensity(seed: number, cls: number, x: number, z: number, 
       return alt * grade * road * loose;
     }
     case CLUTTER_BOULDER: {
-      const raw = boulderDensityRaw(seed, x, z, s);
+      // A place's own floor (a river's bars carry a few boulders), clear of the road as the gate is.
+      const bar = fm.boulder !== undefined && r >= CLUTTER_BOULDER_ROAD_NEAR ? fm.boulder : 0;
+      const raw = Math.max(boulderDensityRaw(seed, x, z, s), bar);
       const mask = variant.landmarkMask?.(seed, x, z);
       if (mask === undefined) return raw;
       // See forestDensity: the floor is what lets a CARVED talus exist on ground
@@ -913,7 +915,8 @@ export function clutterDensity(seed: number, cls: number, x: number, z: number, 
       let cove = 0;
       if (c > CLUTTER_DRIFTLOG_INLAND) {
         cove = variant.coveMask?.(seed, x, z) ?? 0;
-        if (c > CLUTTER_DRIFTLOG_INLAND + CLUTTER_DRIFTLOG_INLAND_FADE && cove === 0) return 0;
+        // (A place's own floor, a river's bar, is the one thing that stands here.)
+        if (c > CLUTTER_DRIFTLOG_INLAND + CLUTTER_DRIFTLOG_INLAND_FADE && cove === 0) return (fm.drift ?? 0) * smoothstep(CLUTTER_ROCK_ROAD_NEAR, CLUTTER_ROCK_ROAD_FAR, r);
       }
       const alt =
         smoothstep(CLUTTER_DRIFTLOG_ALT_LO, CLUTTER_DRIFTLOG_ALT_LO + CLUTTER_DRIFTLOG_ALT_FADE, s.h) *
@@ -921,7 +924,8 @@ export function clutterDensity(seed: number, cls: number, x: number, z: number, 
       const inland = 1 - smoothstep(CLUTTER_DRIFTLOG_INLAND, CLUTTER_DRIFTLOG_INLAND + CLUTTER_DRIFTLOG_INLAND_FADE, c);
       // Clear of the road's bed, as the rocks are.
       const road = smoothstep(CLUTTER_ROCK_ROAD_NEAR, CLUTTER_ROCK_ROAD_FAR, r);
-      return alt * Math.max(inland, cove) * road * loose;
+      // A place's own floor (a river's bars carry drift logs), as clear of the road.
+      return Math.max(alt * Math.max(inland, cove) * road * loose, (fm.drift ?? 0) * road);
     }
     case CLUTTER_DRIFTWOOD: {
       // The cove's backshore holds drift logs up to the road's corridor, past
@@ -931,13 +935,15 @@ export function clutterDensity(seed: number, cls: number, x: number, z: number, 
       let cove = 0;
       if (c > CLUTTER_DRIFT_INLAND) {
         cove = variant.coveMask?.(seed, x, z) ?? 0;
-        if (c > CLUTTER_DRIFT_INLAND + CLUTTER_DRIFT_INLAND_FADE && cove === 0) return 0;
+        // (A place's own floor, a river's bar, is the one thing that stands here.)
+        if (c > CLUTTER_DRIFT_INLAND + CLUTTER_DRIFT_INLAND_FADE && cove === 0) return r >= CLUTTER_ROCK_ROAD_NEAR ? (fm.drift ?? 0) : 0;
       }
       const alt =
         smoothstep(CLUTTER_DRIFT_ALT_LO, CLUTTER_DRIFT_ALT_LO + CLUTTER_DRIFT_ALT_LO_FADE, s.h) *
         (1 - smoothstep(CLUTTER_DRIFT_ALT_HI, CLUTTER_DRIFT_ALT_HI + CLUTTER_DRIFT_ALT_HI_FADE, s.h));
       const inland = 1 - smoothstep(CLUTTER_DRIFT_INLAND, CLUTTER_DRIFT_INLAND + CLUTTER_DRIFT_INLAND_FADE, c);
-      return alt * Math.max(inland, cove) * loose;
+      // A place's own floor (a river's bars carry drift wood), clear of the road as the logs are.
+      return Math.max(alt * Math.max(inland, cove) * loose, r >= CLUTTER_ROCK_ROAD_NEAR ? (fm.drift ?? 0) : 0);
     }
     case CLUTTER_FUNGUS: {
       const canopy = smoothstep(CLUTTER_FUNGUS_CANOPY_LO, CLUTTER_FUNGUS_CANOPY_HI, forestDensity(seed, x, z, s));

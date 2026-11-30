@@ -9,6 +9,7 @@ import { bayPlace, loadValleyWorld, valleyOfWorld } from "../helpers/valleyWorld
 const world = await loadValleyWorld(bayPlace({ valleys: {} }));
 const surface = await import("../../src/game/terrainSurface.js");
 const ground = await import("../../src/game/waterGround.js");
+const clutterModule = await import("../../src/sim/clutter.js");
 
 const SEEDS = [20261121, 7, 42];
 const HEAD_OFFSETS = [700, 1500, 2600, 4100];
@@ -274,5 +275,45 @@ describe("what grows along a river's banks", () => {
     expect(stands).toBeLessThan(0.95);
     // Nothing of it grows under the level.
     for (const r of rows.filter((q) => q.over < 0.2 && q.top < -1)) expect(r.tree).toBeLessThan(0.05);
+  }, timeLimit(120_000));
+
+  it("lays drift wood in jams and a boulder here and there on a bar's dry gravel, and nowhere else", () => {
+    const clutter = clutterModule;
+    let onBar = 0;
+    let withDrift = 0;
+    let withBoulder = 0;
+    for (const seed of SEEDS) {
+      for (const side of [-1, 1]) {
+        for (const { st, rows } of bankRows(seed, side, 1200, 120, 7, 0.5)) {
+          for (let i = 0; i < rows.length; i++) {
+            const t = st.hw + i * 0.5;
+            const z = st.zc + side * t;
+            const h = world.sample(seed, st.x, z).h;
+            const m = world.variant.featureMask!(seed, st.x, z, h);
+            const p = rows[i] as Probe;
+            if (p.inner < 0.2 || p.over < 0.1) {
+              // Not a bar's dry side: nothing is raised.
+              expect(m.drift).toBeUndefined();
+              expect(m.boulder).toBeUndefined();
+              continue;
+            }
+            if (p.inner > 0.5 && p.over > 1.2) onBar++;
+            if ((m.drift ?? 0) > 0.2) {
+              withDrift++;
+              expect(clutter.clutterDensity(seed, clutter.CLUTTER_DRIFTWOOD, st.x, z)).toBeGreaterThanOrEqual(m.drift as number);
+            }
+            if ((m.boulder ?? 0) > 0.2) {
+              withBoulder++;
+              expect(clutter.clutterDensity(seed, clutter.CLUTTER_BOULDER, st.x, z)).toBeGreaterThanOrEqual(m.boulder as number);
+            }
+          }
+        }
+      }
+    }
+    expect(onBar).toBeGreaterThan(200);
+    expect(withDrift / onBar).toBeGreaterThan(0.03);
+    expect(withDrift / onBar).toBeLessThan(0.6);
+    expect(withBoulder).toBeGreaterThan(5);
+    expect(withBoulder).toBeLessThan(withDrift);
   }, timeLimit(120_000));
 });

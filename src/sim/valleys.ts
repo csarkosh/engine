@@ -323,6 +323,20 @@ export const LOOK_BANK_GAP_LO = 0.3;
 export const LOOK_BANK_GAP_HI = 0.5;
 export const LOOK_ALDER_LIP = 2;
 export const LOOK_ALDER_NEAR = 3;
+/**
+ * Drift wood and boulders on a river's bars: where the bar's side is dry (over `LOOK_BAR_DRY` m over the level, whole `LOOK_BAR_DRY_FADE` m higher) the floor of the driftwood's and the logs' gate is `LOOK_BAR_DRIFT` and the boulders'
+ * is `LOOK_BAR_BOULDER`, each where a noise (of `LOOK_BAR_DRIFT_WAVELENGTH` and `LOOK_BAR_BOULDER_WAVELENGTH` m) is over its threshold: wood jams in places and a boulder stands here and there.
+ */
+export const LOOK_BAR_DRY = 0.5;
+export const LOOK_BAR_DRY_FADE = 0.6;
+export const LOOK_BAR_DRIFT = 0.55;
+export const LOOK_BAR_DRIFT_WAVELENGTH = 38;
+export const LOOK_BAR_DRIFT_LO = 0.6;
+export const LOOK_BAR_DRIFT_HI = 0.74;
+export const LOOK_BAR_BOULDER = 0.9;
+export const LOOK_BAR_BOULDER_WAVELENGTH = 52;
+export const LOOK_BAR_BOULDER_LO = 0.68;
+export const LOOK_BAR_BOULDER_HI = 0.8;
 /** How far up its bank's run (its coordinate `tau`) the water stands at the bed's usual stage: the far paint's strip is this wide. */
 export const RIVER_WATER_TAU = 0.45;
 export const SALT_LOOK = 0x7a1b;
@@ -600,6 +614,16 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_LOOK_BANK_GAP_HI: LOOK_BANK_GAP_HI,
   VALLEYS_LOOK_ALDER_LIP: LOOK_ALDER_LIP,
   VALLEYS_LOOK_ALDER_NEAR: LOOK_ALDER_NEAR,
+  VALLEYS_LOOK_BAR_DRY: LOOK_BAR_DRY,
+  VALLEYS_LOOK_BAR_DRY_FADE: LOOK_BAR_DRY_FADE,
+  VALLEYS_LOOK_BAR_DRIFT: LOOK_BAR_DRIFT,
+  VALLEYS_LOOK_BAR_DRIFT_WAVELENGTH: LOOK_BAR_DRIFT_WAVELENGTH,
+  VALLEYS_LOOK_BAR_DRIFT_LO: LOOK_BAR_DRIFT_LO,
+  VALLEYS_LOOK_BAR_DRIFT_HI: LOOK_BAR_DRIFT_HI,
+  VALLEYS_LOOK_BAR_BOULDER: LOOK_BAR_BOULDER,
+  VALLEYS_LOOK_BAR_BOULDER_WAVELENGTH: LOOK_BAR_BOULDER_WAVELENGTH,
+  VALLEYS_LOOK_BAR_BOULDER_LO: LOOK_BAR_BOULDER_LO,
+  VALLEYS_LOOK_BAR_BOULDER_HI: LOOK_BAR_BOULDER_HI,
   VALLEYS_RIVER_WATER_TAU: RIVER_WATER_TAU,
   VALLEYS_LINE_X: LINE_X,
   VALLEYS_WF_UP_OCTAVES: WF_UP_OCTAVES,
@@ -2289,7 +2313,7 @@ export function lookInto(v: Valley, x: number, z: number, d: number): boolean {
 }
 
 /** Where `lookMaskInto` leaves the valley's share of the feature mask and the strip's weight, and the alder band. Read at once. */
-export const LOOK_MASK = { tree: 1, clutter: 1, bare: 0, alder: 0, strip: 0 };
+export const LOOK_MASK = { tree: 1, clutter: 1, bare: 0, alder: 0, strip: 0, drift: 0, boulder: 0 };
 
 /**
  * What the valley does to the trees and the ground cover and the shore strip at (x, z), from `look` (`LOOK`, read just now) and the ground's own height `h`:
@@ -2307,6 +2331,8 @@ export function lookMaskInto(seed: number, x: number, z: number, h: number): voi
   LOOK_MASK.bare = 0;
   LOOK_MASK.alder = 0;
   LOOK_MASK.strip = 0;
+  LOOK_MASK.drift = 0;
+  LOOK_MASK.boulder = 0;
   if (floor <= 0 && LOOK.cut <= 0 && LOOK.top >= LOOK_ALDER) return;
   const salt = seed ^ SALT_LOOK;
   // The strip: the floor's weight over a wet margin whose edge is not a contour.
@@ -2367,6 +2393,17 @@ export function lookMaskInto(seed: number, x: number, z: number, h: number): voi
     open *= 1 - (1 - LOOK_SOIL_KEEP) * STEP.v;
     open *= 1 - (1 - LOOK_BAR_KEEP) * LOOK.inner;
     clutter *= open;
+    // A bar's dry gravel carries drift wood in jams and a boulder here and there (the clutter's own classes, their gates raised on it).
+    if (LOOK.inner > 0.5) {
+      smootherstepInto(LOOK_BAR_DRY, LOOK_BAR_DRY + LOOK_BAR_DRY_FADE, h - LOOK.level);
+      const dry = STEP.v * LOOK.inner * LOOK.river;
+      if (dry > 0) {
+        smootherstepInto(LOOK_BAR_DRIFT_LO, LOOK_BAR_DRIFT_HI, valueNoise2(x / LOOK_BAR_DRIFT_WAVELENGTH, z / LOOK_BAR_DRIFT_WAVELENGTH, salt ^ 0xd1));
+        LOOK_MASK.drift = LOOK_BAR_DRIFT * dry * STEP.v;
+        smootherstepInto(LOOK_BAR_BOULDER_LO, LOOK_BAR_BOULDER_HI, valueNoise2(x / LOOK_BAR_BOULDER_WAVELENGTH, z / LOOK_BAR_BOULDER_WAVELENGTH, salt ^ 0xe7));
+        LOOK_MASK.boulder = LOOK_BAR_BOULDER * dry * STEP.v;
+      }
+    }
   }
   // `bare` is the pale bare-floor class (a pond's shore, a peak's crest); a river's bed is dark wet stones, painted as such, and is left to the paint with nothing growing on it.
   LOOK_MASK.bare = 0;
