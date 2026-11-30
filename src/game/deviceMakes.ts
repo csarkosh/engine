@@ -116,9 +116,11 @@ export function createDeviceMakes(now: () => number = () => performance.now()): 
             return answer;
           }
           total.pipelinesAsync++;
-          if (pending === 0) outSince = now();
-          pending++;
+          const from = now();
           const answer = call.call(device, descriptor) as Promise<unknown>;
+          // Out once the device has taken the ask (a call that throws leaves nothing out), timed from the ask itself.
+          if (pending === 0) outSince = from;
+          pending++;
           const back = (): void => {
             pending--;
             if (pending === 0) busyMs += now() - outSince;

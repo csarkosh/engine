@@ -122,6 +122,22 @@ describe("what a device is asked to make", () => {
     expect(makes.makingMs).toBe(30 + 600);
   });
 
+  it("leaves nothing out when the device throws at an ask off the page's thread", () => {
+    const { device } = fakeDevice();
+    const proto = Object.getPrototypeOf(device) as Record<"createRenderPipelineAsync", (d: never) => unknown>;
+    proto.createRenderPipelineAsync = () => {
+      throw new Error("lost");
+    };
+    let now = 10;
+    const makes = createDeviceMakes(() => now);
+    makes.count(device);
+    expect(() => device.createRenderPipelineAsync({} as never)).toThrow("lost");
+    now = 500;
+    expect(makes.pending).toBe(0);
+    expect(makes.made).toBe(0);
+    expect(makes.makingMs).toBe(0);
+  });
+
   it("takes its functions off the device when it stops, and off one device when it counts another", () => {
     const a = fakeDevice();
     const b = fakeDevice();
