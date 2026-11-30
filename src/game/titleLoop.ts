@@ -12,7 +12,7 @@ export type TitleLoop = {
   /**
    * Gives the element on screen to the caller, the video when it is playing and else the still (null if
    * neither), and stops the loop's own timers and listeners so it swaps and restarts nothing more. The
-   * element stays where it is, playing if it was; the caller owns it now, and `stop` and `dispose` leave
+   * element stays where it is, playing if it was (paused if the tab was hidden: the caller plays it when it shows); the caller owns it now, and `stop` and `dispose` leave
    * it alone. Null the second time.
    */
   handOver(): HTMLVideoElement | HTMLImageElement | null;
@@ -57,7 +57,9 @@ export function createTitleLoop(container: HTMLElement, still: string | null, vi
     }
     if (img !== null) img.className = view.still ? "landing-bg ready" : "landing-bg ready gone";
   };
+  let handed = false;
   const send = (event: TitleLoopEvent): void => {
+    if (handed) return;
     state = titleLoopNext(state, event);
     apply();
   };
@@ -81,13 +83,10 @@ export function createTitleLoop(container: HTMLElement, still: string | null, vi
     window.removeEventListener("load", onLoad);
   };
   let given: HTMLVideoElement | HTMLImageElement | null = null;
-  let handed = false;
   return {
-    stop: () => {
-      if (!handed) send("play");
-    },
+    stop: () => send("play"),
     dispose: () => {
-      if (!handed) send("play");
+      send("play");
       unlisten();
       if (el !== given) el?.remove();
       if (img !== given) img?.remove();

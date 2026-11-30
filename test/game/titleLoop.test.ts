@@ -144,4 +144,17 @@ describe("the title loop on the page", () => {
     expect(loop.handOver()).toBeNull();
     loop.dispose();
   });
+
+  it("leaves a handed-over video alone when a play pending at the hand-over is refused after it", async () => {
+    const doc = installStandInDom();
+    const container = doc.createElement("div");
+    const loop = createTitleLoop(asHtml(container), "/s.webp", "/v.mp4", fast);
+    const video = container.children[0] as StandInVideo;
+    video.refusePlay = true;
+    video.dispatch("canplaythrough");
+    expect(loop.handOver()).toBe(video as unknown);
+    await tick();
+    expect([video.getAttribute("src"), video.loads, container.children[1]?.className]).toEqual(["/v.mp4", 0, "landing-bg ready gone"]);
+    loop.dispose();
+  });
 });
