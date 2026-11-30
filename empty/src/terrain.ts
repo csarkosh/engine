@@ -6,7 +6,7 @@
  * over the coast registers its own passes after these, under ids of its own.
  */
 import "@csarkosh/engine/sim/montane";
-import "./coast.js";
+import "./place.js";
 import "@csarkosh/engine/sim/passes/elevation";
 import "@csarkosh/engine/sim/passes/trees";
 import "@csarkosh/engine/sim/passes/clutter";

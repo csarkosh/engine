@@ -8,6 +8,7 @@ import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { cloneVec3 } from "@csarkosh/engine/sim/core";
 import type { Forest } from "@csarkosh/engine/sim/forest";
 import { createGroundField } from "@csarkosh/engine/sim/ground";
+import { driveMove } from "./measure.js";
 import { spiralSpawn } from "@csarkosh/engine/sim/spawnGround";
 import { activeTerrainVariant } from "@csarkosh/engine/sim/terrain";
 import type { PlayerCore, Rules, SimState, SimWorld } from "@csarkosh/engine/sim/tick";
@@ -30,6 +31,7 @@ export const WALK_RULES: Rules<WalkWorld, Walker> = {
   spawn: (world) => ({ pos: spiralSpawn(world.boxes, world.forest.seed, PLAYER_HALF, WALK_FROM), yaw: 0 }),
   newPlayer: (id, at) => ({ id, pos: cloneVec3(at.pos), vel: { x: 0, y: 0, z: 0 }, yaw: at.yaw, pitch: 0, grounded: false, lastProcessedInput: 0 }),
   held: () => false,
+  move: driveMove,
   hostStep: () => undefined,
 };
 

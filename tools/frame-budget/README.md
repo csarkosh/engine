@@ -316,6 +316,59 @@ Its limits:
 - `start` signs for at most 7 days (`--expires-hours` is 1 to 168), so a job longer than that is
   resumed, not run through.
 
+## The valleys' drive
+
+The frame bar of a coast with valleys (`CoastOverlay.valleys`): a 4-core + T4 rig at 60 Hz, no frame over 0.1 s and under 1% of frames over 33 ms with the
+camera moving at 30 m/s. `drive.mjs` measures it in the empty game: the camera is carried along a route at a driver's eye height (1.25 m over the highway's grade line, or over
+the ground), facing along it, with valleys on and with them off, by day (12 h) and at night (23 h), in the game's own weather for the hour (`--weather clear` for a clear one). A route is a polyline of
+(x, z) made once from the engine's own functions (`valley-routes.mts`, output `valley-routes.json`, token `valleyrun`), so the run with valleys off follows exactly the path of the run with them on:
+
+- `hwy`: the coast highway, 6 km northward (+z) across valley 0's mouth, its bridge span (z -110 to 88) in the middle. The eye rides the highway's grade line, which is the deck's 9 m over the span.
+- `inland`: the road inland from its junction with the highway, 8 km up the valley (+x). The eye rides the ground: the road's with valleys on, the plain coast's with them off.
+
+The switches are the empty game's dev and measure switches, read only there (`empty/src/measure.ts`; `empty/src/coast.ts` is not touched): `?valleys=1` registers the coast with valleys, on the page and in the
+world worker (the page names its worker `valleys`); `?drive=<m/s>&drivewait=<s>` carries the local player along `globalThis.__driveRoute`, which the script puts in the page before its own scripts. With neither
+in the address the empty game is what it was. One published copy of the build serves every run.
+
+```bash
+# the routes, once per token (a dev-time script; the output is committed)
+npx tsx tools/frame-budget/valley-routes.mts
+
+# publish the build to a preview channel of the shared site: live is not touched (--channel). Read the plan first with --dry-run.
+EMPTY_BASE=/emptyvalleys/ npm run build:empty
+node tools/site/deploy.mjs --project fps-csarko --site fps-csarko --path /emptyvalleys --dir empty/dist \
+  --rules tools/frame-budget/jobs/emptyvalleys.rules.json --channel valleys-drive --expires 7 --dry-run
+node tools/site/deploy.mjs --project fps-csarko --site fps-csarko --path /emptyvalleys --dir empty/dist \
+  --rules tools/frame-budget/jobs/emptyvalleys.rules.json --channel valleys-drive --expires 7
+# it prints the channel's address, https://fps-csarko--valleys-drive-<hash>.web.app/ ; the build is at <address>emptyvalleys/
+
+# the job: the rig runs it by itself (see "A job that runs by itself on the rig"). Put the address in a copy of the definition, then start it on a rig (made by its own steps) that has Chrome on 9222.
+sed "s#https://emptyvalleys.invalid/emptyvalleys/#<address>emptyvalleys/#" tools/frame-budget/jobs/valleys-drive.json > "$ENGINE_LAB/valleys-drive.job.json"
+node tools/frame-budget/rig/job.mjs setup --bucket csarko-rig-runs-705624689046      # safe to run again
+node tools/frame-budget/rig/job.mjs start "$ENGINE_LAB/valleys-drive.job.json" --bucket csarko-rig-runs-705624689046 --instance <instance id>
+node tools/frame-budget/rig/job.mjs status valleys-drive --bucket csarko-rig-runs-705624689046
+node tools/frame-budget/rig/job.mjs collect valleys-drive --bucket csarko-rig-runs-705624689046 --out "$ENGINE_LAB/valleys-drive"
+```
+
+The job's steps are `warm` (one untimed run: the first run of a build on a rig is an outlier) and `hwy-day`, `hwy-night`, `inland-day`, `inland-night`: each three rounds of valleys on and off (the order alternates round by round), so 24 timed
+runs. A run is a page load, 45 s of settle at the route's start, then 200 s (`hwy`) or 267 s (`inland`) of drive: about 2.3 hours in all, 0.7 dollars an hour. After `collect`, each step's folder has:
+
+- `rows.jsonl`: a row a run: the frames over the drive (`n`, `mean`, `median`, `p95`, `p99`, `max`, the counts over 16.7, 33 and 100 ms and their shares), the same by 500 m of route (`byDistance`), the world workers' busy share
+  (`busy`: the rings', the clutter's and the rock faces' summed reply milliseconds over the drive's wall time, and the share of each worker, by `worldWork.routes`), what a terrain sample cost along the route in nanoseconds (`sampleCost`: 20 passes over the route's points 2 m apart in route order, on the page's thread, read after the drive; the valleys' budget is 6 percent on its mean, on against off), the scheduler's job totals (`jobs`: milliseconds, late and overdue milliseconds,
+  by owner, what was built at once) and upload totals (`uploads`: bytes streamed, held, frames over 2 MB, by kind), every frame over 33 ms (the first 300, with where on the route, the jobs and uploads of the frame before), the GPU readout at the
+  start and end, the page's own record of where the camera was, the machine (`env`), the readiness time and `route.meanSpeedMs`, the speed the camera really made over the wall time (the sim holds the route's pace in simulated time; a rig too slow to keep 30 Hz of ticks would show it here, and the run says so). A run that failed is a row with `failed`, and fails the step (the job runs it again).
+- `frames/<run>.json`: every frame's time and the metres along the route, for a plot. `summary.json`: one line a run.
+
+A run's id is `<route>-<light>-<valleys>-<round>`. The bar is read on the rows of the `on` runs (`over33Share` under 0.01, `over100` 0); the cost of the valley is the difference of the `on` and `off` medians of `mean` and of the busy share, per route and light.
+(The 6 percent budget is read on `sampleCost.meanNs`, `on` against `off`, per route; `test/sim/valleyCost.test.ts` counts the same cost in noise evaluations.)
+
+The dry run is on this Mac, not timed: the same script with `--stills <dir>` against the dev page (`npm run dev:empty`, which serves `/empty/`) takes a still every `--still-every` seconds of the drive and writes no row, with the
+route's distance in each name:
+
+```bash
+node tools/frame-budget/drive.mjs --base http://localhost:5174/empty/ --out <dir> --stills <dir>/stills --any-os --route hwy,inland --valleys on --still-every 12 --settle 20
+```
+
 ## A scene's frames, one by one
 
 The views above time ten settled seconds of a place. What happens as a world changes (the summit

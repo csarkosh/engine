@@ -11,6 +11,7 @@ import { pageStorage } from "@csarkosh/engine/game/tierChoice";
 import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import { EMPTY_GAME, WALK_MODES, type WalkClient, type WalkHost, type WalkRenderer } from "./game.js";
 import { createStatusLine, type WalkHud } from "./hud.js";
+import { valleysOn } from "./measure.js";
 import { WALK_PROTOCOL } from "./net.js";
 import { createWalkWorld, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 
@@ -91,7 +92,7 @@ export const EMPTY_PAGE: PageGame<WalkWorld, WalkState, Walker, WalkRenderer, Am
   protocol: WALK_PROTOCOL,
   statusLine: createStatusLine,
   /** The worker that makes a session's world: the entry is the game's, since a worker is named by a path. */
-  worldWorker: () => new Worker(new URL("./world.worker.ts", import.meta.url), { type: "module" }),
+  worldWorker: () => new Worker(new URL("./world.worker.ts", import.meta.url), { type: "module", name: valleysOn() ? "valleys" : "" }),
   /** The empty game stages no scene: a scene's address draws nothing. */
   scene: () => ({ dispose: () => undefined }),
   /** What the tier check draws as it measures the renderer: the yard with nobody in it. */
