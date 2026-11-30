@@ -14,6 +14,7 @@ import type { RenderPlayer, RenderState } from "./lite/renderGame.js";
 import type { LoadVerdict } from "./loadCheck.js";
 import type { LoadProgress } from "./loadProgress.js";
 import type { LoadFeed } from "./loadReadout.js";
+import type { ReadoutTold } from "./loadTimes.js";
 import type { MuteButton } from "./muteButton.js";
 import type { QualityTier } from "./quality.js";
 import type { Route } from "./router.js";
@@ -63,10 +64,11 @@ export type Opening = {
    */
   readout?: (feed: LoadFeed) => void;
   /**
-   * What the readout showed, asked once the session is ready, to add to the `ready` row: the megabytes downloaded
-   * and held, the shaders compiled, and whether the compile was skipped. Absent, the row is as it was.
+   * What the readout showed, asked once the session is ready, to add to the `ready` row: the bytes downloaded and
+   * held (whole bytes), the shaders compiled, and whether the compile was skipped (`ReadoutTold`). Absent, the row
+   * is as it was.
    */
-  told?(): { dlMB: number; heldMB: number; compiles: number; compileSkipped: boolean };
+  told?(): ReadoutTold;
   /** Before the engine is made: what the opening waits for first. */
   beforeEngine(): Promise<void>;
   /** Before the build, which stops the page while it runs. */
