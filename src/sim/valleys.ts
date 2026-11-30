@@ -184,6 +184,18 @@ export const RIVER_CORRIDOR_MARGIN = 10;
 export const RIVER_FOAM_SCAN = 300;
 export const RIVER_FOAM_STEP = 15;
 export const RIVER_FOAM_CREST = 0.5;
+/**
+ * Near a divide the channel narrows with the reach's stage factor `H` (`LEVEL.h`): from `RIVER_CREEK_W0` to `RIVER_CREEK_W1` of it the bed's half-width goes from `RIVER_CREEK_HALF` m (a creek 2 to 4 m wide) to the
+ * river's own, the banks' 1 in k from `RIVER_CREEK_BANK` of the river's to the river's, and the gravel bar and the bend's lie-back come in; below `RIVER_CREEK_PRESENT` of `H` the creek's width and depth go
+ * to nothing, to the swale of the divide where there is no water. Wherever the creek is whole the water at its centre is at least `RIVER_CREEK_DEPTH` m deep (the bed is cut under the lattice's bed by the shortfall, softly over `RIVER_CREEK_SOFT` m), never a film.
+ */
+export const RIVER_CREEK_HALF = 1.2;
+export const RIVER_CREEK_W0 = 0.25;
+export const RIVER_CREEK_W1 = 0.75;
+export const RIVER_CREEK_BANK = 0.45;
+export const RIVER_CREEK_PRESENT = 0.12;
+export const RIVER_CREEK_DEPTH = 0.15;
+export const RIVER_CREEK_SOFT = 0.05;
 const RIVER_REACH_MAX = RIVER_BED_MID + RIVER_BED_VAR + RIVER_RUN_MAX + 2 * RIVER_EDGE_AMP;
 /**
  * The banks: each bank of the valley wanders by its own noise along the valley (one-dimensional: a value noise of `lineNoiseInto`, cheap, with exact derivatives). The
@@ -594,6 +606,13 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_RIVER_FOAM_SCAN: RIVER_FOAM_SCAN,
   VALLEYS_RIVER_FOAM_STEP: RIVER_FOAM_STEP,
   VALLEYS_RIVER_FOAM_CREST: RIVER_FOAM_CREST,
+  VALLEYS_RIVER_CREEK_HALF: RIVER_CREEK_HALF,
+  VALLEYS_RIVER_CREEK_W0: RIVER_CREEK_W0,
+  VALLEYS_RIVER_CREEK_W1: RIVER_CREEK_W1,
+  VALLEYS_RIVER_CREEK_BANK: RIVER_CREEK_BANK,
+  VALLEYS_RIVER_CREEK_PRESENT: RIVER_CREEK_PRESENT,
+  VALLEYS_RIVER_CREEK_DEPTH: RIVER_CREEK_DEPTH,
+  VALLEYS_RIVER_CREEK_SOFT: RIVER_CREEK_SOFT,
 };
 
 /**
@@ -1434,11 +1453,14 @@ function holdInto(v: Valley, s: number, vc: number, vcD: number): void {
  * Where `riverShapeInto` leaves the river's cut at one point, with the derivatives the ground needs (`...Dx` along the valley, `...Dz` across it): `vc` its centre's offset from the axis and its slope `vcD`; `ao` and `so`
  * the point's distance from the centre and its sign (the centre moved by the edge's noise: `aoDx`, `aoDz` its partials); `hw` the bed's half-width and `run` the bank's run (each with its slope along the valley); `tau`
  * the bank's coordinate (0 at the bed's edge, 1 where the bank has met the floor) with its partials; `inner` the share of the bend this side is the inside of (and `innerD` its slope); `core` is the share of the
- * point's distance from the centre over the bed (for the paint); `b` the bed's height (`B`) and `bD` its slope; `rk` the share of the floor's relief that stands at the point, and its partials. Read at once.
+ * point's distance from the centre over the bed (for the paint); `b` the bed's height (`B`) and `bD` its slope; `rk` the share of the floor's relief that stands at the point, and its partials. `stage` the reach's stage
+ * factor (`H`) and `stageD` its slope; `slot` the metres the creek's bed is cut under `B` (and `slotD` its slope), `hq` the bed's half-width before the swale's fade (`hw` is `hq` times it; the pools' scoop reads `hq`);
+ * `top` the floor's height at the point (the cut's top: the floor and the crossfall), `wide` the share of a river's width and banks the creek has (0 to 1: the pools' scour is scaled by it) and `wideD` its slope. Read at once.
  */
 export const SHAPE = {
   vc: 0, vcD: 0, ao: 0, so: 1, aoDx: 0, aoDz: 1, hw: 0, hwD: 0, run: 0, runD: 0, tau: 0, tauDx: 0, tauDz: 0,
   inner: 0, innerD: 0, b: 0, bD: 0, rk: 1, rkX: 0, rkZ: 0, kap: 0, kapD: 0, off: 0, offDx: 0, offDz: 1, kb: 0,
+  stage: 1, stageD: 0, slot: 0, slotD: 0, hq: 0, hqD: 0, top: 0, wide: 1, wideD: 0,
 };
 
 /** Where `riverWanderInto` leaves the river's centre line, held off the road's side, with its slope, and the bend's pieces. */
@@ -1493,25 +1515,51 @@ function riverShapeInto(v: Valley, s: number, vv: number, aD: number, x: number,
   bankShareInto(LINE.v, LINE.d / RIVER_BED_WAVELENGTH, RIVER_BED_GAIN);
   const nb = SHARE.v;
   const nbD = SHARE.d;
-  const hw = RIVER_BED_MID + RIVER_BED_VAR * nb;
-  const hwD = RIVER_BED_VAR * nbD;
-  const kmid = RIVER_BANK_MID - RIVER_BANK_VAR * nb;
-  const kmidD = -RIVER_BANK_VAR * nbD;
+  // The bed and the level, and from the reach's stage factor how much of a river the channel is: a creek near a divide, a swale at it.
+  riverLevelInto(v, s);
+  const b = RIVER_BED.b;
+  const bD = RIVER_BED.bD;
+  const hs = LEVEL.h;
+  const hsD = LEVEL.hD;
+  smootherstepInto(0, RIVER_CREEK_PRESENT, hs);
+  const pr = STEP.v;
+  const prD = STEP.d * hsD;
+  smootherstepInto(RIVER_CREEK_W0, RIVER_CREEK_W1, hs);
+  const wr = STEP.v;
+  const wrD = STEP.d * hsD;
+  const hwF = RIVER_BED_MID + RIVER_BED_VAR * nb;
+  const hwFD = RIVER_BED_VAR * nbD;
+  const hq = hwF * wr + RIVER_CREEK_HALF * (1 - wr);
+  const hqD = hwFD * wr + (hwF - RIVER_CREEK_HALF) * wrD;
+  const hw = pr * hq;
+  const hwD = prD * hq + pr * hqD;
+  const bankK = 1 - (1 - wr) * (1 - RIVER_CREEK_BANK);
+  const bankKD = (1 - RIVER_CREEK_BANK) * wrD;
+  const kmid = (RIVER_BANK_MID - RIVER_BANK_VAR * nb) * bankK;
+  const kmidD = -RIVER_BANK_VAR * nbD * bankK + (RIVER_BANK_MID - RIVER_BANK_VAR * nb) * bankKD;
   smootherstepInto(0, 1, -so * kap);
   const outer = STEP.v;
   const outerD = STEP.d * -so * kapD;
   smootherstepInto(0, 1, so * kap);
-  const inner = STEP.v;
-  const innerD = STEP.d * so * kapD;
+  const inner = STEP.v * wr;
+  const innerD = STEP.d * so * kapD * wr + STEP.v * wrD;
   const kb = kmid + (RIVER_BANK_CUT - kmid) * outer + (RIVER_BANK_BAR - kmid) * inner;
   const kbD = kmidD * (1 - outer - inner) + (RIVER_BANK_CUT - kmid) * outerD + (RIVER_BANK_BAR - kmid) * innerD;
+  // The creek's bed is cut under the lattice's by the shortfall of its centre's water from `RIVER_CREEK_DEPTH`, as far as the creek is there.
+  // (a riffle's crest, up to `RIVER_RIFFLE_RISE` of the stage factor, is allowed for: the water over it is not under the depth either).
+  const rise = RIVER_RIFFLE_RISE * PRO.wRiver;
+  smoothPosInto(RIVER_CREEK_DEPTH + rise * hs - (LEVEL.l - b), RIVER_CREEK_SOFT);
+  // The slot is whole before the creek's width is (at half of `RIVER_CREEK_PRESENT`), so that wherever the bed is 2 m wide the water is its depth.
+  smootherstepInto(0, 0.5 * RIVER_CREEK_PRESENT, hs);
+  const ps = STEP.v;
+  const psD = STEP.d * hsD;
+  const slot = ps * POS.v;
+  const slotD = psD * POS.v + ps * POS.d * (RIVER_RIFFLE_RISE * (PRO.wRiverD * hs + PRO.wRiver * hsD) - (LEVEL.lD - bD));
   // The cut's depth at the centre: the floor and the crossfall there less the bed, softly held to the run's depths.
-  riverBedInto(v, s);
-  const b = RIVER_BED.b;
-  const bD = RIVER_BED.bD;
   const cf = Math.sqrt(vc * vc + CROSSFALL_SOFT * CROSSFALL_SOFT);
-  const depth = PRO.fl + CROSSFALL * (cf - CROSSFALL_SOFT) - b;
-  const depthD = PRO.flD + (CROSSFALL * vc * vcD) / cf - bD;
+  const top = PRO.fl + CROSSFALL * (cf - CROSSFALL_SOFT);
+  const depth = top - (b - slot);
+  const depthD = PRO.flD + (CROSSFALL * vc * vcD) / cf - (bD - slotD);
   smoothPosInto(depth - RIVER_RUN_DEPTH_MIN, RIVER_RUN_SOFT);
   const over = RIVER_RUN_DEPTH_MIN + POS.v;
   const overD = POS.d * depthD;
@@ -1547,6 +1595,15 @@ function riverShapeInto(v: Valley, s: number, vv: number, aD: number, x: number,
   SHAPE.offDz = so * aoDz;
   SHAPE.b = b;
   SHAPE.bD = bD;
+  SHAPE.stage = hs;
+  SHAPE.stageD = hsD;
+  SHAPE.slot = slot;
+  SHAPE.slotD = slotD;
+  SHAPE.hq = hq;
+  SHAPE.hqD = hqD;
+  SHAPE.top = top;
+  SHAPE.wide = wr;
+  SHAPE.wideD = wrD;
   // The floor's relief returns outside the bank's top: 0 within `hw + run` of the centre, whole from `RIVER_RELIEF_RETURN` m beyond it.
   smootherstepInto(hw + run, hw + run + RIVER_RELIEF_RETURN, ao);
   SHAPE.rk = STEP.v;
@@ -1589,9 +1646,9 @@ function riverFormInto(v: Valley, s: number): void {
   smootherstepInto(RIVER_POOL_BEND, 1, ak);
   const pool = STEP.v;
   const poolD = STEP.d * sk * kapD;
-  const hw = SHAPE.hw;
+  const hw = SHAPE.hq;
   const u = SHAPE.off / hw;
-  const uDx = (SHAPE.offDx - (u * SHAPE.hwD)) / hw;
+  const uDx = (SHAPE.offDx - (u * SHAPE.hqD)) / hw;
   const uDz = SHAPE.offDz / hw;
   // A scoop of the bed's own width, centred half way to the outer bank: its slope is under 1.875 `RIVER_POOL_SCOUR` over the bed's half-width.
   const w = -sk * u - 0.5;
@@ -1603,9 +1660,13 @@ function riverFormInto(v: Valley, s: number): void {
   const scoop = 1 - STEP.v;
   const scoopDx = -STEP.d * sw * wDx;
   const scoopDz = -STEP.d * sw * wDz;
-  const form = RIVER_RIFFLE_RISE * riffle - RIVER_POOL_SCOUR * pool * scoop;
-  const formDx = RIVER_RIFFLE_RISE * riffleD - RIVER_POOL_SCOUR * (poolD * scoop + pool * scoopDx);
-  const formDz = -RIVER_POOL_SCOUR * pool * scoopDz;
+  // The pool's scour is the river's: a creek has none (its scoop would be steeper than its banks), by the width's share.
+  const wr = SHAPE.wide;
+  const wrD = SHAPE.wideD;
+  const scour = RIVER_POOL_SCOUR * wr;
+  const form = RIVER_RIFFLE_RISE * riffle - scour * pool * scoop;
+  const formDx = RIVER_RIFFLE_RISE * riffleD - scour * (poolD * scoop + pool * scoopDx) - RIVER_POOL_SCOUR * wrD * pool * scoop;
+  const formDz = -scour * pool * scoopDz;
   const win = PRO.wRiver;
   const g = win * hh;
   const gD = PRO.wRiverD * hh + win * hhD;
@@ -1620,7 +1681,7 @@ function riverFormInto(v: Valley, s: number): void {
 
 // ---- The river's level, and what a point of the river is -------------------------------------------
 /** Where `riverLevelInto` leaves the river's level at `s` and its slope along the valley, `slack` how flat it is (0 where it follows the bed, 1 where it is the sea's or a slough's), and `h` the stage factor. Read at once. */
-export const LEVEL = { l: 0, lD: 0, slack: 1, h: 0 };
+export const LEVEL = { l: 0, lD: 0, slack: 1, h: 0, hD: 0 };
 
 /**
  * The river's level at `s`, left in `LEVEL`: `L = P + pos(B + RIVER_STAGE * H - P)`, `P` the sea's level (0) in the reach to the sea and the sink's bed plus `RIVER_POOL_STAGE` in a reach that drains to a sink, `H` the reach's
@@ -1641,6 +1702,7 @@ export function riverLevelInto(v: Valley, s: number): void {
   LEVEL.lD = POS.d * (bD + RIVER_STAGE * hD);
   LEVEL.slack = 1 - POS.d;
   LEVEL.h = h;
+  LEVEL.hD = hD;
 }
 
 /**
@@ -1669,7 +1731,7 @@ export function riverPointInto(v: Valley, x: number, z: number): boolean {
   if (SHAPE.ao >= edge + RIVER_CORRIDOR_MARGIN) return false;
   const ao = SHAPE.ao;
   riverFormInto(v, s);
-  const bed = SHAPE.b + FORM.bf;
+  const bed = SHAPE.b + FORM.bf - SHAPE.slot;
   const riffle = FORM.riffle;
   const pool = FORM.pool;
   riverLevelInto(v, s);
@@ -1688,13 +1750,13 @@ export function riverPointInto(v: Valley, x: number, z: number): boolean {
 }
 
 /**
- * The river along its centre line at one `s` (`riverProfileInto`), for a ribbon and a map: `zc` the centre's z and its slope `zcD`; `level` and `levelD`; `bed` the level of the bed (`B`) and its slope `bedD`; `bedHalf` the bed's half-width;
+ * The river along its centre line at one `s` (`riverProfileInto`), for a ribbon and a map: `zc` the centre's z and its slope `zcD`; `level` and `levelD`; `bed` the level of the bed (`B`) and its slope `bedD`; `slot` the metres a creek's bed is cut under it (0 in a river); `top` the floor's height at the centre (the cut's top there); `stage` the reach's stage factor; `bedHalf` the bed's half-width;
  * `runP` and `runM` the run of the bank on the +z and the -z side (m: from the bed's edge to the floor), `bankP` and `bankM` that bank's 1 in k, `barP` and `barM` the gravel bar's height on that side (the inside of a bend);
  * `riffle` and `pool` the shares on the centre line (`pool` is the apex's share, the scoop's centre half way to the outer bank), `depth` the water's depth on the centre line, `slack` how flat the level is, `flow` +1 inland-draining and
  * -1 toward the sea, `reach` and `kind` as `REACH`, and `foamAge` the metres downstream of the nearest riffle upstream within `RIVER_FOAM_SCAN` m (that distance where there is none).
  */
 export const RIVER_PROFILE = {
-  s: 0, zc: 0, zcD: 0, level: 0, levelD: 0, bed: 0, bedD: 0, bedHalf: 0, runP: 0, runM: 0, bankP: 0, bankM: 0, barP: 0, barM: 0,
+  s: 0, zc: 0, zcD: 0, level: 0, levelD: 0, bed: 0, bedD: 0, bedHalf: 0, slot: 0, top: 0, stage: 1, runP: 0, runM: 0, bankP: 0, bankM: 0, barP: 0, barM: 0,
   riffle: 0, pool: 0, depth: 0, slack: 1, flow: -1, reach: 0, kind: 0, foamAge: RIVER_FOAM_SCAN,
 };
 
@@ -1724,6 +1786,9 @@ export function riverProfileInto(v: Valley, s: number): boolean {
   const hw = SHAPE.hw;
   const b = SHAPE.b;
   const bD = SHAPE.bD;
+  const slot = SHAPE.slot;
+  const top = SHAPE.top;
+  const stage = SHAPE.stage;
   riverFormInto(v, s);
   const riffle = FORM.riffle;
   const pool = FORM.pool;
@@ -1732,7 +1797,10 @@ export function riverProfileInto(v: Valley, s: number): boolean {
   const flow = REACH.kind === 1 ? 1 : -1;
   const kind = REACH.kind;
   const reach = REACH.n;
-  const depth = LEVEL.l - (b + bf) > 0 ? LEVEL.l - (b + bf) : 0;
+  const level = LEVEL.l;
+  const levelD = LEVEL.lD;
+  const slack = LEVEL.slack;
+  const depth = level - (b + bf - slot) > 0 ? level - (b + bf - slot) : 0;
   // The foam: the nearest riffle upstream, found by looking along the river (upstream is toward the sea's opposite in a reach that drains seaward).
   let foam = RIVER_FOAM_SCAN;
   for (let d = RIVER_FOAM_STEP; d <= RIVER_FOAM_SCAN; d += RIVER_FOAM_STEP) {
@@ -1751,11 +1819,14 @@ export function riverProfileInto(v: Valley, s: number): boolean {
   RIVER_PROFILE.s = s;
   RIVER_PROFILE.zc = zc;
   RIVER_PROFILE.zcD = zcD;
-  RIVER_PROFILE.level = LEVEL.l;
-  RIVER_PROFILE.levelD = LEVEL.lD;
+  RIVER_PROFILE.level = level;
+  RIVER_PROFILE.levelD = levelD;
   RIVER_PROFILE.bed = b;
   RIVER_PROFILE.bedD = bD;
   RIVER_PROFILE.bedHalf = hw;
+  RIVER_PROFILE.slot = slot;
+  RIVER_PROFILE.top = top;
+  RIVER_PROFILE.stage = stage;
   RIVER_PROFILE.runP = runP;
   RIVER_PROFILE.runM = runM;
   RIVER_PROFILE.bankP = bankP;
@@ -1765,7 +1836,7 @@ export function riverProfileInto(v: Valley, s: number): boolean {
   RIVER_PROFILE.riffle = riffle;
   RIVER_PROFILE.pool = pool;
   RIVER_PROFILE.depth = depth;
-  RIVER_PROFILE.slack = LEVEL.slack;
+  RIVER_PROFILE.slack = slack;
   RIVER_PROFILE.flow = flow;
   RIVER_PROFILE.reach = reach;
   RIVER_PROFILE.kind = kind;
@@ -1981,7 +2052,7 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
       const mz = -wcut * STEP.d * tauDz;
       // The bed's riffles and pools are laid over its level.
       riverFormInto(v, s);
-      carve(m, mx, mz, SHAPE.b + FORM.bf, SHAPE.bD + FORM.bfDx, FORM.bfDz);
+      carve(m, mx, mz, SHAPE.b + FORM.bf - SHAPE.slot, SHAPE.bD + FORM.bfDx - SHAPE.slotD, FORM.bfDz);
       // The gravel bar on the inside of a bend: a bump across the bank's run, as high as the bend is full.
       const p = (tau - RIVER_BAR_AT) / RIVER_BAR_HALF;
       const ap = p < 0 ? -p : p;

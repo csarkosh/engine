@@ -127,11 +127,13 @@ describe("the pinned deck of a coast with valleys", () => {
  * the pad's cut (254 m deep in a canyon) is now held to 35 m, and 157 of 200 valleys have ground standing in the bend that the cone would have cut away; the pad is under the highway's corridor and the sample's points here are in its reach.
  * Round 8 (the pad's depth limit reconsidered: `PAD_CUT_MAX` 35 m -> 90 m): the uncapped cut's deepest point per valley, over the 200 valleys, has p50 58 m, p75 90 m, p90 124 m, p95 143 m, max 254 m; at 35 m the limit
  * acted on 157 valleys and brought back the bare mound the pad was made to remove, at 90 m on 50 (25%: "fewer than 1 in 10" needs 125 m, over the 90 m the designer set as the most). The deck's digests return to round 4's
- * (`2a93083a97b32a5e`, bay `e1d354d8b1357446`: the highway's own points never meet a cut over 90 m), the sample's: `57226000682100c3` -> `d07d33752168332d` (bay `6916dc6d3938cbe1` -> `26cc27b8669ac1f0`).
+ * (`2a93083a97b32a5e`, bay `e1d354d8b1357446`: the highway's own points never meet a cut over 90 m), the sample's: `57226000682100c3` -> `b1fa98e54d685f72` (bay `6916dc6d3938cbe1` -> `1f765c447d14398c`).
+ * Round 9 (a creek near a divide: the bed's half-width, the banks' 1 in k and the bars scale with the reach's stage factor, and the creek's bed is cut under the lattice's so that its water is 0.15 m deep at least): the arithmetic digest
+ * `1e4fe2a0330d7203` -> `caf2cda42b628e4e` (the same count), the sample's `d07d33752168332d` -> `b1fa98e54d685f72` (bay `26cc27b8669ac1f0` -> `1f765c447d14398c`); the deck's are unmoved.
  */
 const PIN = {
-  arithmetic: { count: 107682, digest: "1e4fe2a0330d7203" },
-  sample: { plain: { count: 28260, digest: "d07d33752168332d" }, bay: { count: 28260, digest: "26cc27b8669ac1f0" } },
+  arithmetic: { count: 107682, digest: "caf2cda42b628e4e" },
+  sample: { plain: { count: 28260, digest: "b1fa98e54d685f72" }, bay: { count: 28260, digest: "1f765c447d14398c" } },
   deck: { plain: { count: 30480, digest: "2a93083a97b32a5e" }, bay: { count: 30480, digest: "e1d354d8b1357446" } },
 } as {
   arithmetic: { count: number; digest: string };
