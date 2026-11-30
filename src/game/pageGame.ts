@@ -13,6 +13,8 @@ import type { FilmFramesProbe } from "./filmFrames.js";
 import type { RenderPlayer, RenderState } from "./lite/renderGame.js";
 import type { LoadVerdict } from "./loadCheck.js";
 import type { LoadProgress } from "./loadProgress.js";
+import type { LoadFeed } from "./loadReadout.js";
+import type { ReadoutTold } from "./loadTimes.js";
 import type { MuteButton } from "./muteButton.js";
 import type { QualityTier } from "./quality.js";
 import type { Route } from "./router.js";
@@ -51,6 +53,22 @@ export type LandingShell = {
 export type Opening = {
   /** The bar the loads report to. */
   readonly progress: LoadProgress;
+  /**
+   * The tier the session starts at, told as soon as it is decided and before `beforeEngine`: what the
+   * opening's readout reads its download's total by. Absent, nothing is told.
+   */
+  tierDecided?(tier: QualityTier): void;
+  /**
+   * What the opening's readout hears of the load (`loadReadout.ts`): handed once, before the build starts,
+   * to an opening that has this. Absent, nothing of the load is counted for it.
+   */
+  readout?: (feed: LoadFeed) => void;
+  /**
+   * What the readout showed, asked once the session is ready, to add to the `ready` row: the bytes downloaded and
+   * held (whole bytes), the shaders compiled, and whether the compile was skipped (`ReadoutTold`). Absent, the row
+   * is as it was.
+   */
+  told?(): ReadoutTold;
   /** Before the engine is made: what the opening waits for first. */
   beforeEngine(): Promise<void>;
   /** Before the build, which stops the page while it runs. */

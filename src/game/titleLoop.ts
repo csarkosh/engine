@@ -6,7 +6,18 @@
  */
 import { titleLoopNext, titleLoopStart, titleLoopView, type TitleLoopEnv, type TitleLoopEvent } from "./titleLoopModel.js";
 
-export type TitleLoop = { stop(): void; dispose(): void };
+export type TitleLoop = {
+  stop(): void;
+  dispose(): void;
+  /**
+   * Gives the element on screen to the caller, the video when it is playing and else the still (null if
+   * neither), and stops the loop's own timers and listeners so it swaps and restarts nothing more. The
+   * element stays where it is, playing if it was (paused if the tab was hidden: the caller plays it when it shows); the caller owns it now, and `stop` and `dispose` leave
+   * it alone. A video not handed over (the still is, the video still loading) has its download dropped. Null the
+   * second time.
+   */
+  handOver(): HTMLVideoElement | HTMLImageElement | null;
+};
 
 export function createTitleLoop(container: HTMLElement, still: string | null, video: string | null, env: Omit<TitleLoopEnv, "hasFilm">): TitleLoop {
   const el = video === null ? null : document.createElement("video");
@@ -47,7 +58,9 @@ export function createTitleLoop(container: HTMLElement, still: string | null, vi
     }
     if (img !== null) img.className = view.still ? "landing-bg ready" : "landing-bg ready gone";
   };
+  let handed = false;
   const send = (event: TitleLoopEvent): void => {
+    if (handed) return;
     state = titleLoopNext(state, event);
     apply();
   };
@@ -64,16 +77,32 @@ export function createTitleLoop(container: HTMLElement, still: string | null, vi
   else window.addEventListener("load", onLoad);
   apply();
 
+  const unlisten = (): void => {
+    el?.removeEventListener("canplaythrough", onCan);
+    el?.removeEventListener("error", onError);
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("load", onLoad);
+  };
+  let given: HTMLVideoElement | HTMLImageElement | null = null;
   return {
     stop: () => send("play"),
     dispose: () => {
       send("play");
-      el?.removeEventListener("canplaythrough", onCan);
-      el?.removeEventListener("error", onError);
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("load", onLoad);
-      el?.remove();
-      img?.remove();
+      unlisten();
+      if (el !== given) el?.remove();
+      if (img !== given) img?.remove();
+    },
+    handOver: () => {
+      if (handed) return null;
+      handed = true;
+      unlisten();
+      given = state.phase === "showing" ? el : img;
+      // A video not handed over is still buffering, or will be: its download is dropped, as a stopped loop's is.
+      if (el !== null && given !== el && el.getAttribute("src") !== null) {
+        el.removeAttribute("src");
+        el.load();
+      }
+      return given;
     },
   };
 }

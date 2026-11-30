@@ -110,6 +110,20 @@ export function loadNet(entries: readonly AskedFile[], from: number): LoadNet {
   return { netMB: megabytes(bytes), files, cached };
 }
 
+/**
+ * What the opening's readout showed of the load, as its `told` gives it for the `ready` row: the bytes it counted
+ * downloaded and the bytes the device already held, each a whole number of bytes (not megabytes, so no row mixes a
+ * 1,000,000-byte megabyte with `netMB`'s 2^20), the pipelines compiled, and whether the compile was skipped.
+ */
+export type ReadoutTold = { dlBytes: number; heldBytes: number; compiles: number; compileSkipped: boolean };
+
+/** The `ready` row: what the session measured, and what the opening tells of its readout when it does; else the row as it was. */
+export function readyRow<T extends object>(measured: T, told: ReadoutTold | null | undefined): T & Partial<ReadoutTold> {
+  if (told === null || told === undefined) return measured;
+  // Whole bytes on the row, whatever the opening counted.
+  return { ...measured, ...told, dlBytes: Math.round(told.dlBytes), heldBytes: Math.round(told.heldBytes) };
+}
+
 function megabytes(bytes: number): number {
   return Math.round((bytes / 1048576) * 10) / 10;
 }

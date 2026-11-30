@@ -226,6 +226,18 @@ export function rainCountUnder(rain: number, tier: QualityTier): number {
 export const SPLASH_TIERS: Record<QualityTier, number> = { low: 0, medium: 600, high: 1200 };
 export const SPLASH = { radius: 10, life: 0.12, size: [0.06, 0.1] as readonly [number, number] } as const;
 
+/**
+ * When two rises of the cover map's height, a texel apart along one axis, are one plane for a splash to land on (`lite/rainSplash.ts`,
+ * `planeWgsl`): they differ by no more than `abs` metres or than `rel` of the larger (a car's curved body bends from one texel to the
+ * next), and the nearer of the two rises no more than `slope` times the texel's width, plus one step of the half float the map holds
+ * (a step up a car's side followed by its curved roof is no plane; only each pair's near rise is held to it).
+ * A kerb or a wall's foot is a rise with none past it, and is no plane. A fall of more than `drop` metres to the next texel that is
+ * no plane is an edge: a ring over the half of the texel toward it is not drawn. The map holds heights as half floats, whose step is
+ * 2^(floor(log2 h) - 10) metres (under a centimetre below 16 m, 6 cm from 64 m, 25 cm from 256 m), so `abs` and `drop` are each at
+ * least one and a half of that step at the texel's height: rounding is neither a bend nor an edge.
+ */
+export const SPLASH_PLANE = { abs: 0.02, rel: 0.25, drop: 0.1, slope: 1.2 } as const;
+
 /** The splashes' running time folds modulo this many seconds: a whole number
  * of lives (SPLASH_CYCLES), so the fold lands on a cycle's boundary and
  * every ring's phase runs on unbroken. The cycle a ring is on is counted
@@ -252,12 +264,31 @@ export function splashCountUnder(rain: number, tier: QualityTier, gain = 1): num
  * `minPixels` across, grown with the distance past where it would be less, and `alpha` times as strong as the engine's: a far
  * splash is a fleck that has to show through the fog and the grade.
  */
-export const SPLASH_LOOK = { wedge: 1, most: 80, minPixels: 4, alpha: 2 } as const;
+export const SPLASH_LOOK = { wedge: 1, most: 80, minPixels: 4, alpha: 2, near: 20 } as const;
 
-/** How many times the tier's splashes a look's reach throws (`SPLASH_LOOK`): 1 where it has none. */
-export function splashLookGain(reach: number): number {
+/**
+ * The square metres' worth of the engine's spread a look's wedge holds, over `wedge` (`SPLASH_LOOK`): out to `reach` at the engine's
+ * spread where `far` is 1; else the engine's within `near` and `far` of it past, as the rings are thrown (`splashNearShare`).
+ */
+function splashLookArea(reach: number, far: number): number {
+  if (far >= 1 || reach <= SPLASH_LOOK.near) return reach * reach;
+  return (1 - far) * SPLASH_LOOK.near * SPLASH_LOOK.near + far * reach * reach;
+}
+
+/** How many times the tier's splashes a look's reach throws (`SPLASH_LOOK`): 1 where it has none. `far` is the look's `splashFar` (1: the engine's spread all the way out). */
+export function splashLookGain(reach: number, far = 1): number {
   if (reach <= 0) return 1;
-  return Math.min(SPLASH_LOOK.most, Math.max(1, (SPLASH_LOOK.wedge * reach * reach) / (Math.PI * SPLASH.radius * SPLASH.radius)));
+  return Math.min(SPLASH_LOOK.most, Math.max(1, (SPLASH_LOOK.wedge * splashLookArea(reach, far)) / (Math.PI * SPLASH.radius * SPLASH.radius)));
+}
+
+/**
+ * Under a look's `splashFar` below 1, the share of the rings thrown within `SPLASH_LOOK.near` alone: the rest are thrown over the
+ * whole wedge out to the reach at `far` of the engine's spread, and these make up the near radius to the engine's own. 0 where
+ * `far` is 1 (every ring over the whole wedge), or the reach is inside the near radius.
+ */
+export function splashNearShare(reach: number, far: number): number {
+  if (far >= 1 || reach <= SPLASH_LOOK.near) return 0;
+  return ((1 - far) * SPLASH_LOOK.near * SPLASH_LOOK.near) / splashLookArea(reach, far);
 }
 
 /** The cover map's size and step: its texels a side, the metres a side it spans, and how far the place it follows may move before it

@@ -161,6 +161,12 @@ export type RenderSide<S, P> = {
   ready(): Promise<unknown> | undefined;
   /** How many of the game's own files are still loading. */
   waiting(): number;
+  /**
+   * How many parts and files the game's own build makes in all (a town's cells and its texture layers, say),
+   * once it knows: null before. A loading screen's readout fixes its building total by it and counts it down by
+   * `waiting`. Absent, `waiting` as the renderer stands is taken for the total.
+   */
+  parts?(): number | null;
   /** Whether the scene is being built again for something of the game's (a new light): no frame is drawn meanwhile. */
   rebuilding(): boolean;
 

@@ -56,26 +56,58 @@ export function rainMapOnSea(mark: number): boolean {
  */
 export const RAIN_MAP_CAMERA = { half: RAIN_MAP.extent / 2, near: 1, far: 2 * RAIN_MAP.height, height: RAIN_MAP.height } as const;
 
+/**
+ * The least time between two draws of the map for what came into it or left it (`RainMapPlace.changed`), ms: a town's cells and a
+ * street's cars land a few a frame while it streams, and the map is not drawn for each.
+ */
+export const RAIN_MAP_REDRAW_MS = 250;
+
 /** Where the map stands, and whether it is to be drawn again. */
 export type RainMapPlace = {
   /** The centre the map was last drawn at (NaN before the first `update`). */
   readonly centre: Readonly<Vec3>;
-  /** Moves the map to `player` by the step rule (`mapCentre`); true when it did, or when a `redraw` was asked for:
-   * the map is to be drawn again. The first update places it. */
+  /** Moves the map to `player` by the step rule (`mapCentre`); true when it did, or when a `redraw` was asked for, or a change
+   * is due: the map is to be drawn again. The first update places it. */
   update(player: Vec3): boolean;
   /** The next `update` draws the map again where it stands, moved or not. */
   redraw(): void;
+  /**
+   * Something came into the map or left it: an `update` draws it again, the first one at least `RAIN_MAP_REDRAW_MS` after the last
+   * draw for a change, so a run of changes is drawn at most four times a second, and once more after the last of them.
+   */
+  changed(): void;
+  /** A change waits for its draw. */
+  readonly owed: boolean;
 };
 
-/** A map not yet placed, that moves by `step` metres (RAIN_MAP.step; a grown map's, `splashCoverMap`). */
-export function createRainMapPlace(step: number = RAIN_MAP.step): RainMapPlace {
+/** A map not yet placed, that moves by `step` metres (RAIN_MAP.step; a grown map's, `splashCoverMap`). `now` is a clock in ms
+ * (the page's own: a film's frames hold its renderer's clock still while the world settles, and a change must still come due). */
+export function createRainMapPlace(step: number = RAIN_MAP.step, now: () => number = () => performance.now()): RainMapPlace {
   const centre: Vec3 = { x: Number.NaN, y: Number.NaN, z: Number.NaN };
   const next: Vec3 = { x: 0, y: 0, z: 0 };
   /** Set by `redraw`: the next `update` draws the map though it has not moved. */
   let stale = false;
+  /** Set by `changed`: a change waits for its draw. */
+  let changes = false;
+  /** When the map was last drawn for a change. */
+  let changedAt = Number.NEGATIVE_INFINITY;
   return {
     centre,
+    get owed() {
+      return changes;
+    },
+    changed() {
+      changes = true;
+    },
     update(player) {
+      if (changes) {
+        const t = now();
+        if (t - changedAt >= RAIN_MAP_REDRAW_MS) {
+          changes = false;
+          changedAt = t;
+          stale = true;
+        }
+      }
       if (Number.isNaN(centre.x)) {
         next.x = player.x;
         next.y = player.y;
@@ -92,6 +124,47 @@ export function createRainMapPlace(step: number = RAIN_MAP.step): RainMapPlace {
     },
     redraw() {
       stale = true;
+    },
+  };
+}
+
+/** What the map's pass does with a registered mesh: its own draw of it in the material of its kind, and taking it out. */
+export type CoverPass<M, P> = { add(mesh: M, kind: RainMapKind, placed: P | undefined): void; remove(mesh: M): void };
+
+/** The meshes in the map: each in the pass once, and the map told (`RainMapPlace.changed`) when one comes or goes. */
+export type CoverList<M, P> = {
+  register(mesh: M, kind: RainMapKind, placed?: P): void;
+  unregister(mesh: M): void;
+  has(mesh: M): boolean;
+  readonly size: number;
+  /** Takes every mesh out of the pass. */
+  clear(): void;
+};
+
+/** The meshes `pass` draws into the map at `place`. */
+export function createCoverList<M, P>(pass: CoverPass<M, P>, place: Pick<RainMapPlace, "changed">): CoverList<M, P> {
+  const meshes = new Set<M>();
+  return {
+    register(mesh, kind, placed) {
+      if (meshes.has(mesh)) return;
+      meshes.add(mesh);
+      pass.add(mesh, kind, placed);
+      // What it covers is not in the map drawn before it came.
+      place.changed();
+    },
+    unregister(mesh) {
+      if (!meshes.delete(mesh)) return;
+      pass.remove(mesh);
+      // Nor is its going: a map drawn with it would keep it until it moved.
+      place.changed();
+    },
+    has: (mesh) => meshes.has(mesh),
+    get size() {
+      return meshes.size;
+    },
+    clear() {
+      for (const mesh of meshes) pass.remove(mesh);
+      meshes.clear();
     },
   };
 }
