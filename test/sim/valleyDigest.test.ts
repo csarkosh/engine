@@ -132,10 +132,13 @@ describe("the pinned deck of a coast with valleys", () => {
  * `1e4fe2a0330d7203` -> `caf2cda42b628e4e` (the same count), the sample's `d07d33752168332d` -> `b1fa98e54d685f72` (bay `26cc27b8669ac1f0` -> `1f765c447d14398c`); the deck's are unmoved.
  * Round 10 (the river's banks: the lower bank steepened so that the water has banks, `RIVER_BANK_MID` 8 -> 3.2 (plus or minus 0.4), `RIVER_BANK_CUT` 3 -> 2.8, the creek's banks no longer steepened further): the arithmetic digest `caf2cda42b628e4e` -> `82c03fe6f1662e10`, the sample's
  * `b1fa98e54d685f72` -> `4bff988cd1610ec4` (bay `1f765c447d14398c` -> `d0350331191a72ad`); the deck's are unmoved. A bank steeper than 1 in 3 with the pools' scoop laid at its foot is over the rock threshold (0.55), which is why the straight bank is 1 in 3.2 and the cut one 1 in 2.8.
+ * Round 11 (the cost round: a point on the flat floor up the valley no longer asks for the mountain ground it replaces, so the share of it the floor kept, up to 3 m, is faded out over the inner half of the side and gone on the flat floor from 600 m beyond
+ * the head of tide, `RELIEF_FADE_FROM` and `RELIEF_FADE_S1`; the estuary and the banks below that keep it, bit for bit, as the deck's digests, the spans and every stage the game reads are unmoved): the arithmetic digest `82c03fe6f1662e10` -> `7c12680cb88f88ac`
+ * (the same count), the sample's `4bff988cd1610ec4` -> `1b7b9f5cd1500198` (bay `d0350331191a72ad` -> `ba917e8f60a080d8`); the deck's are unmoved. Moved: only ground beyond the head of tide, by at most 3 m (valley 0 of seed 20261121: 2.95 m), where the floor sits.
  */
 const PIN = {
-  arithmetic: { count: 107682, digest: "82c03fe6f1662e10" },
-  sample: { plain: { count: 28260, digest: "4bff988cd1610ec4" }, bay: { count: 28260, digest: "d0350331191a72ad" } },
+  arithmetic: { count: 107682, digest: "7c12680cb88f88ac" },
+  sample: { plain: { count: 28260, digest: "1b7b9f5cd1500198" }, bay: { count: 28260, digest: "ba917e8f60a080d8" } },
   deck: { plain: { count: 30480, digest: "2a93083a97b32a5e" }, bay: { count: 30480, digest: "e1d354d8b1357446" } },
 } as {
   arithmetic: { count: number; digest: string };

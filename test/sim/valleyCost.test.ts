@@ -1,26 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 import { timeLimit } from "../../testing/timeLimit.js";
+import { counts, reset } from "../helpers/costCounters.js";
 import { loadValleyWorld, plain, rng, valleyOfWorld } from "../helpers/valleyWorld.js";
 
 /**
- * What a ground sample pays for the valleys: gradient-noise evaluations (octaves), counted at the one function that makes the valleys' noise,
- * as the beach shape's cost is (`beachShapeCost.test.ts`): the engine has no timed tests, so the cost is counted here and measured on the rig
- * outside the suite. Far from every valley a sample pays nothing, and near one at most a few octaves.
+ * What a ground sample pays for the valleys: gradient-noise evaluations (octaves) and 1-D line noises, counted at the functions that make the noise (`test/helpers/costCounters.ts`), as the beach shape's cost is
+ * (`beachShapeCost.test.ts`): the engine has no timed tests, so the cost is counted here and measured on the rig outside the suite. Far from every valley a sample pays nothing, and near one at most a few octaves.
  *
- * Two kinds of noise are counted. The gradient octaves (`fbm2dInto`: the axis's wobble, the floor's width and height beyond the head of tide, the floor's relief) are counted as
- * they always were. The banks' and the river's noises are one-dimensional along the valley (`lineNoiseInto`: two hashes and a polynomial, no corners, no gradients),
- * and are counted at the one thing they all call, the hash of a lattice value (called with its second and third arguments 0, as nothing else in the sample's path calls it).
+ * The valleys' own cost is what is made inside their stages (the valley's, the pad's and the road inland's): the mountain field and the coast's own ground are not theirs, and on the flat floor are not asked at
+ * all (`valleyCostTable.test.ts` counts those, by region, over the drive's routes). Two kinds of noise are counted. The gradient octaves (`fbm2dInto`: the axis's wobble, the floor's width and height beyond the head
+ * of tide, the floor's relief) and the banks' and the river's 1-D noises along the valley (`lineNoiseInto`: two hashes and a polynomial, no corners, no gradients), counted at the one thing they all call, the hash of a lattice value
+ * (called with its second and third arguments 0, as nothing else in the sample's path calls it). The table of the valley's frames by distance along it (`valleyFrameCache`) is off here: a point asked twice would otherwise be
+ * counted for the first time only, and these bounds are the cost of a point that is the first of its x; the table's own saving is counted in `valleyFrame.test.ts`.
  */
-const calls: number[] = [];
-let lineHashes = 0;
-vi.mock("../../src/sim/field.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../src/sim/field.js")>();
-  return {
-    ...original,
-    fbm2dInto: (x: number, z: number, seed: number, octaves: number): void => { calls.push(octaves); original.fbm2dInto(x, z, seed, octaves); },
-    hash3: (a: number, b: number, c: number, d: number): number => { if (b === 0 && c === 0) lineHashes++; return original.hash3(a, b, c, d); },
-  };
-});
+vi.mock("../../src/sim/field.js", async (original) => (await import("../helpers/costCounters.js")).fieldMock(await original()));
+vi.mock("../../src/sim/montane.js", async (original) => (await import("../helpers/costCounters.js")).montaneMock(await original()));
+vi.mock("../../src/sim/valleys.js", async (original) => (await import("../helpers/costCounters.js")).valleysMock(await original()));
 
 const SEED = 20261121;
 const on = await loadValleyWorld(plain({ valleys: {} }));
@@ -28,27 +23,19 @@ const off = await loadValleyWorld(plain());
 
 // Warm both: the first sample of a world works out its cove, which asks other rows' frames.
 for (const w of [on, off]) for (let i = 0; i < 3; i++) w.sample(SEED, -300 + i, 10 + i);
+on.valleys.valleyFrameCache(false);
 
-const octaves = (): number => calls.reduce((a, b) => a + b, 0);
-/** The 1-D noises (two hashes each) the valleys add at the last point `extra` asked. */
+/** The 1-D noises (two hashes each) the valleys make at the last point `extra` asked. */
 let lastLines = 0;
-/** The octaves the valleys add at a point: what the world with them costs over the world without, asked in the same state. */
+/** The octaves the valleys make at a point: those made inside their stages (the valley's, the pad's and the road inland's). */
 function extra(x: number, z: number): number {
-  // Three asks, the first two warming whatever the world keeps (the two worlds share the coast's lattice, which a world's ask can displace).
-  off.sample(SEED, x, z);
-  off.sample(SEED, x, z);
-  calls.length = 0;
-  lineHashes = 0;
-  off.sample(SEED, x, z);
-  const without = octaves();
-  const withoutHashes = lineHashes;
+  // Asked twice, the first warming whatever the world keeps (the coast's lattice, a valley's record).
   on.sample(SEED, x, z);
+  reset();
   on.sample(SEED, x, z);
-  calls.length = 0;
-  lineHashes = 0;
-  on.sample(SEED, x, z);
-  lastLines = (lineHashes - withoutHashes) / 2;
-  return octaves() - without;
+  const c = counts();
+  lastLines = c.lines.valley + c.lines.pad + c.lines.road;
+  return c.oct.valley + c.oct.pad + c.oct.road;
 }
 
 describe("the cost of valleys", () => {

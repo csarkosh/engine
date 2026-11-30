@@ -241,6 +241,8 @@ export const SPIT_AT = 35;
 export const SPIT_HALF = 30;
 export const SPIT_ACROSS = 42;
 export const SPIT_ACROSS_HALF = 24;
+/** The farthest from the axis the mouth's low forms reach (m). */
+const MOUTH_FORMS_REACH = Math.max(BAR_ACROSS + BAR_ACROSS_HALF, SPIT_ACROSS + SPIT_ACROSS_HALF);
 export const SPIT_HEIGHT = 2.2;
 /** The floor keeps a share of the ground it replaces, `RELIEF_CAP` m at most either way (a soft cap, reached over `RELIEF_SCALE` m of ground above or under it), and has relief of its own: `RELIEF_AMP` m at `RELIEF_WAVELENGTH`. Both come back from `RELIEF_RETURN` m outside the estuary's water. */
 export const RELIEF_CAP = 3;
@@ -248,6 +250,10 @@ export const RELIEF_SCALE = 60;
 export const RELIEF_AMP = 1.2;
 export const RELIEF_WAVELENGTH = 180;
 export const RELIEF_RETURN = 150;
+/** The kept share of the replaced ground fades out over the inner part of the side: whole where the side's own weight (`lat`, 1 at the floor's edge and 0 at the mountain) is at most this, and none where it is 1, so that a point on the flat floor needs nothing of the ground the floor replaces (`valleyLazyInto`). */
+export const RELIEF_FADE_FROM = 0.5;
+/** The kept share fades out only up the valley: it is whole to the head of tide (the estuary's banks keep their relief, and their flats) and gone from `RELIEF_FADE_S1` m beyond it, where the floor is the valley's own. */
+export const RELIEF_FADE_S1 = 600;
 /** The floor falls toward the river by `CROSSFALL` per metre across it (rounded over `CROSSFALL_SOFT` m at the axis). */
 export const CROSSFALL = 0.006;
 export const CROSSFALL_SOFT = 10;
@@ -537,6 +543,8 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_RELIEF_AMP: RELIEF_AMP,
   VALLEYS_RELIEF_WAVELENGTH: RELIEF_WAVELENGTH,
   VALLEYS_RELIEF_RETURN: RELIEF_RETURN,
+  VALLEYS_RELIEF_FADE_FROM: RELIEF_FADE_FROM,
+  VALLEYS_RELIEF_FADE_S1: RELIEF_FADE_S1,
   VALLEYS_CROSSFALL: CROSSFALL,
   VALLEYS_CROSSFALL_SOFT: CROSSFALL_SOFT,
   VALLEYS_CARVE_SOFT: CARVE_SOFT,
@@ -749,6 +757,9 @@ export type Valley = {
   readonly river: RiverBook;
   /** Where the coast highway's bridge begins and ends: set once, when the valley is made, by the coast that knows the ground along the highway. */
   span: Span | null;
+  /** The band of z outside which neither the pad nor the road inland's corridor can reach, for `s` up to `PAD_WINDOW_S` m past the road's start (`padWindowOf`); NaN until first asked. */
+  padZ0: number;
+  padZ1: number;
 };
 
 /**
@@ -786,6 +797,8 @@ export function makeValley(seed: number, k: number, z: number, cx: number, sb: n
     roadTable: [],
     river: newRiverBook(),
     span: null,
+    padZ0: NaN,
+    padZ1: NaN,
   };
 }
 
@@ -1082,6 +1095,170 @@ function floorHeightInto(v: Valley, s: number): void {
 }
 
 
+// ---- The valley's frame, by distance along it ----------------------------------------------------------
+/**
+ * What a point of the valley needs that depends on its `s` (its x) alone: the axis, the profile (`PRO`), the floor's bank noises on each side and the channel's and basin's. Terrain is sampled in rows of a
+ * grid at one z, row after row over the same x, so the neighbours of a point share them; each is made once and kept in a table of `FRAME_SLOTS` entries, found by the valley and the exact `s` (a module's own top-level
+ * table, looked up by key and never walked; an entry the key does not match is overwritten). Every value kept is the one the function itself left, so a point has the same bits with the table, without it, and in any order
+ * of asking (`valleyFrameCache(false)` turns it off, for the tests that hold that).
+ */
+const FRAME_SLOTS = 2048;
+const FRAME_STRIDE = 34;
+/** The offsets in an entry: the axis (2), the profile (20), the floor's bank on the + and - sides (2 each) and the channel's on each (4 each). */
+const F_AXIS = 0;
+const F_PRO = 2;
+const F_KF = 22;
+const F_CH = 26;
+const HAS_PRO = 1;
+const HAS_KF_P = 2;
+const HAS_KF_M = 4;
+const HAS_CH_P = 8;
+const HAS_CH_M = 16;
+let frameOn = true;
+let frameVal: (Valley | null)[] | null = null;
+let frameKey: Float64Array;
+let frameHas: Uint8Array;
+let frameData: Float64Array;
+/** The entry found for the last `(v, s)` asked, so that the profile, the banks and the axis of one point find it once. */
+const FRAME_AT = { v: null as Valley | null, s: NaN, slot: -1 };
+
+/** Turns the table of frames on or off (on by default) and answers whether it is on now. Off, every value is made where it is read. For the tests. */
+export function valleyFrameCache(on: boolean): boolean {
+  frameOn = on;
+  FRAME_AT.v = null;
+  if (frameVal !== null) {
+    frameVal.fill(null);
+  }
+  return frameOn;
+}
+
+/** The entry of `(v, s)` (made, with its axis, where it was not there), or -1 where the table is off. The axis is left in `AXIS`. */
+function frameSlot(v: Valley, s: number): number {
+  if (!frameOn) return -1;
+  if (FRAME_AT.v === v && (FRAME_AT.s === s && (s !== 0 || 1 / s === 1 / FRAME_AT.s)) && frameVal !== null && frameVal[FRAME_AT.slot] === v) return FRAME_AT.slot;
+  if (frameVal === null) {
+    frameVal = new Array<Valley | null>(FRAME_SLOTS).fill(null);
+    frameKey = new Float64Array(FRAME_SLOTS);
+    frameHas = new Uint8Array(FRAME_SLOTS);
+    frameData = new Float64Array(FRAME_SLOTS * FRAME_STRIDE);
+  }
+  const slot = (Math.imul(Math.floor(s * 4) | 0, 0x9e3779b1) >>> 21) & (FRAME_SLOTS - 1);
+  const key = frameKey[slot] as number;
+  if (frameVal[slot] === v && key === s && (s !== 0 || 1 / s === 1 / key)) {
+    FRAME_AT.v = v;
+    FRAME_AT.s = s;
+    FRAME_AT.slot = slot;
+    return slot;
+  }
+  frameVal[slot] = null;
+  FRAME_AT.v = null;
+  return -(slot + 2);
+}
+
+/** `axisInto`, from the table when `s` was asked before. */
+function axisAt(v: Valley, s: number): void {
+  let slot = frameSlot(v, s);
+  if (slot >= 0) {
+    AXIS.a = frameData[slot * FRAME_STRIDE + F_AXIS] as number;
+    AXIS.aD = frameData[slot * FRAME_STRIDE + F_AXIS + 1] as number;
+    return;
+  }
+  axisInto(v, s);
+  if (!frameOn) return;
+  slot = -slot - 2;
+  frameVal![slot] = v;
+  frameKey[slot] = s;
+  frameHas[slot] = 0;
+  frameData[slot * FRAME_STRIDE + F_AXIS] = AXIS.a;
+  frameData[slot * FRAME_STRIDE + F_AXIS + 1] = AXIS.aD;
+  FRAME_AT.v = v;
+  FRAME_AT.s = s;
+  FRAME_AT.slot = slot;
+}
+
+/** `profileInto`, from the table when `s` was asked before. Asks `axisAt` first if the entry is not there. */
+function profileAt(v: Valley, s: number): void {
+  if (!frameOn) {
+    profileInto(v, s);
+    return;
+  }
+  let slot = frameSlot(v, s);
+  if (slot < 0) {
+    axisAt(v, s);
+    slot = FRAME_AT.slot;
+  }
+  const at = slot * FRAME_STRIDE + F_PRO;
+  const d = frameData;
+  if (((frameHas[slot] as number) & HAS_PRO) !== 0) {
+    PRO.wf = d[at] as number; PRO.wfD = d[at + 1] as number; PRO.ws = d[at + 2] as number; PRO.wsD = d[at + 3] as number; PRO.fl = d[at + 4] as number; PRO.flD = d[at + 5] as number;
+    PRO.wS = d[at + 6] as number; PRO.wSD = d[at + 7] as number; PRO.wEst = d[at + 8] as number; PRO.wEstD = d[at + 9] as number; PRO.wRiver = d[at + 10] as number; PRO.wRiverD = d[at + 11] as number;
+    PRO.wBasin = d[at + 12] as number; PRO.wBasinD = d[at + 13] as number; PRO.wb = d[at + 14] as number; PRO.wbD = d[at + 15] as number; PRO.wChan = d[at + 16] as number; PRO.wChanD = d[at + 17] as number;
+    PRO.hw = d[at + 18] as number; PRO.hwD = d[at + 19] as number;
+    return;
+  }
+  profileInto(v, s);
+  d[at] = PRO.wf; d[at + 1] = PRO.wfD; d[at + 2] = PRO.ws; d[at + 3] = PRO.wsD; d[at + 4] = PRO.fl; d[at + 5] = PRO.flD;
+  d[at + 6] = PRO.wS; d[at + 7] = PRO.wSD; d[at + 8] = PRO.wEst; d[at + 9] = PRO.wEstD; d[at + 10] = PRO.wRiver; d[at + 11] = PRO.wRiverD;
+  d[at + 12] = PRO.wBasin; d[at + 13] = PRO.wBasinD; d[at + 14] = PRO.wb; d[at + 15] = PRO.wbD; d[at + 16] = PRO.wChan; d[at + 17] = PRO.wChanD;
+  d[at + 18] = PRO.hw; d[at + 19] = PRO.hwD;
+  frameHas[slot] = (frameHas[slot] as number) | HAS_PRO;
+}
+
+/** `floorBankInto` on side `sg`, from the table. Leaves `BANK.kf` and `BANK.kfD` and `KEPT` as it does. */
+function floorBankAt(v: Valley, s: number, sg: number): void {
+  if (!frameOn) {
+    floorBankInto(v, s, sg);
+    return;
+  }
+  let slot = frameSlot(v, s);
+  if (slot < 0) {
+    axisAt(v, s);
+    slot = FRAME_AT.slot;
+  }
+  const bit = sg > 0 ? HAS_KF_P : HAS_KF_M;
+  const at = slot * FRAME_STRIDE + F_KF + (sg > 0 ? 0 : 2);
+  if (((frameHas[slot] as number) & bit) !== 0) {
+    KEPT.v = v;
+    KEPT.s = s;
+    KEPT.sg = sg;
+    BANK.kf = frameData[at] as number;
+    BANK.kfD = frameData[at + 1] as number;
+    return;
+  }
+  floorBankInto(v, s, sg);
+  frameData[at] = BANK.kf;
+  frameData[at + 1] = BANK.kfD;
+  frameHas[slot] = (frameHas[slot] as number) | bit;
+}
+
+/** `channelBankInto` on side `sg`, from the table (its harbour's hold `hw` and `hwD` are the profile's at `s`, so the same for the same `s`). Leaves `BANK.kc`, `kcD`, `kb` and `kbD`. */
+function channelBankAt(v: Valley, s: number, sg: number, hw: number, hwD: number): void {
+  if (!frameOn) {
+    channelBankInto(v, s, sg, hw, hwD);
+    return;
+  }
+  let slot = frameSlot(v, s);
+  if (slot < 0) {
+    axisAt(v, s);
+    slot = FRAME_AT.slot;
+  }
+  const bit = sg > 0 ? HAS_CH_P : HAS_CH_M;
+  const at = slot * FRAME_STRIDE + F_CH + (sg > 0 ? 0 : 4);
+  if (((frameHas[slot] as number) & bit) !== 0) {
+    BANK.kc = frameData[at] as number;
+    BANK.kcD = frameData[at + 1] as number;
+    BANK.kb = frameData[at + 2] as number;
+    BANK.kbD = frameData[at + 3] as number;
+    return;
+  }
+  channelBankInto(v, s, sg, hw, hwD);
+  frameData[at] = BANK.kc;
+  frameData[at + 1] = BANK.kcD;
+  frameData[at + 2] = BANK.kb;
+  frameData[at + 3] = BANK.kbD;
+  frameHas[slot] = (frameHas[slot] as number) | bit;
+}
+
 // ---- The river's bed: a level along the valley ------------------------------------------------------
 /**
  * The river's own bed `B(s)`, a smooth profile along the valley that the cut is carved down to (it is not "the floor less 2.2 m": the floor's height carries humps and pits that no level can sit in).
@@ -1111,6 +1288,8 @@ export type RiverBook = {
   cells: number;
   /** The lattice's control points, in blocks of `RIVER_BLOCK` indexed from `-RIVER_LATTICE_BACK`; a block or a point not made is NaN or absent. */
   blocks: (Float64Array | undefined)[];
+  /** The control point whose four neighbours `riverReady` last found made (NaN before): a point is never unmade, so asked again within the same cell it has nothing to look at. */
+  ready: number;
 };
 
 
@@ -1125,7 +1304,7 @@ export function riverBuildCounts(): { cells: number; units: number; evals: numbe
 
 /** A new, empty book for a valley. */
 function newRiverBook(): RiverBook {
-  return { raw: [], extS: [], extF: [], extK: [], extB: [], cells: 0, blocks: [] };
+  return { raw: [], extS: [], extF: [], extK: [], extB: [], cells: 0, blocks: [], ready: NaN };
 }
 
 /** The floor's extrema in scan cell `j`, as triples (s, height, kind). Written by the scan, so it writes `FLOOR`, `STEP`, `POS` and `NOISE`. */
@@ -1407,9 +1586,11 @@ export function riverReady(v: Valley, s: number): void {
   if (s < sh - RIVER_CUT_FROM) return;
   const book = v.river;
   const i0 = Math.floor((s - sh) / RIVER_LATTICE) - 1;
+  if (book.ready === i0) return;
   for (let k = 0; k < 4; k++) {
     if (Number.isNaN(riverPoint(book, i0 + k))) riverBuildUnit(v, riverUnitOf(v, i0 + k));
   }
+  book.ready = i0;
 }
 
 /**
@@ -1500,7 +1681,7 @@ const HELD = { vc: 0, vcD: 0 };
  * Writes `BANK`, `LINE` and `POS` (the river's own noises are read into locals before it is asked).
  */
 function holdInto(v: Valley, s: number, vc: number, vcD: number): void {
-  if (KEPT.v !== v || KEPT.s !== s || KEPT.sg !== v.side) floorBankInto(v, s, v.side);
+  if (KEPT.v !== v || KEPT.s !== s || KEPT.sg !== v.side) floorBankAt(v, s, v.side);
   const wfe = PRO.wf * BANK.kf;
   const wfeD = PRO.wfD * BANK.kf + PRO.wf * BANK.kfD;
   const cap = ROAD_OFF_K * wfe + ROAD_OFF_C - ROAD_CORRIDOR_HALF - ROAD_RIVER_CLEAR - RIVER_REACH_MAX;
@@ -1784,11 +1965,11 @@ export function riverPointInto(v: Valley, x: number, z: number): boolean {
   const sh = v.sb + v.le;
   if (s <= sh - RIVER_CUT_FROM) return false;
   riverReady(v, s);
-  axisInto(v, s);
+  axisAt(v, s);
   const aD = AXIS.aD;
   const vv = z - AXIS.a;
   const av = vv < 0 ? -vv : vv;
-  profileInto(v, s);
+  profileAt(v, s);
   if (av >= RIVER_WANDER * PRO.wf + RIVER_REACH_MAX + RIVER_HOLD_EXTRA) return false;
   riverShapeInto(v, s, vv, aD, x, z);
   const edge = SHAPE.hw + SHAPE.run;
@@ -1829,11 +2010,11 @@ export function riverProfileInto(v: Valley, s: number): boolean {
   const sh = v.sb + v.le;
   if (s <= sh - RIVER_CUT_FROM) return false;
   riverReady(v, s);
-  axisInto(v, s);
+  axisAt(v, s);
   const a = AXIS.a;
   const aD = AXIS.aD;
   const x = v.cx + s;
-  profileInto(v, s);
+  profileAt(v, s);
   // The centre line, and a point on each side of it to read each bank's run, and the forms on the centre.
   riverShapeInto(v, s, 0, aD, x, a);
   const zc = a + SHAPE.vc;
@@ -1880,8 +2061,8 @@ export function riverProfileInto(v: Valley, s: number): boolean {
     const up = s - flow * d;
     if (up <= sh - RIVER_CUT_FROM + 2 * RIVER_LATTICE) break;
     riverReady(v, up);
-    axisInto(v, up);
-    profileInto(v, up);
+    axisAt(v, up);
+    profileAt(v, up);
     riverShapeInto(v, up, 0, AXIS.aD, v.cx + up, AXIS.a);
     riverFormInto(v, up);
     if (FORM.riffle >= RIVER_FOAM_CREST) {
@@ -1944,10 +2125,10 @@ export const ESTUARY = { s: 0, a: 0, aD: 0, fl: 0, basin: 0, chan: 0, wbP: 0, wb
 /** The estuary at `s`, left in `ESTUARY`; false short of the coast line's channel (`CHANNEL_SEA` m seaward of it). Writes `PRO`, `AXIS`, `BANK`, `LINE`, `STEP`. */
 export function estuaryProfileInto(v: Valley, s: number): boolean {
   if (s <= -CHANNEL_SEA) return false;
-  axisInto(v, s);
+  axisAt(v, s);
   const a = AXIS.a;
   const aD = AXIS.aD;
-  profileInto(v, s);
+  profileAt(v, s);
   ESTUARY.s = s;
   ESTUARY.a = a;
   ESTUARY.aD = aD;
@@ -1956,10 +2137,10 @@ export function estuaryProfileInto(v: Valley, s: number): boolean {
   ESTUARY.chan = PRO.wChan;
   ESTUARY.river = PRO.wRiver;
   const wb = PRO.wb;
-  channelBankInto(v, s, 1, PRO.hw, PRO.hwD);
+  channelBankAt(v, s, 1, PRO.hw, PRO.hwD);
   ESTUARY.kcP = BANK.kc;
   ESTUARY.wbP = wb * BANK.kb;
-  channelBankInto(v, s, -1, PRO.hw, PRO.hwD);
+  channelBankAt(v, s, -1, PRO.hw, PRO.hwD);
   ESTUARY.kcM = BANK.kc;
   ESTUARY.wbM = wb * BANK.kb;
   return true;
@@ -1989,6 +2170,30 @@ export function riverReachesIn(v: Valley, s0: number, s1: number): RiverReach[] 
 }
 
 /**
+ * How far from the axis, at `s` short of the river's cut (`RIVER_CUT_FROM` before the head of tide), any part of the stage can act: the widest of the body's floor and sides (at the nominal half-width, which the
+ * bank's wander only narrows), the dredged channel at the widest its bank's wander makes it, the estuary's basin and its run once the estuary opens, and the mouth's low forms. A point at or beyond it is untouched
+ * by every one of them: it is a bound, never less than the real reach, so the stage's answer is false there exactly as the whole stage's is.
+ */
+function reachAt(v: Valley, s: number): number {
+  const sigma = s - v.sb;
+  let reach = MOUTH_FORMS_REACH;
+  const chan = CHANNEL_REACH * (1 + BANK_CHANNEL);
+  if (chan > reach) reach = chan;
+  if (sigma > NARROWS_HALF) {
+    const basin = (1 + BANK_BASIN) * v.web + BASIN_RUN;
+    if (basin > reach) reach = basin;
+  }
+  if (s > v.sb - BODY_FROM) {
+    smootherstepInto(NARROWS_HALF, NARROWS_HALF + OPEN_LEN, sigma);
+    const wf = WF_N + (v.wfe - WF_N) * STEP.v;
+    smootherstepInto(0, SIDE_RISE, s);
+    const body = wf + (WS_BASE + WS_PER_WF * wf) * (SIDE_SEA + (1 - SIDE_SEA) * STEP.v);
+    if (body > reach) reach = body;
+  }
+  return reach + 0.01;
+}
+
+/**
  * The valley's stage of the sample: the ground (`bh`, `bdx`, `bdz`, the coast's with the beach's relief and before the place's own shape)
  * with the valley laid over it, at (x, z), whose own coast distance is `d` (and `dDz` its slope in z). Returns false, writing nothing,
  * where the valley does not reach the point; true after leaving the ground in `VALLEYED`.
@@ -2002,20 +2207,42 @@ export function riverReachesIn(v: Valley, s0: number, s1: number): RiverReach[] 
  * channel's reach and flat and the basin's half-width are scaled by the noise of the side the point is on, which is all a point needs of it. Every derivative is exact.
  */
 export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: number, bh: number, bdx: number, bdz: number): boolean {
+  return valleyStageInto(v, x, z, d, dDz, bh, bdx, bdz, null);
+}
+
+/**
+ * Where `valleyLazyInto` takes the ground it replaces from, when it needs it: the caller's `ask` writes it here (`h`, `dx`, `dz`), and `have` says it has been asked for since the call began.
+ */
+export const GROUND_IN = { h: 0, dx: 0, dz: 0, have: false };
+
+/**
+ * `valleyInto` for a caller that has not made the ground yet: the stage asks for it (`ask`, once, which leaves it in `GROUND_IN`) only where the result needs it, and leaves `GROUND_IN.have` false where
+ * it did not. On the flat floor (the floor's weight 1 in every window, so no share of the ground before the valley is kept: `RELIEF_FADE_FROM`) and from there through the estuary's water, the river's cut and the road's
+ * bench, the result is the valley's own and the ground is never asked: the mountain field is not evaluated. Where it returns false, or true with `GROUND_IN.have` false, the caller makes the ground itself
+ * if it needs it. The answer is the same, to the bit, as `valleyInto`'s with the ground given.
+ */
+export function valleyLazyInto(v: Valley, x: number, z: number, d: number, dDz: number, ask: () => void): boolean {
+  GROUND_IN.have = false;
+  return valleyStageInto(v, x, z, d, dDz, 0, 0, 0, ask);
+}
+
+function valleyStageInto(v: Valley, x: number, z: number, d: number, dDz: number, bh: number, bdx: number, bdz: number, ask: (() => void) | null): boolean {
   const s = x - v.cx;
   if (s <= -CHANNEL_SEA) return false;
   // The river's bed is made before any register is read: its lattice's work writes `PRO`, `STEP`, `POS` and `NOISE`.
   riverReady(v, s);
-  axisInto(v, s);
+  axisAt(v, s);
   const aD = AXIS.aD;
   const vv = z - AXIS.a;
   const av = vv < 0 ? -vv : vv;
   if (av >= WF_MAX + WS_MAX) return false;
+  // Short of the river's cut, how far from the axis anything of the valley reaches at this `s` is two windows and a few constants (no noise, no floor height, no banks): beyond it the stage touches nothing.
+  if (s < v.sb + v.le - RIVER_CUT_FROM && av >= reachAt(v, s)) return false;
   const sg = vv < 0 ? -1 : 1;
   // d|v|/dx = -sg * a', d|v|/dz = sg.
   const avDx = -sg * aD;
 
-  profileInto(v, s);
+  profileAt(v, s);
   const ws = PRO.ws;
   const wsD = PRO.wsD;
   const fl = PRO.fl;
@@ -2034,7 +2261,7 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
   let wb = PRO.wb;
   let wbD = PRO.wbD;
   if ((chan > 0 || basin > 0) && av < BANK_NEAR) {
-    channelBankInto(v, s, sg, PRO.hw, PRO.hwD);
+    channelBankAt(v, s, sg, PRO.hw, PRO.hwD);
     kc = BANK.kc;
     kcD = BANK.kcD;
     wbD = PRO.wbD * BANK.kb + PRO.wb * BANK.kbD;
@@ -2043,7 +2270,7 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
   let wf = PRO.wf;
   let wfD = PRO.wfD;
   if (wS > 0) {
-    floorBankInto(v, s, sg);
+    floorBankAt(v, s, sg);
     wfD = PRO.wfD * BANK.kf + PRO.wf * BANK.kfD;
     wf = PRO.wf * BANK.kf;
   }
@@ -2065,9 +2292,6 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
     rkZ = wcut * SHAPE.rkZ;
   }
 
-  RUN.h = bh;
-  RUN.dx = bdx;
-  RUN.dz = bdz;
   let touched = false;
 
   // The window in the point's own coast distance, which the body and the basin share.
@@ -2078,10 +2302,28 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
   // ---- The body. Where the point is inside the floor's and the sides' reach the stage answers true, even where the weight is no more than rounding
   // (w is 0 a few millimetres before the edge in a double), so that the valley's footprint is a clean edge: a bridge's span ends on it.
   const t = (av - wf) / ws;
-  if (t < 1 && wS > 0 && wd > 0) {
+  const inBody = t < 1 && wS > 0 && wd > 0;
+  let lat = 1;
+  let latT = 0;
+  // The flat floor: every window saturated, so that the weight is exactly 1 with every partial 0, and the kept share of the ground has faded out: nothing of the ground before the valley is read.
+  let flat = false;
+  if (inBody) {
     smootherstepInto(0, 1, t);
-    const lat = 1 - STEP.v;
-    const latT = -STEP.d;
+    lat = 1 - STEP.v;
+    latT = -STEP.d;
+    flat = ask !== null && wS === 1 && wd === 1 && lat === 1 && s >= v.sb + v.le + RELIEF_FADE_S1;
+  }
+  if (!flat && ask !== null) {
+    ask();
+    GROUND_IN.have = true;
+    bh = GROUND_IN.h;
+    bdx = GROUND_IN.dx;
+    bdz = GROUND_IN.dz;
+  }
+  RUN.h = bh;
+  RUN.dx = bdx;
+  RUN.dz = bdz;
+  if (inBody) {
     const tDx = (avDx - wfD) / ws - (t * wsD) / ws;
     const tDz = sg / ws;
     const latX = latT * tDx;
@@ -2089,14 +2331,28 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
     const w = wS * wd * lat;
     const wX = wSD * wd * lat + wS * wdD * lat + wS * wd * latX;
     const wZ = wS * wdD * dDz * lat + wS * wd * latZ;
-    // A share of the ground the floor replaces, soft-capped.
-    const y = (bh - fl) / RELIEF_SCALE;
-    const q = 1 + y * y;
-    const sq = Math.sqrt(q);
-    const rel = (RELIEF_CAP * y) / sq;
-    const relY = RELIEF_CAP / (q * sq);
-    const relX = (relY * (bdx - flD)) / RELIEF_SCALE;
-    const relZ = (relY * bdz) / RELIEF_SCALE;
+    // A share of the ground the floor replaces, soft-capped, that fades out over the side's inner part (`RELIEF_FADE_FROM`): none on the flat floor.
+    smootherstepInto(RELIEF_FADE_FROM, 1, lat);
+    const fadeIn = STEP.v;
+    const fadeInD = STEP.d;
+    smootherstepInto(v.sb + v.le, v.sb + v.le + RELIEF_FADE_S1, s);
+    const fadeUp = STEP.v;
+    const fade = 1 - fadeUp * fadeIn;
+    const fadeX = -(STEP.d * fadeIn + fadeUp * fadeInD * latX);
+    const fadeZ = -(fadeUp * fadeInD * latZ);
+    let rel = 0;
+    let relX = 0;
+    let relZ = 0;
+    if (fade > 0) {
+      const y = (bh - fl) / RELIEF_SCALE;
+      const q = 1 + y * y;
+      const sq = Math.sqrt(q);
+      const raw = (RELIEF_CAP * y) / sq;
+      const relY = RELIEF_CAP / (q * sq);
+      rel = fade * raw;
+      relX = fade * ((relY * (bdx - flD)) / RELIEF_SCALE) + fadeX * raw;
+      relZ = fade * ((relY * bdz) / RELIEF_SCALE) + fadeZ * raw;
+    }
     // The relief comes back from RELIEF_RETURN m outside the estuary's water: keep = 1 - basin * (1 - back).
     smootherstepInto(wb, wb + RELIEF_RETURN, av);
     const back = STEP.v;
@@ -2121,10 +2377,16 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
     const gv = fl + keep * sum + fall;
     const gvX = flD + keepX * sum + keep * (relX + ownX) - fallV * aD;
     const gvZ = keepZ * sum + keep * (relZ + ownZ) + fallV;
-    const gap = gv - bh;
-    RUN.h = w * gv + (1 - w) * bh;
-    RUN.dx = w * gvX + (1 - w) * bdx + wX * gap;
-    RUN.dz = w * gvZ + (1 - w) * bdz + wZ * gap;
+    if (flat) {
+      RUN.h = gv;
+      RUN.dx = gvX;
+      RUN.dz = gvZ;
+    } else {
+      const gap = gv - bh;
+      RUN.h = w * gv + (1 - w) * bh;
+      RUN.dx = w * gvX + (1 - w) * bdx + wX * gap;
+      RUN.dz = w * gvZ + (1 - w) * bdz + wZ * gap;
+    }
     touched = true;
   }
 
@@ -2254,17 +2516,17 @@ export function lookInto(v: Valley, x: number, z: number, d: number): boolean {
   const s = x - v.cx;
   if (s <= -CHANNEL_SEA) return false;
   riverReady(v, s);
-  axisInto(v, s);
+  axisAt(v, s);
   const aD = AXIS.aD;
   const vv = z - AXIS.a;
   const av = vv < 0 ? -vv : vv;
   if (av >= WF_MAX + WS_MAX) return false;
   const sg = vv < 0 ? -1 : 1;
-  profileInto(v, s);
+  profileAt(v, s);
   const river = PRO.wRiver;
   let wf = PRO.wf;
   if (PRO.wS > 0) {
-    floorBankInto(v, s, sg);
+    floorBankAt(v, s, sg);
     wf = PRO.wf * BANK.kf;
   }
   const t = (av - wf) / PRO.ws;
@@ -2527,7 +2789,7 @@ function roadExactInto(v: Valley, s: number): boolean {
   const off = (1 - e) * j0 + e * far;
   const offD = eD * (far - j0) + e * farD;
   const offDD = eDD * (far - j0) + 2 * eD * farD + e * farDD;
-  profileInto(v, s);
+  profileAt(v, s);
   const bench = PRO.fl + ROAD_BENCH;
   EXACT.zc = a + side * off;
   EXACT.zcD = aD + side * offD;
@@ -2624,6 +2886,36 @@ export function roadInto(v: Valley, s: number): boolean {
 /** Where `padInto` leaves the ground with the pad cut into it, and `held`, the metres of cut the depth limit left standing (0 where it did nothing). Read at once. */
 export const PADDED = { h: 0, dx: 0, dz: 0, held: 0 };
 
+/** How far past the road's start (m of `s`) the pad's and the corridor's band of z (`padWindowOf`) is asked: the pad reaches `PAD_REACH` m from the highway, which the coast's own wander moves about the valley's mouth. */
+const PAD_WINDOW_S = 600;
+
+/**
+ * The band of z, for `s` from the pad's back reach to `PAD_WINDOW_S` m past the road's start, outside which neither the pad (`far >= PAD_FADE_HI`) nor the road inland's corridor can act: the road's centre over that
+ * stretch (its table's knots, the carried-back line before the start) less and plus the pad's whole reach as the slope tilts it (the perpendicular distance is the offset over the root of one plus the slope squared),
+ * with a margin for what lies between the knots. Made once a valley, when first asked; a bound, so that a point outside it answers false exactly as the whole stage does.
+ */
+function padWindowOf(v: Valley): void {
+  const span = v.span as Span;
+  const s0 = (v.side > 0 ? span.xB : span.xA) - v.cx;
+  roadInto(v, s0);
+  const z0 = ROAD.zc;
+  const m0 = ROAD.zcD;
+  let lo = Math.min(z0, z0 - m0 * PAD_BACK);
+  let hi = Math.max(z0, z0 - m0 * PAD_BACK);
+  let mm = m0 < 0 ? -m0 : m0;
+  for (let e = 4; e <= PAD_WINDOW_S; e += 4) {
+    roadInto(v, s0 + e);
+    if (ROAD.zc < lo) lo = ROAD.zc;
+    if (ROAD.zc > hi) hi = ROAD.zc;
+    const m = ROAD.zcD < 0 ? -ROAD.zcD : ROAD.zcD;
+    if (m > mm) mm = m;
+  }
+  const tilt = 1.25 * mm + 0.05;
+  const w = PAD_FADE_HI * Math.sqrt(1 + tilt * tilt) + 60;
+  v.padZ0 = lo - w;
+  v.padZ1 = hi + w;
+}
+
 /**
  * The pad of the bend where the road inland leaves the coast highway, laid over the ground `(h, dx, dz)` before either road's corridor: the ground is cut down to a cone (`PAD_SLOPE` m across for each metre of
  * rise) standing on the roads' mean grade, rising from `PAD_FLAT` m out of the farther of the two roads' centre lines (a softened max of their perpendicular distances, so it is nowhere near both and
@@ -2642,6 +2934,10 @@ export function padInto(v: Valley, x: number, z: number, uH: number, uHDz: numbe
   const s = x - v.cx;
   const s0 = (v.side > 0 ? span.xB : span.xA) - v.cx;
   if (s < s0 - PAD_BACK) return false;
+  if (s <= s0 + PAD_WINDOW_S) {
+    if (Number.isNaN(v.padZ0)) padWindowOf(v);
+    if (z < v.padZ0 || z > v.padZ1) return false;
+  }
   let zc: number;
   let m: number;
   let zcDD: number;
@@ -2708,6 +3004,10 @@ export function roadStageInto(v: Valley, x: number, z: number, bh: number, bdx: 
   if (v.span === null) return false;
   const s0 = (v.side > 0 ? v.span.xB : v.span.xA) - v.cx;
   if (s < s0) return false;
+  if (s <= s0 + PAD_WINDOW_S) {
+    if (Number.isNaN(v.padZ0)) padWindowOf(v);
+    if (z < v.padZ0 || z > v.padZ1) return false;
+  }
   if (!roadInto(v, s)) return false;
   const m = ROAD.zcD;
   const u2 = z - ROAD.zc;

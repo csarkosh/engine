@@ -44,7 +44,7 @@ import { NO_FEATURE_MASK, type FeatureMask } from "./features.js";
 import { beachTunables, resolveShape } from "./beach.js";
 import { bayMaskInto, BAY, beachShapeInto, SHAPE_HI, SHAPE_LO, SHAPED } from "./beachShape.js";
 import {
-  BASIN_RUN, CHANNEL_FLAT, CHANNEL_REACH, LOOK, LOOK_LIFT, LOOK_MASK, LOOK_STAMP, ROAD, ROADED, PADDED, PAD_REACH, PAD_WEST, padInto, roadInto, roadStageInto, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, lookInto, lookMaskInto, makeValley, riverPointInto, riverProfileInto, riverReachesIn, estuaryProfileInto, riverEdgeAt, ESTUARY, RIVER_POINT, RIVER_PROFILE, type RiverReach, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
+  BASIN_RUN, CHANNEL_FLAT, CHANNEL_REACH, LOOK, LOOK_LIFT, LOOK_MASK, LOOK_STAMP, ROAD, ROADED, PADDED, PAD_REACH, PAD_WEST, padInto, roadInto, roadStageInto, GROUND_IN, valleyLazyInto, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, lookInto, lookMaskInto, makeValley, riverPointInto, riverProfileInto, riverReachesIn, estuaryProfileInto, riverEdgeAt, ESTUARY, RIVER_POINT, RIVER_PROFILE, type RiverReach, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
   type ResolvedValleys, type Valley, type ValleyOptions,
 } from "./valleys.js";
 import { MOUTH_HALF } from "./valleyCalm.js";
@@ -923,14 +923,33 @@ const COAST = { u: 0, uDz: 0, d: 0, dDz: 0, blendEnd: 0, blendEndDz: 0, h: 0, dx
  * `COAST`: the massif, the coast, the cliffs, the dunes and the cove.
  */
 function coastStagesInto(seed: number, x: number, z: number): void {
+  coastFrameInto(seed, x, z);
+  coastGroundInto(seed, x, z);
+}
+
+/**
+ * The coast's frame at (x, z) alone, left in `COAST` (`u`, `uDz`, `d`, `dDz`, `blendEnd`, `blendEndDz`): a row's one frame (`frameFor`) and the point's distances from it, no ground. A point a valley
+ * covers entirely has its ground from the valley and asks the rest (`coastGroundInto`) only where the valley needs it.
+ */
+function coastFrameInto(seed: number, x: number, z: number): void {
   frameFor(seed, z);
-  const coastlineX = FRAME.coastlineX;
-  const frameDDz = FRAME.dDz;
-  const blendEnd = FRAME.blendEnd;
-  const blendEndDz = FRAME.blendEndDz;
-  const d = x - coastlineX;
-  const u = d - ROAD_OFFSET.dr;
-  const uDz = frameDDz - ROAD_OFFSET.drDz;
+  const d = x - FRAME.coastlineX;
+  COAST.u = d - ROAD_OFFSET.dr;
+  COAST.uDz = FRAME.dDz - ROAD_OFFSET.drDz;
+  COAST.d = d;
+  COAST.dDz = FRAME.dDz;
+  COAST.blendEnd = FRAME.blendEnd;
+  COAST.blendEndDz = FRAME.blendEndDz;
+}
+
+/** The coast's ground at (x, z) from the frame `coastFrameInto` left in `COAST` (its `h`, `dx`, `dz` written): the massif, the cliffs, the dunes and the cove. */
+function coastGroundInto(seed: number, x: number, z: number): void {
+  const frameDDz = COAST.dDz;
+  const blendEnd = COAST.blendEnd;
+  const blendEndDz = COAST.blendEndDz;
+  const d = COAST.d;
+  const u = COAST.u;
+  const uDz = COAST.uDz;
   olympicBaseFrom(seed, x, z, d, frameDDz, blendEnd, blendEndDz);
   const baseH = BASE.h;
   const baseDx = BASE.dx;
@@ -974,12 +993,6 @@ function coastStagesInto(seed: number, x: number, z: number): void {
     dx = COVED.dx;
     dz = COVED.dz;
   }
-  COAST.u = u;
-  COAST.uDz = uDz;
-  COAST.d = d;
-  COAST.dDz = frameDDz;
-  COAST.blendEnd = blendEnd;
-  COAST.blendEndDz = blendEndDz;
   COAST.h = h;
   COAST.dx = dx;
   COAST.dz = dz;
@@ -1230,6 +1243,11 @@ const PRE = { h: 0, dx: 0, dz: 0 };
  */
 function groundBeforeValleyInto(seed: number, x: number, z: number): void {
   coastStagesInto(seed, x, z);
+  beachOverInto(seed, z);
+}
+
+/** The beach's own relief laid on the ground `COAST` holds (where a place asked for it), left in `PRE`: the second half of `groundBeforeValleyInto`. */
+function beachOverInto(seed: number, z: number): void {
   const u = COAST.u;
   const uDz = COAST.uDz;
   const cH = COAST.h;
@@ -1387,23 +1405,53 @@ function valleyNear(seed: number, z: number): Valley | null {
   return near;
 }
 
+/** The point `askGround` makes the coast's ground for, read from the sample that asks. */
+const ASKED = { seed: 0, x: 0, z: 0 };
+
+/**
+ * The coast's ground at `ASKED`, the beach's relief laid on it, left in `GROUND_IN` for a valley's stage (`valleyLazyInto`), from the frame `coastFrameInto` left in `COAST`. A valley asks for it only where
+ * the result needs it; on its flat floor the mountain field is not evaluated at all.
+ */
+function askGround(): void {
+  coastGroundInto(ASKED.seed, ASKED.x, ASKED.z);
+  beachOverInto(ASKED.seed, ASKED.z);
+  GROUND_IN.h = PRE.h;
+  GROUND_IN.dx = PRE.dx;
+  GROUND_IN.dz = PRE.dz;
+}
+
 function olympicSample(seed: number, x: number, z: number): TerrainSample {
   const valley = valleyNear(seed, z);
-  groundBeforeValleyInto(seed, x, z);
+  let sH: number;
+  let sDx: number;
+  let sDz: number;
+  if (valley === null) {
+    groundBeforeValleyInto(seed, x, z);
+    sH = PRE.h;
+    sDx = PRE.dx;
+    sDz = PRE.dz;
+  } else {
+    // The valley over the coast's ground (the beach's relief too), under the place's own shape: a town's ground is laid over a valley's banks. The frame first, the ground only where the valley needs it.
+    coastFrameInto(seed, x, z);
+    ASKED.seed = seed;
+    ASKED.x = x;
+    ASKED.z = z;
+    if (valleyLazyInto(valley, x, z, COAST.d, COAST.dDz, askGround)) {
+      sH = VALLEYED.h;
+      sDx = VALLEYED.dx;
+      sDz = VALLEYED.dz;
+    } else {
+      if (!GROUND_IN.have) askGround();
+      sH = GROUND_IN.h;
+      sDx = GROUND_IN.dx;
+      sDz = GROUND_IN.dz;
+    }
+  }
   const u = COAST.u;
   const uDz = COAST.uDz;
   // The place laid over the coast, if there is one: its ground over the cove's and under the
   // road's corridor, so the road's earthworks still cut whatever it made in their way. Its
   // interface takes and returns a record: one is made to hand it, and its answer is read by number.
-  let sH = PRE.h;
-  let sDx = PRE.dx;
-  let sDz = PRE.dz;
-  // The valley over the coast's ground (the beach's relief too), under the place's own shape: a town's ground is laid over a valley's banks.
-  if (valley !== null && valleyInto(valley, x, z, COAST.d, COAST.dDz, sH, sDx, sDz)) {
-    sH = VALLEYED.h;
-    sDx = VALLEYED.dx;
-    sDz = VALLEYED.dz;
-  }
   let placed: TerrainSample | null = null;
   if (overlay !== null) {
     placed = overlay.shapeD(seed, x, z, u, uDz, { h: sH, dx: sDx, dz: sDz });
