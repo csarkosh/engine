@@ -125,6 +125,26 @@ describe("the valleys' drive job", () => {
   });
 });
 
+describe("the valleys' highway job", () => {
+  const job = JSON.parse(readFileSync(join(FRAME_BUDGET, "jobs", "valleys-hwy.json"), "utf8"));
+  const drive = JSON.parse(readFileSync(join(FRAME_BUDGET, "jobs", "valleys-drive.json"), "utf8"));
+
+  it("is the drive's warm step and its hwy-day step with five rounds, and nothing else", () => {
+    expect(jobProblems(job)).toEqual([]);
+    expect(job.files).toEqual(drive.files);
+    expect(job.steps.map((s) => s.name)).toEqual(["warm", "hwy-day"]);
+    expect(job.steps[0]).toEqual(drive.steps[0]);
+    const args = (step) => step.run.slice(2).map((a) => a.replace("{port}", "9222").replace("{out}", "/tmp/out"));
+    const plan = planRuns(parseOptions(args(job.steps[1])));
+    expect(plan).toHaveLength(10);
+    for (const v of ["on", "off"]) expect(plan.filter((r) => r.route === "hwy" && r.light === "day" && r.valleys === v)).toHaveLength(5);
+    // Otherwise as the drive's own step (the page, the settle, the speed).
+    const own = drive.steps[1].run.map((a, i, all) => (all[i - 1] === "--runs" ? "5" : a));
+    expect(job.steps[1].run).toEqual(own);
+    expect(job.name).not.toBe(drive.name);
+  });
+});
+
 describe("the routes", () => {
   const routes = JSON.parse(readFileSync(join(FRAME_BUDGET, "valley-routes.json"), "utf8"));
 

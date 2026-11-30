@@ -95,8 +95,8 @@ describe("a sample the valley cannot touch asks the valley nothing", () => {
     for (const [x, z] of pts) on.sample(SEED, x, z);
     const c = calls();
     const per = total(c) / pts.length;
-    // The mouth, the bridge's span and the bend are the whole of it: about 1 000 m of the 6 km route, a few calls each there (the raise and the pad on every sample in their windows): 0.89 a sample. Every point in a valley's
-    // reach (55 percent of the route) asked the stage, the raise, the fill and the road's stage before, which is over two.
+    // The mouth, the bridge's span and the bend are the whole of it: about 1 000 m of the 6 km route, a few calls each there (the raise and the fill on every sample in their windows, the pad's own test for the bend's 300 m): 0.79 a sample.
+    // Every point in a valley's reach (60 percent of the route) asked the stage, the pad, the road's stage, the fill and the raise twice before: 3.6 a sample.
     expect(per).toBeLessThan(1);
     expect(per).toBeGreaterThan(0.1);
   }, timeLimit(60_000));

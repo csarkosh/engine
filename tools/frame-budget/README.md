@@ -371,6 +371,12 @@ A run's id is `<route>-<light>-<valleys>-<round>`. The bar is read on the rows o
 (The 6 percent budget is read on `sampleCost.meanNs`, `on` against `off`, per route; `test/sim/valleyCostTable.test.ts` counts the same cost in noise evaluations, by region of the ground and stage of the sample, and holds the counts to bounds: along the highway the evaluations are 1.008 of the plain coast's, up the road inland 0.65,
 because a point on the flat floor, from 600 m beyond the head of tide, is the valley's own and never asks for the mountain ground it replaces. `VALLEY_COST_OUT=$PWD/tools/frame-budget/valley-route-counts.json npx vitest run test/sim/valleyCostTable.test.ts` makes the counts the rows carry again; `valleyClutterCost.test.ts` counts what the clutter job asks of a floor, class by class.)
 
+**A shorter job for the highway's sample cost.** `jobs/valleys-hwy.json` is the `warm` step and the `hwy-day` step with five rounds (ten timed runs, valleys on and off alternating), for the question the first rig rounds left: what a sample costs along the highway with valleys on against off
+(`sampleCost.meanNs` and `stretchNs`; the budget is 6 percent). It is measured as the drive's job is (publish, copy the definition with the address and a new job name, `start`, `status`, `collect`); expect about an hour on the rig (the last job's pace was 5.8 minutes a run).
+The first rounds found +13 to +22 percent along the highway where the counts said 1.008: every point inside a valley's reach (60 percent of the route) went through the stage's frame table and callback, the pad, the road's stage, the fill and the grade's raise twice to answer no. They are now
+asked only where they can reach (`valleyQuiet`, `valleyMisses`, `padOutside`, the pad's band by 32 m of `s`, `test/sim/valleyQuiet.test.ts` counts the calls: 3.6 a sample along the route before, 0.8 now, none outside the bands). What is left is the work of the feature: the estuary's stage,
+the bridge's raised grade and the corridor over it, and the pad at the bend.
+
 The dry run is on this Mac, not timed: the same script with `--stills <dir>` against the dev page (`npm run dev:empty`, which serves `/empty/`) takes a still every `--still-every` seconds of the drive and writes no row, with the
 route's distance in each name:
 

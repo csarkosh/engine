@@ -1,0 +1,62 @@
+{
+  "name": "valleys-hwy",
+  "files": [
+    {
+      "from": "tools/frame-budget/drive.mjs",
+      "to": "tools/frame-budget/drive.mjs"
+    },
+    {
+      "from": "tools/frame-budget/lib/cdp.mjs",
+      "to": "tools/frame-budget/lib/cdp.mjs"
+    },
+    {
+      "from": "tools/frame-budget/valley-routes.json",
+      "to": "tools/frame-budget/valley-routes.json"
+    },
+    {
+      "from": "tools/frame-budget/valley-route-counts.json",
+      "to": "tools/frame-budget/valley-route-counts.json"
+    }
+  ],
+  "steps": [
+    {
+      "name": "warm",
+      "run": [
+        "{node}",
+        "tools/frame-budget/drive.mjs",
+        "--base",
+        "https://emptyvalleys.invalid/emptyvalleys/",
+        "--remote",
+        "{port}",
+        "--out",
+        "{out}",
+        "--warm-only"
+      ],
+      "minutes": 15,
+      "tries": 2
+    },
+    {
+      "name": "hwy-day",
+      "run": [
+        "{node}",
+        "tools/frame-budget/drive.mjs",
+        "--base",
+        "https://emptyvalleys.invalid/emptyvalleys/",
+        "--remote",
+        "{port}",
+        "--out",
+        "{out}",
+        "--route",
+        "hwy",
+        "--light",
+        "day",
+        "--runs",
+        "5",
+        "--settle",
+        "90"
+      ],
+      "minutes": 75,
+      "tries": 2
+    }
+  ]
+}
