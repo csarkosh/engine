@@ -302,6 +302,27 @@ export const LOOK_EDGE_HI = 0.95;
 export const LOOK_EDGE_SHIFT = 0.22;
 export const LOOK_GRAVEL_FADE = 0.12;
 export const LOOK_CORE = 1.6;
+/**
+ * What grows along the river's banks (`lookMaskInto`): under the level and over its wet band (`LOOK_WET_TOP` m over the water) nothing grows, and the cover comes in over the next `LOOK_OPEN` m; on a cut bank's soil and a
+ * bar's gravel it is thinned (to `LOOK_SOIL_KEEP` of itself, as the cut's share runs from `LOOK_SOIL_LO` to `LOOK_SOIL_HI`, and by the bar's side's share to `LOOK_BAR_KEEP`). Within `LOOK_BANK_GRASS` m of the bank's top
+ * (fading over `LOOK_BANK_GRASS_FADE`, and `LOOK_BANK_IN` m down inside the cut) the ground cover is `LOOK_BANK_BOOST` times the floor's, so that the grass stands in full-size tussocks and the ferns come in under the
+ * alders, except where a noise of `LOOK_BANK_GAP_WAVELENGTH` m is under `LOOK_BANK_GAP_LO` to `LOOK_BANK_GAP_HI` (the pasture comes down to the water there). The alder strip begins `LOOK_ALDER_LIP` m inside the bank's top and is whole `LOOK_ALDER_NEAR` m further in.
+ */
+export const LOOK_WET_TOP = 0.45;
+export const LOOK_OPEN = 1;
+export const LOOK_SOIL_LO = 0.15;
+export const LOOK_SOIL_HI = 0.45;
+export const LOOK_SOIL_KEEP = 0.3;
+export const LOOK_BAR_KEEP = 0.15;
+export const LOOK_BANK_GRASS = 6;
+export const LOOK_BANK_GRASS_FADE = 3;
+export const LOOK_BANK_IN = 2.5;
+export const LOOK_BANK_BOOST = 1.5;
+export const LOOK_BANK_GAP_WAVELENGTH = 17;
+export const LOOK_BANK_GAP_LO = 0.3;
+export const LOOK_BANK_GAP_HI = 0.5;
+export const LOOK_ALDER_LIP = 2;
+export const LOOK_ALDER_NEAR = 3;
 export const SALT_LOOK = 0x7a1b;
 
 /**
@@ -562,6 +583,21 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_LOOK_EDGE_SHIFT: LOOK_EDGE_SHIFT,
   VALLEYS_LOOK_GRAVEL_FADE: LOOK_GRAVEL_FADE,
   VALLEYS_LOOK_CORE: LOOK_CORE,
+  VALLEYS_LOOK_WET_TOP: LOOK_WET_TOP,
+  VALLEYS_LOOK_OPEN: LOOK_OPEN,
+  VALLEYS_LOOK_SOIL_LO: LOOK_SOIL_LO,
+  VALLEYS_LOOK_SOIL_HI: LOOK_SOIL_HI,
+  VALLEYS_LOOK_SOIL_KEEP: LOOK_SOIL_KEEP,
+  VALLEYS_LOOK_BAR_KEEP: LOOK_BAR_KEEP,
+  VALLEYS_LOOK_BANK_GRASS: LOOK_BANK_GRASS,
+  VALLEYS_LOOK_BANK_GRASS_FADE: LOOK_BANK_GRASS_FADE,
+  VALLEYS_LOOK_BANK_IN: LOOK_BANK_IN,
+  VALLEYS_LOOK_BANK_BOOST: LOOK_BANK_BOOST,
+  VALLEYS_LOOK_BANK_GAP_WAVELENGTH: LOOK_BANK_GAP_WAVELENGTH,
+  VALLEYS_LOOK_BANK_GAP_LO: LOOK_BANK_GAP_LO,
+  VALLEYS_LOOK_BANK_GAP_HI: LOOK_BANK_GAP_HI,
+  VALLEYS_LOOK_ALDER_LIP: LOOK_ALDER_LIP,
+  VALLEYS_LOOK_ALDER_NEAR: LOOK_ALDER_NEAR,
   VALLEYS_LINE_X: LINE_X,
   VALLEYS_WF_UP_OCTAVES: WF_UP_OCTAVES,
   VALLEYS_PLATEAU_OCTAVES: PLATEAU_OCTAVES,
@@ -2291,7 +2327,7 @@ export function lookMaskInto(seed: number, x: number, z: number, h: number): voi
   // The strip of alder beside the river's banks, broken: a share of the habitat, and the trees are let stand there.
   const top = LOOK.top;
   if (top < LOOK_ALDER) {
-    smootherstepInto(0, LOOK_ALDER_FADE, top);
+    smootherstepInto(-LOOK_ALDER_LIP, LOOK_ALDER_NEAR - LOOK_ALDER_LIP, top);
     const near = STEP.v;
     smootherstepInto(LOOK_ALDER - LOOK_ALDER_FADE, LOOK_ALDER, top);
     const far = 1 - STEP.v;
@@ -2302,11 +2338,28 @@ export function lookMaskInto(seed: number, x: number, z: number, h: number): voi
     LOOK_MASK.alder = broken;
     if (broken > tree) tree = broken;
   }
-  // The cut: nothing grows in it, and its top banks are open.
+  // The bank: tall rough grass and sedge, denser than the floor's, within a few metres of the bank's top (and a little way down inside the cut), broken where the pasture comes down to the water.
+  const river = LOOK.river;
+  if (river > 0 && top < LOOK_BANK_GRASS) {
+    smootherstepInto(-LOOK_BANK_IN, 0.5, top);
+    const down = STEP.v;
+    smootherstepInto(LOOK_BANK_GRASS - LOOK_BANK_GRASS_FADE, LOOK_BANK_GRASS, top);
+    const reach = down * (1 - STEP.v);
+    if (reach > 0) {
+      smootherstepInto(LOOK_BANK_GAP_LO, LOOK_BANK_GAP_HI, valueNoise2(x / LOOK_BANK_GAP_WAVELENGTH, z / LOOK_BANK_GAP_WAVELENGTH, salt ^ 0xb3));
+      clutter *= 1 + (LOOK_BANK_BOOST - 1) * reach * river * STEP.v;
+    }
+  }
+  // The cut: no tree grows in it but at its lip; nothing grows under the level or in its wet band, the cover comes in over the height above it, and is thinned on a cut bank's soil and a bar's gravel.
   if (LOOK.cut > 0) {
     smootherstepInto(0, LOOK_GRAVEL_FADE, LOOK.cut);
     tree *= 1 - STEP.v;
-    clutter *= 1 - STEP.v;
+    smootherstepInto(LOOK_WET_TOP, LOOK_WET_TOP + LOOK_OPEN, h - LOOK.level);
+    let open = STEP.v;
+    smootherstepInto(LOOK_SOIL_LO, LOOK_SOIL_HI, LOOK.cut);
+    open *= 1 - (1 - LOOK_SOIL_KEEP) * STEP.v;
+    open *= 1 - (1 - LOOK_BAR_KEEP) * LOOK.inner;
+    clutter *= open;
   }
   // `bare` is the pale bare-floor class (a pond's shore, a peak's crest); a river's bed is dark wet stones, painted as such, and is left to the paint with nothing growing on it.
   LOOK_MASK.bare = 0;

@@ -213,3 +213,66 @@ describe("a river's wet band and banks", () => {
     expect(sd).toBeGreaterThan(1);
   }, timeLimit(120_000));
 });
+
+describe("what grows along a river's banks", () => {
+  /** The masks at the bank's top: for each seed, side and station, the points from 4 m inside the cut to 9 m beyond its top. */
+  function bankMasks(): { top: number; over: number; tree: number; clutter: number; alder: number; river: number }[] {
+    const out: { top: number; over: number; tree: number; clutter: number; alder: number; river: number }[] = [];
+    for (const seed of SEEDS) {
+      const v = valleyOfWorld(world, seed, 0);
+      const head = v.cx + v.sb + v.le;
+      const river = world.variant.river!;
+      for (let i = 0; i < 70; i++) {
+        const x = head + 1500 + i * 9;
+        const r = river.station(seed, 0, x);
+        if (r === null || r.stage < 0.99 || r.kind !== 0) continue;
+        for (const side of [-1, 1]) {
+          const run = side > 0 ? r.runP : r.runM;
+          for (let t = 0; t < run + 9; t += 0.5) {
+            const z = r.zc + side * (r.bedHalf + t);
+            const h = world.sample(seed, x, z).h;
+            const look = world.variant.valleyLook!(seed, x, z);
+            if (look === null) continue;
+            const m = world.variant.featureMask!(seed, x, z, h);
+            out.push({ top: look.top, over: h - (look.level ?? -Infinity), tree: m.tree, clutter: m.clutter, alder: world.variant.valleyAlder!(seed, x, z, h), river: look.river });
+          }
+        }
+      }
+    }
+    return out;
+  }
+  const rows = bankMasks();
+
+  it("lets nothing grow under the level or in its wet band, and brings the cover in over the height above it", () => {
+    const wet = rows.filter((r) => r.over < 0.4 && r.top < 0);
+    const above = rows.filter((r) => r.over > 1.4 && r.top < 0 && r.top > -2.5);
+    expect(wet.length).toBeGreaterThan(300);
+    for (const r of wet) expect(r.clutter).toBeLessThan(0.05);
+    expect(above.length).toBeGreaterThan(50);
+    expect(above.reduce((a, r) => a + r.clutter, 0) / above.length).toBeGreaterThan(0.3);
+  }, timeLimit(120_000));
+
+  it("grows tall rough grass denser than the floor's within a few metres of the bank's top, broken where the pasture comes down to the water", () => {
+    const near = rows.filter((r) => r.top > 0.5 && r.top < 3 && r.river > 0.9);
+    const far = rows.filter((r) => r.top > 9 - 0.5 && r.top < 12 && r.river > 0.9);
+    expect(near.length).toBeGreaterThan(300);
+    const dense = near.filter((r) => r.clutter > 1.25).length / near.length;
+    const open = near.filter((r) => r.clutter <= 1.05).length / near.length;
+    // Most of the bank is boosted, some of it is not.
+    expect(dense).toBeGreaterThan(0.4);
+    expect(dense).toBeLessThan(0.95);
+    expect(open).toBeGreaterThan(0.05);
+    for (const r of far) expect(r.clutter).toBeLessThan(1.05);
+    for (const r of near) expect(r.clutter).toBeLessThanOrEqual(1.5 + 1e-9);
+  }, timeLimit(120_000));
+
+  it("stands the alder strip at the bank's top, broken", () => {
+    const lip = rows.filter((r) => r.top > -1.5 && r.top < 2 && r.over > 1.2);
+    expect(lip.length).toBeGreaterThan(100);
+    const stands = lip.filter((r) => r.alder > 0.5).length / lip.length;
+    expect(stands).toBeGreaterThan(0.2);
+    expect(stands).toBeLessThan(0.95);
+    // Nothing of it grows under the level.
+    for (const r of rows.filter((q) => q.over < 0.2 && q.top < -1)) expect(r.tree).toBeLessThan(0.05);
+  }, timeLimit(120_000));
+});
