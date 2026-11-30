@@ -128,16 +128,19 @@ function radial(reach: number, far: number): string {
  * A ring's height on the plane through its texel (`plane.wgsl`), not the texel's own: a texel holds the surface's height at its
  * centre, and a ring lands anywhere in it, so on a slope (a pitched roof, a car's bonnet, a bank) a ring at the texel's height
  * hung over the surface or sank under it by up to the slope times half a texel, and the rings on a slope stood in level rows. Along
- * each axis the rise to the next texel on the ring's side is taken where the texel past it rises by as much (`SPLASH_PLANE`: the
- * two make one plane), else the rise from the texel on the other side where that side's two do; neither, as at a kerb, a roof's
- * edge or a car's side, where the next texel is another surface, and the ring stands at the texel's own height, as it always did.
+ * each axis, where the two texels behind and the two ahead on the ring's side each make a plane of different slopes that meet
+ * between the texel's centre and the next (a ridge, a valley), the ring is on the lower of the two over a ridge and the higher in a
+ * valley; else the rise to the next texel is taken where the texel past it rises by as much and no steeper than
+ * `SPLASH_PLANE.slope` (one plane), else the rise from the texel on the other side where that side's two do; neither, as at a kerb,
+ * a roof's edge or a car's side, where the next texel is another surface, and the ring stands at the texel's own height, as it always did.
+ * Every tolerance is at least one and a half of the half float's step at the texel's height, which is 3 cm at 32 m and 37 cm at 300 m.
  * On level ground every rise is nothing and the height is the texel's. A ring over the half of its texel toward a drop of more than
  * `SPLASH_PLANE.drop` (a roof's edge, a car's side, a quay's edge) is not drawn: the surface the texel holds ends somewhere in it,
  * and a ring past that end hung in the air beside it.
  */
 function planeWgsl(texels: number): string {
   return fill(wgsl(planeSource), {
-    rainMapLastTexel: texels - 1, rainMapLast: f(texels - 1), splashPlaneAbs: f(SPLASH_PLANE.abs), splashPlaneRel: f(SPLASH_PLANE.rel), splashPlaneDrop: f(SPLASH_PLANE.drop),
+    rainMapLastTexel: texels - 1, rainMapLast: f(texels - 1), splashPlaneAbs: f(SPLASH_PLANE.abs), splashPlaneRel: f(SPLASH_PLANE.rel), splashPlaneDrop: f(SPLASH_PLANE.drop), splashPlaneSlope: f(SPLASH_PLANE.slope),
   });
 }
 

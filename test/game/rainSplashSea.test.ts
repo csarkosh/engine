@@ -244,10 +244,10 @@ describe("the splashes' stages", () => {
   it("are pinned where they read the sea", () => {
     const digests = Object.fromEntries(Object.entries(looks).map(([name, look]) => [name, sha(splashWgsl(0, RAIN_MAP.texels, look).vertex)]));
     expect(digests).toEqual({
-      medium: "ea1820ccb7f842631dd22a58a0400f3eee8f6fc0cb0e62688e1bd9b07b72ddbd",
-      high: "731a0a328b1b9207c20984b8c9ececb9eea68ff5320e3b41ce71e873babec48f",
-      mediumBed: "3e6f267ce77defe9b82f5cfd1721e27efc675b1c8a02a6e6a510c8f8e5c43a67",
-      highBed: "947409e68b33a6325f46ca2944e8bc03dec24d63d6208dcc29ab6ad2076e02aa",
+      medium: "7cfa09691c85a9deb4a76ba4532f217946c35baa98d6396a9e1ccc59e9bca3b1",
+      high: "2618b992b8ff6ba9756809175be8dd6ec959934b13f407eccadf6f65fc94edca",
+      mediumBed: "c3d5eec08bc63597af77706165d5b4c41dae48ecbdfac7c7c4d1e289529338a8",
+      highBed: "2bcc4d6fb6fa8714342d5618898d04da5cc1261fa4fc3fd51b5bd3639b0e2c6e",
     });
   });
 

@@ -181,40 +181,63 @@ export function splashPlace(texel: Pick<RainMapTexel, "height" | "mark">, x: num
   return out;
 }
 
-/** Whether two rises a texel apart are one plane (`SPLASH_PLANE`). The splash stage's `splashFlat`, mirrored. */
-function onePlane(a: number, b: number): boolean {
-  return Math.abs(a - b) <= Math.max(SPLASH_PLANE.abs, SPLASH_PLANE.rel * Math.max(Math.abs(a), Math.abs(b)));
+/** Whether two rises a texel apart are one plane (`SPLASH_PLANE`), within `tol` metres. The splash stage's `splashFlat`, mirrored. */
+function onePlane(a: number, b: number, tol: number): boolean {
+  return Math.abs(a - b) <= Math.max(tol, SPLASH_PLANE.rel * Math.max(Math.abs(a), Math.abs(b)));
+}
+
+/** One and a half of the half float's step at height `h` (at 1 m and under, at 1 m): the least of the plane's tolerances there. */
+export function splashHeightStep(h: number): number {
+  return 1.5 * 2 ** (Math.floor(Math.log2(Math.max(Math.abs(h), 1))) - 10);
 }
 
 /**
  * The height a splash at the cover map's continuous texel place (`cu`, `cv`: the place times the texels, so a texel's centre is
- * at its index and a half) lands at: its texel's height, raised along each axis by the rise to the next texel on its side times
- * how far it is toward it, where the texel past that rises by as much; else by the rise from the texel on the other side, where
- * that side's two do; else not at all. `height(i, j)` is a texel's height, its index held to the map. The splash stage's
- * `splashPlaneY`, mirrored (`lite/rainSplash.ts`, `planeWgsl`).
+ * at its index and a half) lands at, on a map of `texel` metres a texel: along each axis, where the two texels behind and the two
+ * ahead each make a plane, of different slopes that meet between the texel's centre and the next, the lower of the two planes
+ * over a ridge and the higher in a valley; else its texel's height raised by the rise to the next texel on its side times how far
+ * it is toward it, where the texel past that rises by as much and neither is steeper than `SPLASH_PLANE.slope`; else by the rise
+ * from the texel on the other side, where that side's two do; else not at all. `height(i, j)` is a texel's height, its index held
+ * to the map. The splash stage's `splashPlane`, mirrored (`lite/rainSplash.ts`, `planeWgsl`).
  */
-export function splashPlaneHeight(height: (i: number, j: number) => number, texels: number, cu: number, cv: number): number {
-  return splashPlaneAt(height, texels, cu, cv).height;
+export function splashPlaneHeight(height: (i: number, j: number) => number, texels: number, cu: number, cv: number, texel: number): number {
+  return splashPlaneAt(height, texels, cu, cv, texel).height;
 }
 
 /**
  * `splashPlaneHeight`, and whether the ring is drawn there: not over the half of its texel toward a fall of more than
  * `SPLASH_PLANE.drop` that is no plane (an edge, where the texel's surface ends somewhere in it). The splash stage's `splashPlane`, mirrored.
  */
-export function splashPlaneAt(height: (i: number, j: number) => number, texels: number, cu: number, cv: number): { height: number; drawn: boolean } {
+export function splashPlaneAt(height: (i: number, j: number) => number, texels: number, cu: number, cv: number, texel: number): { height: number; drawn: boolean } {
   const last = texels - 1;
   const at = (i: number, j: number): number => height(Math.min(Math.max(i, 0), last), Math.min(Math.max(j, 0), last));
   const i = Math.trunc(Math.min(Math.max(cu, 0), last));
   const j = Math.trunc(Math.min(Math.max(cv, 0), last));
   const h0 = at(i, j);
+  const step = splashHeightStep(h0);
+  const tol = Math.max(SPLASH_PLANE.abs, step);
+  const drop = Math.max(SPLASH_PLANE.drop, step);
+  const lim = SPLASH_PLANE.slope * texel;
   const rise = (si: number, sj: number, f: number): { by: number; drawn: boolean } => {
     const n1 = at(i + si, j + sj);
-    const a1 = n1 - h0;
-    if (onePlane(a1, at(i + 2 * si, j + 2 * sj) - n1)) return { by: a1 * f, drawn: true };
+    const n2 = at(i + 2 * si, j + 2 * sj);
     const b0 = at(i - si, j - sj);
+    const a1 = n1 - h0;
+    const a2 = n2 - n1;
     const b1 = h0 - b0;
-    const drawn = a1 >= -SPLASH_PLANE.drop;
-    if (onePlane(b1, b0 - at(i - 2 * si, j - 2 * sj))) return { by: b1 * f, drawn };
+    const back = onePlane(b1, b0 - at(i - 2 * si, j - 2 * sj), tol) && Math.abs(b1) <= lim;
+    const ahead = onePlane(a2, at(i + 3 * si, j + 3 * sj) - n2, tol) && Math.abs(a2) <= lim;
+    if (back && ahead && !onePlane(b1, a2, tol)) {
+      const x = (a1 - a2) / (b1 - a2);
+      if (x >= 0 && x <= 1) {
+        const behind = h0 + b1 * f;
+        const before = n1 - (1 - f) * a2;
+        return { by: (b1 > a2 ? Math.min(behind, before) : Math.max(behind, before)) - h0, drawn: true };
+      }
+    }
+    if (onePlane(a1, a2, tol) && Math.abs(a1) <= lim) return { by: a1 * f, drawn: true };
+    const drawn = a1 >= -drop;
+    if (back) return { by: b1 * f, drawn };
     return { by: 0, drawn };
   };
   const ou = cu - (i + 0.5);

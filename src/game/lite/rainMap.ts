@@ -16,10 +16,11 @@
  *   game's step rule whatever the weather, but it is drawn only on a frame
  *   that reads it (`update`'s `read`: a streak, a drip or a splash is
  *   shown), once for the place it then stands at, and again after a mesh
- *   is registered or taken out: a map that holds still for a shot (a grown
- *   one, `splashCoverMap`) had kept what stood when it was first drawn, so a
- *   stand-in car that gave way to its model, or a part that landed late,
- *   stood in it wrongly for the whole shot.
+ *   is registered or taken out (at most four times a second through a run
+ *   of them, and once after the last: `RAIN_MAP_REDRAW_MS`): a map that
+ *   holds still for a shot (a grown one, `splashCoverMap`) had kept what
+ *   stood when it was first drawn, so a stand-in car that gave way to its
+ *   model, or a part that landed late, stood in it wrongly for the whole shot.
  * - **A texel is the height shader's**: the top surface's world height, its
  *   transmission and its ceiling's lift, written in place of the lit colour
  *   by a plugin on a plain material, last in its fragment. The terrain's
@@ -50,7 +51,7 @@ import {
   type EngineContext, type MaterialPlugin, type Mesh, type PbrMaterialProps, type SceneContext, type Texture2D,
 } from "@babylonjs/lite";
 import type { QualityTier } from "../quality.js";
-import { RAIN_MAP_CAMERA, RAIN_MAP_CLEAR, RAIN_MAP_SEA_MARK, createRainMapPlace, type RainMapKind } from "../rainCover.js";
+import { RAIN_MAP_CAMERA, RAIN_MAP_CLEAR, RAIN_MAP_SEA_MARK, createCoverList, createRainMapPlace, type RainMapKind } from "../rainCover.js";
 import { RAIN_MAP, RAIN_MAP_SIZE, type CoverMapSize, type Vec3 } from "../rainParams.js";
 import { wgslFloat } from "./forestPlugins.js";
 import { TERRAIN_VERTEX_FLOATS, TERRAIN_VERTEX_LAYOUT } from "./terrainPlugins.js";
@@ -124,10 +125,12 @@ export type LiteRainMap = {
    * again, since it was last drawn. True on the frame that draws it.
    */
   update(player: Vec3, read: boolean): boolean;
-  /** The next frame that reads the map draws it again where it stands, moved or not. */
+  /** A frame that reads the map draws it again where it stands, moved or not: something in it changed (`RainMapPlace.changed`, at most four times a second). */
   redraw(): void;
   /** Says the frame is drawn: the map's pass is not drawn again until an `update` asks, or until a frame draws it whole where this one drew nothing for a pipeline still compiling. */
   frameDrawn(): void;
+  /** A mesh came into the map or left it, and a frame that reads the map has not yet drawn it again (`RAIN_MAP_REDRAW_MS`): a film's settle waits for it. */
+  readonly owed: boolean;
   /** Meshes registered. */
   readonly meshes: number;
   /** Times the map was drawn. */
@@ -186,7 +189,12 @@ export function createLiteRainMap(engine: EngineContext, scene: SceneContext, ti
   addTaskAtStart(scene, task);
 
   const place = createRainMapPlace(size.step);
-  const registered = new Set<Mesh>();
+  const registered = createCoverList<Mesh, MaterialPlugin>({
+    add: (mesh, kind, placed) => addMeshToTask(task, mesh, { material: placed === undefined ? ofKind(kind) : material(kind, placed) }),
+    remove: (mesh) => removeMeshFromTask(task, mesh),
+  }, place);
+  /** Whether the last frame read the map: a change owed to a map no frame reads holds nothing up. */
+  let readLast = false;
   /** The map is not drawn for where it stands: it has moved, or a redraw was asked for, since its last draw. */
   let due = false;
   let draws = 0;
@@ -202,27 +210,23 @@ export function createLiteRainMap(engine: EngineContext, scene: SceneContext, ti
     get draws() {
       return draws;
     },
+    get owed() {
+      return readLast && place.owed;
+    },
     register(mesh, kind, placed) {
-      // A mesh is in the list once.
-      if (disposed || registered.has(mesh)) return;
-      registered.add(mesh);
-      addMeshToTask(task, mesh, { material: placed === undefined ? ofKind(kind) : material(kind, placed) });
-      // What it covers is not in the map drawn before it came: the next frame that reads the map draws it again.
-      place.redraw();
+      if (!disposed) registered.register(mesh, kind, placed);
     },
     unregister(mesh) {
-      if (disposed || !registered.delete(mesh)) return;
-      removeMeshFromTask(task, mesh);
-      // Nor is its going: a map drawn with it would keep it until it moved.
-      place.redraw();
+      if (!disposed) registered.unregister(mesh);
     },
     show(mesh, shown) {
       if (!disposed && registered.has(mesh)) setTaskMeshVisible(task, mesh, shown);
     },
     redraw() {
-      place.redraw();
+      place.changed();
     },
     update(player, read) {
+      readLast = read;
       if (place.update(player)) due = true;
       if (!due || !read) return false;
       due = false;
@@ -245,7 +249,6 @@ export function createLiteRainMap(engine: EngineContext, scene: SceneContext, ti
     dispose() {
       if (disposed) return;
       disposed = true;
-      for (const mesh of registered) removeMeshFromTask(task, mesh);
       registered.clear();
       // The pass stays the scene's, closed: the scene lets it go with its target, as it does every task of its own.
       task.enabled = false;

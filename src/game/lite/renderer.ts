@@ -1793,7 +1793,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       return (standing?.forest?.baking() ?? 0) + (standing?.sea?.loopPending === true ? 1 : 0);
     },
     streaming() {
-      return uploads.last.streamed > 0 || uploads.last.held > 0 || jobs.busy();
+      return uploads.last.streamed > 0 || uploads.last.held > 0 || jobs.busy() || standing?.rainMap?.owed === true;
     },
     gpuDone() {
       return standing === null ? Promise.resolve() : waitForGpuIdle(standing.engine);

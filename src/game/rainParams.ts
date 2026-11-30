@@ -228,11 +228,14 @@ export const SPLASH = { radius: 10, life: 0.12, size: [0.06, 0.1] as readonly [n
 
 /**
  * When two rises of the cover map's height, a texel apart along one axis, are one plane for a splash to land on (`lite/rainSplash.ts`,
- * `planeWgsl`): they differ by no more than `abs` metres (the half float's step at a roof's height is under a centimetre) or than `rel`
- * of the larger (a car's curved body bends from one texel to the next). A kerb or a wall's foot is a rise with none past it, and is no plane.
- * A fall of more than `drop` metres to the next texel that is no plane is an edge: a ring over the half of the texel toward it is not drawn.
+ * `planeWgsl`): they differ by no more than `abs` metres or than `rel` of the larger (a car's curved body bends from one texel to the
+ * next), and neither rises more than `slope` times the texel's width (a step up a car's side followed by its curved roof is no plane).
+ * A kerb or a wall's foot is a rise with none past it, and is no plane. A fall of more than `drop` metres to the next texel that is
+ * no plane is an edge: a ring over the half of the texel toward it is not drawn. The map holds heights as half floats, whose step is
+ * 2^(floor(log2 h) - 10) metres (under a centimetre below 16 m, 6 cm from 64 m, 25 cm from 256 m), so `abs` and `drop` are each at
+ * least one and a half of that step at the texel's height: rounding is neither a bend nor an edge.
  */
-export const SPLASH_PLANE = { abs: 0.02, rel: 0.25, drop: 0.1 } as const;
+export const SPLASH_PLANE = { abs: 0.02, rel: 0.25, drop: 0.1, slope: 1.2 } as const;
 
 /** The splashes' running time folds modulo this many seconds: a whole number
  * of lives (SPLASH_CYCLES), so the fold lands on a cycle's boundary and

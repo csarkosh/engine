@@ -16,7 +16,7 @@ fn splashHash(p:vec2<f32>)->vec2<f32>{
 ${place}
   let sMu=(sXZ-u.splashMapCentre)/u.splashMapExtent+0.5;
   let sTex=textureLoad(splashMap,vec2<i32>(clamp(sMu*${rainMapTexels},vec2<f32>(0.0),vec2<f32>(${rainMapLast}))),0);
-  let sPlane=splashPlane(sMu*${rainMapTexels},sTex.r);
+  let sPlane=splashPlane(sMu*${rainMapTexels},sTex.r,u.splashMapExtent/${rainMapTexels});
   let sMap=vec4<f32>(sPlane.x,sTex.gba);
   let sIn=step(0.0,sMu.x)*step(sMu.x,1.0)*step(0.0,sMu.y)*step(sMu.y,1.0)*sPlane.y;
   let sp=${splashAt};
