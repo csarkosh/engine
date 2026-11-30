@@ -120,12 +120,18 @@ const WET_SAND: Rgb = { r: 0.3, g: 0.26, b: 0.2 };
 const DRY_SAND: Rgb = { r: 0.55, g: 0.5, b: 0.4 };
 /** The cove: its wet pebbles in the swash, dry above COVE_WET_TOP (m). */
 /** A valley's river paints as gravel from this share of its cut (its banks' foot) and whole from the next, and as wet as this toward the bed's centre. */
-const RIVER_PAINT_LO = 0.4;
-const RIVER_PAINT_HI = 0.95;
-const RIVER_WET = 0.75;
-const RIVER_MOTTLE = 0.4;
-const RIVER_STONES: Rgb = { r: 0.31, g: 0.29, b: 0.26 };
-const RIVER_STONES_LIGHT: Rgb = { r: 0.38, g: 0.36, b: 0.32 };
+const RIVER_PAINT_LO = 0.2;
+const RIVER_PAINT_HI = 0.8;
+const RIVER_WET = 0.55;
+const RIVER_BAR_PALE = 0.8;
+const RIVER_BAR_LO = 0.5;
+const RIVER_BAR_HI = 0.95;
+const RIVER_MOTTLE = 0.45;
+const RIVER_MOTTLE_EDGE = 0.8;
+const RIVER_MOSS_CORE = 0.35;
+const MOSS: Rgb = { r: 0.13, g: 0.18, b: 0.09 };
+const RIVER_STONES: Rgb = { r: 0.24, g: 0.23, b: 0.2 };
+const RIVER_STONES_LIGHT: Rgb = { r: 0.3, g: 0.28, b: 0.25 };
 const PEBBLE_WET: Rgb = { r: 0.26, g: 0.24, b: 0.21 };
 const COVE_WET_TOP = 1.5;
 /** A lake's bed: silt under murky water, with dark patches of sunken wood
@@ -282,13 +288,21 @@ export function classifySurface(
     w = mixW(w, W_FLOOR, water.marsh);
   }
 
-  // A valley's river: its cut and its gravel bars are pebbles, wetter toward the bed's centre (the paint's layer for them is the pebble layer).
+  // A valley's river: its dry bed is dark, wet stones all over (wetter toward the centre), mottled with the forest floor and moss toward its edges; only the bars are the pale pebble.
   if (water.river !== undefined || water.gravel !== undefined) {
-    const river = Math.max(smoothstep(RIVER_PAINT_LO, RIVER_PAINT_HI, water.river ?? 0), water.gravel ?? 0);
-    const stones = mixRgb(mixRgb(RIVER_STONES, RIVER_STONES_LIGHT, ground), PEBBLE_WET, (water.core ?? 0) * RIVER_WET);
-    colour = mixRgb(colour, stones, river);
-    // Mostly the pebble layer, with the forest floor's mottle through it, so that a river bed is no white road.
-    w = mixW(w, mixW(W_PEBBLE, W_FLOOR, RIVER_MOTTLE), river);
+    const bed = smoothstep(RIVER_PAINT_LO, RIVER_PAINT_HI, water.river ?? 0);
+    // Only the crest of a bar is pale pebble (its share runs wide over a bend's inside bank).
+    const bar = RIVER_BAR_PALE * smoothstep(RIVER_BAR_LO, RIVER_BAR_HI, water.gravel ?? 0);
+    const core = water.core ?? 0;
+    const stones = mixRgb(mixRgb(RIVER_STONES, RIVER_STONES_LIGHT, ground), PEBBLE_WET, RIVER_WET + (1 - RIVER_WET) * core);
+    const edge = mixRgb(MOSS, stones, smoothstep(0, RIVER_MOSS_CORE, core));
+    colour = mixRgb(colour, edge, bed);
+    // The mottle of the forest floor through the stones, the more toward the edge; the bars are the pebble layer alone.
+    // (The pebble layer reads pale from the air, so the bed is the dark rock layer with the forest floor's and the moss's through it; the pale layer is the bars'.)
+    const bedLayers = mixW(mixW(W_ROCK, W_FLOOR, RIVER_MOTTLE), W_GRASS, RIVER_MOTTLE_EDGE * (1 - core));
+    w = mixW(w, bedLayers, bed);
+    colour = mixRgb(colour, PEBBLE, bar);
+    w = mixW(w, W_PEBBLE, bar);
   }
 
   const above = altitude - snowLineAt(seed, x, z);

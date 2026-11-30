@@ -111,10 +111,14 @@ export const RIVER_BAR_HEIGHT = 1;
 export const RIVER_BAR_AT = 0.35;
 export const RIVER_BAR_HALF = 0.45;
 export const RIVER_PEAK = 1.875;
+/** The bed's width takes the banks' saturating share (`bankShareInto`, gain `RIVER_BED_GAIN`) so that pools (30 m) and riffles (14 m) are common, not extremes; and the cut's edge is moved by a gradient noise of `RIVER_EDGE_AMP` m at `RIVER_EDGE_WAVELENGTH` m, so that its two edges are not parallel lines. */
+export const RIVER_BED_GAIN = 2.2;
+export const RIVER_EDGE_AMP = 2;
+export const RIVER_EDGE_WAVELENGTH = 40;
 /** The farthest a river's cut reaches from its own centre line (m): the widest bed and the longest bank's run. */
 /** The wander's second derivative in `s` per unit of `t`, over a full bend's: the factor `kap` is scaled by. */
 const BEND_K = 1 / (RIVER_WAVELENGTH * RIVER_WAVELENGTH * RIVER_BEND);
-const RIVER_REACH_MAX = RIVER_BED_MID + RIVER_BED_VAR + RIVER_DEPTH * RIVER_BANK_BAR * RIVER_PEAK;
+const RIVER_REACH_MAX = RIVER_BED_MID + RIVER_BED_VAR + RIVER_DEPTH * RIVER_BANK_BAR * RIVER_PEAK + 2 * RIVER_EDGE_AMP;
 /**
  * The banks: each bank of the valley wanders by its own noise along the valley (one-dimensional: a value noise of `lineNoiseInto`, cheap, with exact derivatives). The
  * dredged channel's reach and flat, and the estuary basin's half-width, take a noise whose lattice is `BANK_CHANNEL_WAVELENGTH` m (its waves 300 and 150 m long, two octaves) of
@@ -347,6 +351,9 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   VALLEYS_RIVER_BAR_AT: RIVER_BAR_AT,
   VALLEYS_RIVER_BAR_HALF: RIVER_BAR_HALF,
   VALLEYS_RIVER_PEAK: RIVER_PEAK,
+  VALLEYS_RIVER_BED_GAIN: RIVER_BED_GAIN,
+  VALLEYS_RIVER_EDGE_AMP: RIVER_EDGE_AMP,
+  VALLEYS_RIVER_EDGE_WAVELENGTH: RIVER_EDGE_WAVELENGTH,
   VALLEYS_BANK_CHANNEL_WAVELENGTH: BANK_CHANNEL_WAVELENGTH,
   VALLEYS_BANK_FLOOR_WAVELENGTH: BANK_FLOOR_WAVELENGTH,
   VALLEYS_BANK_OCTAVES: BANK_OCTAVES,
@@ -989,15 +996,20 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
     const acD = RIVER_WANDER * PRO.wfD;
     const vc = ac * nw;
     const vcD = acD * nw + ac * nw1;
-    const off = vv - vc;
+    // The cut's edge is moved a little by a noise, so that it is not two parallel lines.
+    fbm2dInto(x / RIVER_EDGE_WAVELENGTH, z / RIVER_EDGE_WAVELENGTH, v.salt ^ SALT_BED ^ 0x33, 1);
+    const edgeX = (RIVER_EDGE_AMP * NOISE.dx) / RIVER_EDGE_WAVELENGTH;
+    const edgeZ = (RIVER_EDGE_AMP * NOISE.dz) / RIVER_EDGE_WAVELENGTH;
+    const off = vv - vc + RIVER_EDGE_AMP * NOISE.v;
     const ao = off < 0 ? -off : off;
     const so = off < 0 ? -1 : 1;
     // The bend: the wander's curvature at the point's s, as a share of a full bend; positive where the line turns toward +z, so that +z is the inside.
     const kap = ac * nw2 * BEND_K;
     const kapD = (acD * nw2 + ac * nw3) * BEND_K;
     lineFbmInto(s / RIVER_BED_WAVELENGTH, v.salt ^ SALT_BED, 1);
-    const nb = LINE.v;
-    const nbD = LINE.d / RIVER_BED_WAVELENGTH;
+    bankShareInto(LINE.v, LINE.d / RIVER_BED_WAVELENGTH, RIVER_BED_GAIN);
+    const nb = SHARE.v;
+    const nbD = SHARE.d;
     const bed = RIVER_BED_MID + RIVER_BED_VAR * nb;
     const bedD = RIVER_BED_VAR * nbD;
     const kmid = RIVER_BANK_MID - RIVER_BANK_VAR * nb;
@@ -1015,9 +1027,9 @@ export function valleyInto(v: Valley, x: number, z: number, d: number, dDz: numb
     // The bank's coordinate: 0 at the bed's edge, 1 where the bank has met the floor.
     const tau = (ao - bed) / run;
     if (tau < 1) {
-      const aoDx = so * (-aD - vcD);
+      const aoDx = so * (-aD - vcD + edgeX);
       const tauDx = (aoDx - bedD) / run - (tau * runD) / run;
-      const tauDz = so / run;
+      const tauDz = (so * (1 + edgeZ)) / run;
       smootherstepInto(0, 1, tau);
       const cut = river * RIVER_DEPTH * (1 - STEP.v);
       const cutX = riverD * RIVER_DEPTH * (1 - STEP.v) - river * RIVER_DEPTH * STEP.d * tauDx;
@@ -1131,12 +1143,14 @@ export function lookInto(v: Valley, x: number, z: number, d: number): boolean {
     const nw = LINE.v;
     const nw2 = LINE.dd;
     const ac = RIVER_WANDER * PRO.wf;
-    const off = vv - ac * nw;
+    fbm2dInto(x / RIVER_EDGE_WAVELENGTH, z / RIVER_EDGE_WAVELENGTH, v.salt ^ SALT_BED ^ 0x33, 1);
+    const off = vv - ac * nw + RIVER_EDGE_AMP * NOISE.v;
     const ao = off < 0 ? -off : off;
     const so = off < 0 ? -1 : 1;
     const kap = ac * nw2 * BEND_K;
     lineFbmInto(s / RIVER_BED_WAVELENGTH, v.salt ^ SALT_BED, 1);
-    const nb = LINE.v;
+    bankShareInto(LINE.v, LINE.d / RIVER_BED_WAVELENGTH, RIVER_BED_GAIN);
+    const nb = SHARE.v;
     const bed = RIVER_BED_MID + RIVER_BED_VAR * nb;
     const kmid = RIVER_BANK_MID - RIVER_BANK_VAR * nb;
     smootherstepInto(0, 1, -so * kap);
@@ -1169,7 +1183,7 @@ export const LOOK_MASK = { tree: 1, clutter: 1, bare: 0, alder: 0, strip: 0 };
  *   about a metre over the sea, which stays wet sand with an edge drawn by a noise on the height;
  * - `tree` and `clutter`: the share of the wood and the ground cover that grows: none in the river's cut, the strip of alder beside its banks (broken), and on the floor pasture, brush or the wood's own
  *   by a slow noise, the wood's edge an irregular threshold on the floor's weight (tongues and bays), a few lone trees left in the pasture;
- * - `bare`: the cut's share, where nothing grows and the paint is gravel;
+ * - `bare`: 0 (the cut is not the pale bare floor: the paint makes it stones);
  * - `alder`: the strip's share, which the alder habitat reads.
  */
 export function lookMaskInto(seed: number, x: number, z: number, h: number): void {
@@ -1223,7 +1237,8 @@ export function lookMaskInto(seed: number, x: number, z: number, h: number): voi
     tree *= 1 - STEP.v;
     clutter *= 1 - STEP.v;
   }
-  LOOK_MASK.bare = LOOK.cut;
+  // `bare` is the pale bare-floor class (a pond's shore, a peak's crest); a river's bed is dark wet stones, painted as such, and is left to the paint with nothing growing on it.
+  LOOK_MASK.bare = 0;
   LOOK_MASK.tree = tree;
   LOOK_MASK.clutter = clutter;
 }

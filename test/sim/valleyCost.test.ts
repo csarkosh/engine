@@ -80,13 +80,13 @@ describe("the cost of valleys", () => {
       byStretch.set(stretch, Math.max(byStretch.get(stretch) ?? 0, cost));
       expect(cost).toBeGreaterThanOrEqual(0);
     }
-    // The axis's two octaves past the straight mouth, then the floor's width and its height beyond the head of tide (one each) and the relief (one): five where six were,
-    // the river's wander having gone over to the 1-D noise (`lineNoiseInto`, whose cost the next test counts).
+    // The axis's two octaves past the straight mouth, the floor's height beyond the head of tide and the relief (one each): five in round 1, where six were, the river's wander and the floor's width
+    // having gone over to the 1-D noise (`lineNoiseInto`, whose cost the next test counts); six again in round 3, where the river's cut takes a gradient octave of its own to move its edge.
     expect(byStretch.get("mouth")).toBeLessThanOrEqual(2);
-    expect(byStretch.get("estuary")).toBeLessThanOrEqual(5);
-    expect(byStretch.get("floor")).toBeLessThanOrEqual(5);
-    expect(byStretch.get("plateau")).toBeLessThanOrEqual(5);
-    expect(worst).toBe(5);
+    expect(byStretch.get("estuary")).toBeLessThanOrEqual(6);
+    expect(byStretch.get("floor")).toBeLessThanOrEqual(6);
+    expect(byStretch.get("plateau")).toBeLessThanOrEqual(6);
+    expect(worst).toBe(6);
   }, timeLimit(120_000));
 
   it("counts the 1-D noises of the banks and the river: none outside every reach, four at most beside the axis, six where the river's cut meets the basin's banks, a few tenths over the land a camera sees", () => {

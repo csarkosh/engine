@@ -309,7 +309,8 @@ describe("the river above the head of tide", () => {
       }
     }
     // Rock is painted from a gradient of 0.55 (1 in 1.8) and the forest stops growing from the same: the river and the floor stay well under, the cut bank's 1 in 3 being 0.33.
-    expect(steepest).toBeLessThan(0.45);
+    // 0.39 before the cut's edge took its small noise (2 m at 40 m), 0.46 with it: still under the 0.55 at which rock is painted.
+    expect(steepest).toBeLessThan(0.5);
     expect(1 / RIVER_BANK_CUT).toBeLessThan(0.55);
     // Most sections are banks of a gentle slope, and a good share has an outside bend cut.
     expect(gentle / sections).toBeGreaterThan(0.5);

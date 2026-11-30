@@ -19,13 +19,13 @@ const SEEDS = [20261121, 7, 42];
 /** The z of the river's centre at s of valley `v`: where the cut is greatest across the floor. */
 function riverCentre(seed: number, v: ReturnType<typeof valleyOfWorld>, s: number): number {
   axisInto(v, s);
-  let best = -1;
-  let at = AXIS.a;
+  let lo = Infinity;
+  let hi = -Infinity;
   const x = v.cx + s;
   for (let off = -130; off <= 130; off += 0.5) {
-    if (lookInto(v, x, AXIS.a + off, 400) && LOOK.cut > best) { best = LOOK.cut; at = AXIS.a + off; }
+    if (lookInto(v, x, AXIS.a + off, 400) && LOOK.cut > 0.999) { lo = Math.min(lo, AXIS.a + off); hi = Math.max(hi, AXIS.a + off); }
   }
-  return at;
+  return 0.5 * (lo + hi);
 }
 
 describe("a world with valleys: the shore's lift, the paint and the growth", () => {
@@ -99,13 +99,15 @@ describe("a world with valleys: the shore's lift, the paint and the growth", () 
         const water = ground.waterGroundAt(seed, x, zc, h);
         expect(water.river ?? 0, `seed ${seed} s ${s}: the cut at the river's centre`).toBeGreaterThan(0.99);
         const paint = surface.classifySurface(seed, x, zc, h, slope, 0, 0, water);
-        // Mostly the pebble layer, with the forest floor's mottle through it (a bed is no white road).
-        expect(paint.weights.pebble).toBeGreaterThan(0.5);
-        expect(paint.weights.pebble + paint.weights.forestFloor).toBeGreaterThan(0.95);
+        // Dark wet stones (the rock layer) with the forest floor's and the moss's mottle through them: no sand, and the pale pebble only where a bar crests.
+        expect(paint.weights.sand).toBeLessThan(0.05);
+        expect(paint.weights.rock + paint.weights.forestFloor + paint.weights.grass).toBeGreaterThan(0.75);
+        expect(paint.albedo.r + paint.albedo.g + paint.albedo.b).toBeLessThan(0.9);
         const mask = world.variant.featureMask?.(seed, x, zc, h);
         expect(mask?.tree).toBeLessThan(0.02);
         expect(mask?.clutter).toBeLessThan(0.02);
-        expect(mask?.bare).toBeGreaterThan(0.99);
+        // Not the pale bare-floor class: the paint makes the bed stones.
+        expect(mask?.bare).toBe(0);
         expect(veg.forestDensity(seed, x, zc, sample)).toBeLessThan(0.02);
         // Away from the river (60 m across), the floor is no gravel.
         const away = ground.waterGroundAt(seed, x, zc + 90, world.sample(seed, x, zc + 90).h);
@@ -163,5 +165,34 @@ describe("a world with valleys: the shore's lift, the paint and the growth", () 
     expect(shares.filter((t) => t < 0.05).length).toBeGreaterThan(shares.length * 0.15);
     expect(shares.filter((t) => t >= 0.05 && t < 0.4).length).toBeGreaterThan(shares.length * 0.05);
     expect(Math.max(...edgeW) - Math.min(...edgeW)).toBeGreaterThan(0.1);
+  }, timeLimit(120_000));
+
+  it("has pools twice a riffle's width and a cut whose two edges are not parallel lines", () => {
+    let narrow = Infinity;
+    let wide = 0;
+    let skew = 0;
+    for (const seed of SEEDS) {
+      const v = valleyOfWorld(world, seed, 0);
+      const head = v.sb + v.le;
+      let last = NaN;
+      for (let s = head + 600; s < head + 5000; s += 7) {
+        const zc = riverCentre(seed, v, s);
+        const x = v.cx + s;
+        let a = 0;
+        let b = 0;
+        while (a < 80 && lookInto(v, x, zc + a, 400) && LOOK.cut > 0.999) a += 0.5;
+        while (b < 80 && lookInto(v, x, zc - b, 400) && LOOK.cut > 0.999) b += 0.5;
+        narrow = Math.min(narrow, a + b);
+        wide = Math.max(wide, a + b);
+        if (!Number.isNaN(last)) skew = Math.max(skew, Math.abs(a + b - last));
+        last = a + b;
+      }
+    }
+    // The bed is 14 to 30 m wide (before, 17 to 26 in practice); now both extremes occur.
+    expect(narrow).toBeLessThan(18);
+    expect(wide).toBeGreaterThan(26);
+    expect(wide / narrow).toBeGreaterThan(1.7);
+    // The width changes by metres in 7 m of valley: the edges wiggle, they are no ruled lines.
+    expect(skew).toBeGreaterThan(1.5);
   }, timeLimit(120_000));
 });
