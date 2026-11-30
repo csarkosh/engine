@@ -8,6 +8,11 @@
 export type GameIdentity = {
   /** The game's name, as a player reads it. */
   title: string;
+  /**
+   * The game's name inside a sentence ("This browser cannot run …"), where its title would not read as one (a title that
+   * is itself a sentence). Absent, the title (`gameName`).
+   */
+  name?: string;
   /** What the game calls one session of play, as a noun in a sentence. */
   session: string;
   /** What a player with no name is called, and what a name made for a new visitor starts with. */
@@ -17,6 +22,11 @@ export type GameIdentity = {
   /** The token the game's desktop app puts before its version in its user agent (`DayHike` in `DayHike/1.2.0`). */
   desktop: string;
 };
+
+/** The game's name inside a sentence: its short name, or its title where it has none. */
+export function gameName(identity: Pick<GameIdentity, "title" | "name">): string {
+  return identity.name ?? identity.title;
+}
 
 let current: GameIdentity | null = null;
 

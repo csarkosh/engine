@@ -1,5 +1,5 @@
 
-${varyings}
+${varyings}${sea}
 fn splashHash(p:vec2<f32>)->vec2<f32>{
   var p3=fract(vec3<f32>(p.xyx)*vec3<f32>(0.1031,0.1030,0.0973));
   p3+=dot(p3,p3.yzx+33.33);
@@ -17,7 +17,7 @@ ${place}
   let sMu=(sXZ-u.splashMapCentre)/u.splashMapExtent+0.5;
   let sMap=textureLoad(splashMap,vec2<i32>(clamp(sMu*${rainMapTexels},vec2<f32>(0.0),vec2<f32>(${rainMapLast}))),0);
   let sIn=step(0.0,sMu.x)*step(sMu.x,1.0)*step(0.0,sMu.y)*step(sMu.y,1.0);
-  let sp=vec3<f32>(sXZ.x,sMap.r,sXZ.y);
+  let sp=${splashAt};
   let sToCam=u.splashCam-sp;
   let sDist=max(length(sToCam),0.001);${growDef}
   let sView=sToCam/sDist;

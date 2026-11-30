@@ -63,7 +63,7 @@ describe("the page's shell and Day Hike's own of the page", () => {
     expect(places).toEqual([...places].sort((a, b) => a - b));
     expect(shell.split("away = ").length - 1).toBe(1);
     // The page says the game's own name, and what the shell knows of the visitor's browser and computer.
-    expect(shell).toContain("    return turnedAwayModel({\n      title: page.identity.title,\n      reason: why.reason,\n      short: why.short,\n      desktop,\n");
+    expect(shell).toContain("    return turnedAwayModel({\n      title: page.identity.title,\n      name: page.identity.name,\n      reason: why.reason,\n      short: why.short,\n      desktop,\n");
     const host = sourceText("game/pageGame.ts");
     const fields = host.slice(host.indexOf("export type PageHost = {"), host.indexOf("\n};\n", host.indexOf("export type PageHost = {")));
     expect(fields).not.toMatch(/^ {2}(?!readonly )\w/m);

@@ -11,23 +11,41 @@
 import { RAIN_MAP, mapCentre, type Vec3 } from "./rainParams.js";
 
 /** What a registered mesh is to the rain: ground that may carry canopy, a
- * roof that stops it, or a surface it lands on and falls through. */
-export type RainMapKind = "terrain" | "hard" | "water";
+ * roof that stops it, or a surface it lands on and falls through, a lake's
+ * or the sea's. */
+export type RainMapKind = "terrain" | "hard" | "water" | "sea";
 
-/** The clear colour: a height far below any world, open to the rain. */
-export const RAIN_MAP_CLEAR = { height: -1000, transmission: 1, lift: 0 } as const;
+/**
+ * A texel's fourth number, which no drop reads: 1 on every texel but the
+ * sea's, which is this. The sea's surface moves, and the map holds it at
+ * rest; so a splash that lands on it takes the sea's live surface there in
+ * place of the texel's height (`splashPlace`, `splashField.ts`).
+ */
+export const RAIN_MAP_SEA_MARK = 0;
+
+/** The clear colour: a height far below any world, open to the rain, no sea. */
+export const RAIN_MAP_CLEAR = { height: -1000, transmission: 1, lift: 0, mark: 1 } as const;
+
+/** A texel of the map: the top surface's world height, its transmission, its ceiling's lift and whether it is the sea's (`mark`). */
+export type RainMapTexel = { height: number; transmission: number; lift: number; mark: number };
 
 /**
  * A texel as a mesh of `kind` writes it: the surface's world height, its
- * transmission and its ceiling's lift. Ground under a canopy of `canopy`
- * (the terrain's per-vertex density, 0 to 1) lets through
+ * transmission, its ceiling's lift and its mark. Ground under a canopy of
+ * `canopy` (the terrain's per-vertex density, 0 to 1) lets through
  * `1 - canopyBlock × canopy` and lifts its ceiling `canopyLift` metres where
- * there is any canopy at all; water is open; anything else stops the rain.
- * The height shader's fragment, mirrored.
+ * there is any canopy at all; water, a lake's or the sea's, is open;
+ * anything else stops the rain. The sea's alone is marked
+ * (`RAIN_MAP_SEA_MARK`). The height shader's fragment, mirrored.
  */
-export function rainMapTexel(kind: RainMapKind, height: number, canopy = 0): { height: number; transmission: number; lift: number } {
-  if (kind === "terrain") return { height, transmission: 1 - RAIN_MAP.canopyBlock * canopy, lift: canopy >= 0.01 ? RAIN_MAP.canopyLift : 0 };
-  return { height, transmission: kind === "water" ? 1 : 0, lift: 0 };
+export function rainMapTexel(kind: RainMapKind, height: number, canopy = 0): RainMapTexel {
+  if (kind === "terrain") return { height, transmission: 1 - RAIN_MAP.canopyBlock * canopy, lift: canopy >= 0.01 ? RAIN_MAP.canopyLift : 0, mark: 1 };
+  return { height, transmission: kind === "hard" ? 0 : 1, lift: 0, mark: kind === "sea" ? RAIN_MAP_SEA_MARK : 1 };
+}
+
+/** Whether a texel's `mark` is the sea's: the splash stage's test, halfway between the two marks. */
+export function rainMapOnSea(mark: number): boolean {
+  return mark < 0.5;
 }
 
 /**

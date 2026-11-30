@@ -246,6 +246,13 @@ export type WorldRenderer<S> = {
   /** `null` restores the weather-driven speed; otherwise clamped to [0, 1]
    * and used in place of it (the `/wind` command). */
   setWindOverride(level: number | null): void;
+  /** Sheet lightning at `level`, a film's (`lightningLevelAt`): 0 is none,
+   * the frame as it is drawn without. Above 0 the level lifts the fill light
+   * (`lightningLights`) and the grade's palette (`lightningPalette`, weighted
+   * to the sky), unclamped above. A tier with no post chain gets only the
+   * fill: materials are graded from `gradeRecordUnder` and never see the
+   * lift. Under 0 is taken as 0. Play never sets it. */
+  setLightning(level: number): void;
   /** The far forest's billboard bakes as they stand (`ForestMeshes.impostorBakes`):
    * still baking, ready or failed, and how long each took. Empty without a
    * forest, or until its models have loaded. */
@@ -266,6 +273,12 @@ export type WorldRenderer<S> = {
 };
 
 export type RendererOptions = {
+  /**
+   * Whether the game's walkers float in deep water (`Rules.floatsInWater`, `sim/float.ts`): the local camera then rides the
+   * sea's surface as it is drawn, with the bob of a body in water (`floatView.ts`). The game says it here and in its rules
+   * from one constant. Absent or false, the camera is as it was.
+   */
+  floatsInWater?: boolean;
   tier?: QualityTier;
   /** The game's look (`gameLook`): the paint, the far softening, the exposure, the palette and the weather and hour the renderer starts under. Absent, the engine's own (`ENGINE_LOOK`). */
   look?: GameLook;

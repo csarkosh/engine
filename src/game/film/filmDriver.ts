@@ -3,8 +3,8 @@
  * (`app.ts`), and what a recorder drives through `window.engineFilm` (`filmApi.ts`).
  *
  * A frame steps the clock one frame, runs the ticks that step gives, puts the camera where the
- * path is at the clock's time under the film's hour and weather, and draws. The frame after a
- * seek (and the first frame) does not step: it is drawn at the seek's time exactly (a recorder
+ * path is at the clock's time under the film's hour and weather (and its lightning, where it names
+ * any), and draws. The frame after a seek (and the first frame) does not step: it is drawn at the seek's time exactly (a recorder
  * seeks to i / fps and takes the next frame as that time), with the warm frames a cut is given; then it draws on until the world
  * near the camera is built (`settle`). Then the anti-aliasing starts again (its jitter's first
  * step, a fresh history) and the frame is drawn `FILM_TAA_DRAWS` times more, so the picture kept
@@ -26,6 +26,7 @@
  * and is not touched.
  */
 import { TAA_SAMPLES } from "../postParams.js";
+import { lightningLevelAt, type FilmLightning } from "../lightning.js";
 import type { FreecamView } from "../rendererTypes.js";
 import type { WeatherParams } from "../weather.js";
 import { samplePath, type CameraPath } from "./cameraPath.js";
@@ -44,7 +45,7 @@ export type FilmFrame = { settled: boolean; draws: number };
 
 export type FilmDriverDeps = {
   clock: FilmClock;
-  def: { hour: number; weather: WeatherParams; path: CameraPath; wind?: number };
+  def: { hour: number; weather: WeatherParams; path: CameraPath; wind?: number; lightning?: FilmLightning };
   /** Runs the simulation ticks the accumulator gives for the clock's step just made. */
   step(): void;
   /** The session's renderer, read when called: what the frame's view goes to and the settle reads. */
@@ -53,6 +54,8 @@ export type FilmDriverDeps = {
     setFreecam(view: FreecamView | null): void;
     /** Holds the wind at a speed, 0 to 1, in place of the weather's (`WorldRenderer.setWindOverride`). */
     setWindOverride(next: number | null): void;
+    /** Lights the frame with lightning at a level, 0 none (`WorldRenderer.setLightning`). */
+    setLightning(level: number): void;
     waitingItems(): number;
     /** The wind sea's loop and the forest's impostors still baking (`WorldRenderer.baking`). */
     baking(): number;
@@ -88,6 +91,7 @@ export function createFilmDriver(deps: FilmDriverDeps): FilmDriver {
   const place = (): void => {
     view.setView(def.hour, def.weather);
     if (def.wind !== undefined) view.setWindOverride(def.wind);
+    if (def.lightning !== undefined) view.setLightning(lightningLevelAt(def.lightning, clock.time()));
     view.setFreecam(samplePath(def.path, clock.time()));
   };
   const busy = (): boolean => view.waitingItems() > 0 || view.baking() > 0 || view.streaming();

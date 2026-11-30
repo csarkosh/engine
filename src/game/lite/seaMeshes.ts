@@ -45,7 +45,10 @@
  * - **In the rain's cover map it is open water, at rest**: the same mesh
  *   through the map's material and a plugin that places the lattice at the
  *   level, drawn there by the map's own word while the map's square
- *   reaches its water, whatever the view holds.
+ *   reaches its water, whatever the view holds, as the sea's kind
+ *   (`RAIN_MAP_SEA_MARK`). A splash that lands there rides its live
+ *   surface instead (`ride`: its look, its own uniforms in a block of
+ *   their own, written when they move, and its tables and pictures).
  * - **Among the see-through draws it stands before the lakes**
  *   (`drawOrder.ts`), the rings laid outermost first.
  * - **A game's look may make it catch the light** (`GameLook.water`): a
@@ -53,13 +56,14 @@
  *   of the sky in it, written into its shader text when it is made.
  */
 import {
-  addToScene, createMeshFromData, createPbrMaterial, createRenderTexture2D, createTexture2DArray, createTexture2DFromPixels, disposeMeshGpu,
-  markMaterialUboDirty, rebuildMaterial, removeFromScene, setMeshDrawRange, setMeshVisible, updateTextureRegion,
+  addToScene, createMeshFromData, createPbrMaterial, createPluginUniformBlock, createRenderTexture2D, createTexture2DArray, createTexture2DFromPixels, disposeMeshGpu,
+  markMaterialUboDirty, rebuildMaterial, removeFromScene, setMeshDrawRange, setMeshVisible, updateTextureRegion, writePluginUniformBlock,
   type EngineContext, type MaterialPlugin, type Mesh, type PluginUniformBlock, type SceneContext, type Texture2D, type Texture2DArray,
 } from "@babylonjs/lite";
 import { lookWater, lookWaterBed, type LookWater, type SeaWaterLook } from "../gameLook.js";
 import { boxInPlanes, cornersPastBox, type ViewPlane } from "../lakeSeen.js";
-import { createOceanFrame } from "../oceanFrame.js";
+import { createOceanFrame, type WindSeaDrawn } from "../oceanFrame.js";
+import { createSeaSurface, type SeaSurface } from "../seaSurface.js";
 import { OCEAN_ATLAS_ROWS, OCEAN_ROW_COAST, OCEAN_TABLE_SAMPLES } from "../oceanTables.js";
 import type { OceanField } from "../oceanWaves.js";
 import { startLoopWorker, type LoopStarter } from "../oceanLoopStart.js";
@@ -81,7 +85,7 @@ import { SEE_THROUGH_ORDER } from "./drawOrder.js";
 import type { FrameUploads } from "./frameUploads.js";
 import { createLiteLip, type LiteLip } from "./lipMeshes.js";
 import type { LiteSeaFft } from "./seaFft.js";
-import { seaPlugin, seaRestPlugin, type SeaTextures } from "./seaPlugin.js";
+import { SEA_RIDE_BLOCK, seaFields, seaPlugin, seaRestPlugin, writeSeaFields, type SeaRide, type SeaTextures } from "./seaPlugin.js";
 import type { SeaLook } from "./seaWgsl.js";
 import type { LiteWaterBed } from "./waterBed.js";
 import type { WaterBehind } from "./waterBehind.js";
@@ -149,12 +153,16 @@ export type SeaFrame = {
 
 export type LiteSea = {
   readonly mesh: Mesh;
+  /** What the splashes that land on it read of its surface, where it stands in the rain's cover map; null where it does not. */
+  readonly ride: SeaRide | null;
   /** What moves the sea, as the last `update` left it: the frame's block is written from it. */
   readonly frame: SeaFrameUniforms;
   /** The sea's edge on the cove: the swash's table and the breaker's tracker, stepped by `update`. */
   readonly edge: SeaEdgeStep;
   /** The swell's significant height (m). */
   readonly hs: number;
+  /** The surface as the CPU reads it, as this sea draws it (`seaSurface.ts`), after each `update`. */
+  readonly surface: SeaSurface;
   /** A frame: the rings, the swell and the wind sea, the edge, and whether the sea is shown. */
   update(frame: SeaFrame): void;
   /** Whether the last `update` showed the sea, and the rings it found water in. */
@@ -222,6 +230,7 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
   // Held to the bed, the lip's tracker reads the same depth the rings do: the ground's elevation under the still level.
   const edge = createSeaEdgeStep(seed, ocean.field, held ? (x, z) => waterLevel - elevationAt(seed, x, z) : undefined);
   const surface = createWaterSurface(WATER_ROWS.sea);
+  const reading = createSeaSurface(seed, ocean.field, waterLevel, held ? (x, z) => waterLevel - elevationAt(seed, x, z) : null);
   // The sea's skin stays off; its offset seeds the white water's lace and whitecaps, so two worlds' foam differs.
   surface.skin = [0, waterSkinOffset(seed)];
   surface.bedTexels = bed.texels;
@@ -298,6 +307,8 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
   // The air over the sea, thinned where the look asks.
   const air = (): MaterialPlugin => options.air(seaAirKeep(water));
   material.plugins = [seaPlugin(own, textures, options.shared, look), air()];
+  // Its own uniforms again, in a block of their own, for the splashes that ride its surface where the rain's cover map holds it.
+  const ride: SeaRide | null = options.cover === undefined ? null : { look, block: createPluginUniformBlock(engine, SEA_RIDE_BLOCK, seaFields(own), "vertex"), textures };
   // The swept curl of the plunging lip, where the cascades are: it draws only while they do.
   const lip = fft === null ? null : createLiteLip(engine, scene, {
     cove: edge.cove, waterLevel, tracker: edge.tracker, uniforms: own, textures, look, shared: options.shared, air, uploads,
@@ -379,8 +390,10 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
 
   return {
     mesh,
+    ride,
     frame: frameValues,
     edge,
+    surface: reading,
     get hs() {
       return ocean.numbers.swell[3];
     },
@@ -451,10 +464,15 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
       if (f.cover !== null) options.cover?.show?.(mesh, covered);
       // The swell's phases and the wind sea's state, the sea following its wind a minute behind.
       const stepsBefore = fft?.steps ?? 0;
+      let seaDrawn: WindSeaDrawn | null = null;
       const rowWritten = ocean.update(f.centreZ, f.seconds, f.wind.speed, windDir, f.hour, (blowing) => {
         const sea = field.update(blowing, f.seconds, held);
-        return { sea, mode: field.mode, loopTime: field.loopTime, stats: field.stats };
+        seaDrawn = { sea, mode: field.mode, loopTime: field.loopTime, stats: field.stats };
+        return seaDrawn;
       });
+      // The CPU's twin of the surface reads what this frame draws (`seaSurface.ts`).
+      const drawnNow = seaDrawn as WindSeaDrawn | null;
+      if (drawnNow !== null) reading.frame(ocean.numbers, drawnNow);
       fftStepped = (fft?.steps ?? 0) !== stepsBefore;
       if (rowWritten) {
         updateTextureRegion(engine, atlas, tables.data, coastRow);
@@ -469,6 +487,10 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
       if (seaUniforms(surface, waterLevel, ocean.numbers, own)) {
         stale = true;
         lip?.moved();
+        if (ride !== null) {
+          writeSeaFields(ride.block.data, ride.block.offsets, own);
+          writePluginUniformBlock(engine, ride.block);
+        }
       }
       // The curl, after the tracker's step: only with the cascades, a crest in mid-plunge and the face in view.
       lip?.update(ocean.numbers.coast[3] === 2, f.centreX, f.centreZ, f.planes, f.corners);

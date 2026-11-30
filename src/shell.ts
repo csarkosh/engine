@@ -304,6 +304,7 @@ export function startShell<
     const nav = navigator as NavigatorLike;
     return turnedAwayModel({
       title: page.identity.title,
+      name: page.identity.name,
       reason: why.reason,
       short: why.short,
       desktop,
