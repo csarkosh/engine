@@ -94,6 +94,33 @@ describe("the page's link to the game's service worker", () => {
     expect(done).toEqual(["assets/b.ktx2"]);
   });
 
+  it("tells a listener that subscribes late the last count of each file, and the files already whole", async () => {
+    const { nav, fromWorker } = fakeNav([]);
+    const link = (await registerGameWorker("/portashton/", nav))!;
+    fromWorker({ v: 1, scope: SCOPE, type: "bytes", path: "assets/a.js", loaded: 100 });
+    fromWorker({ v: 1, scope: SCOPE, type: "bytes", path: "assets/a.js", loaded: 300 });
+    fromWorker({ v: 1, scope: SCOPE, type: "bytes", path: "assets/b.glb", loaded: 50 });
+    fromWorker({ v: 1, scope: SCOPE, type: "done", path: "assets/a.js" });
+    fromWorker({ v: 1, scope: SCOPE, type: "done", path: "assets/c.ktx2" });
+    // Another scope's posts are not remembered either.
+    fromWorker({ v: 1, scope: "https://games.example/dayhike/", type: "done", path: "assets/d.js" });
+    const bytes: [string, number][] = [];
+    const done: string[] = [];
+    link.onBytes((path, loaded) => bytes.push([path, loaded]));
+    link.onDone((path) => done.push(path));
+    expect(bytes).toEqual([["assets/a.js", 300], ["assets/b.glb", 50]]);
+    expect(done).toEqual(["assets/a.js", "assets/c.ktx2"]);
+    fromWorker({ v: 1, scope: SCOPE, type: "bytes", path: "assets/b.glb", loaded: 80 });
+    expect(bytes.at(-1)).toEqual(["assets/b.glb", 80]);
+    // A listener that throws on the replay is the page's own: the next still hears it all.
+    link.onDone(() => {
+      throw new Error("listener");
+    });
+    const again: string[] = [];
+    link.onDone((path) => again.push(path));
+    expect(again).toEqual(["assets/a.js", "assets/c.ktx2"]);
+  });
+
   it("cannot say what is held (null) when the worker keeps no files", async () => {
     const { nav } = fakeNav(null);
     const link = (await registerGameWorker("/portashton/", nav))!;

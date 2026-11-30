@@ -24,9 +24,16 @@ export interface GameWorkerLink {
    * worker.
    */
   held(paths: readonly string[]): Promise<Set<string> | null>;
-  /** Calls `fn` with each count the worker posts of a file it is fetching: `loaded` is that file's bytes so far, not a step. Returns a function that stops the calls. */
+  /**
+   * Calls `fn` with each count the worker posts of a file it is fetching: `loaded` is that file's bytes so far, not a
+   * step. The link hears the worker from the moment it is made, so `fn` is first told, at once, the last count of
+   * every file heard of before it subscribed. Returns a function that stops the calls.
+   */
   onBytes(fn: (path: string, loaded: number) => void): () => void;
-  /** Calls `fn` when a file has wholly arrived, from the network or from the worker's cache (for the meter's `complete`). Returns a function that stops the calls. */
+  /**
+   * Calls `fn` when a file has wholly arrived, from the network or from the worker's cache (for the meter's
+   * `complete`), first, at once, for every file that arrived before it subscribed. Returns a function that stops the calls.
+   */
   onDone(fn: (path: string) => void): () => void;
   /** Asks the worker to delete every file it holds that `keep` does not name: pass the whole current manifest's list, not the load's. */
   prune(keep: readonly string[]): void;
@@ -58,6 +65,9 @@ export async function registerGameWorker(base: string, nav: Pick<Navigator, "ser
 function link(container: ServiceWorkerContainer, registration: Registration): GameWorkerLink {
   const bytes = new Set<(path: string, loaded: number) => void>();
   const done = new Set<(path: string) => void>();
+  /** The last count heard of each file, and the files heard whole, for a listener that subscribes after. */
+  const lastBytes = new Map<string, number>();
+  const whole = new Set<string>();
   container.addEventListener("message", (event: MessageEvent) => {
     const post = event.data as Partial<GameWorkerPost> | null;
     // Only this worker's posts, of this protocol: never another scope's, or an older or newer worker's.
@@ -65,8 +75,10 @@ function link(container: ServiceWorkerContainer, registration: Registration): Ga
     const path = post.path;
     if (post.type === "bytes" && typeof post.loaded === "number") {
       const loaded = post.loaded;
+      lastBytes.set(path, loaded);
       for (const fn of [...bytes]) call(() => fn(path, loaded));
     } else if (post.type === "done") {
+      whole.add(path);
       for (const fn of [...done]) call(() => fn(path));
     }
   });
@@ -116,10 +128,12 @@ function link(container: ServiceWorkerContainer, registration: Registration): Ga
       });
     },
     onBytes(fn) {
+      for (const [path, loaded] of [...lastBytes]) call(() => fn(path, loaded));
       bytes.add(fn);
       return () => bytes.delete(fn);
     },
     onDone(fn) {
+      for (const path of [...whole]) call(() => fn(path));
       done.add(fn);
       return () => done.delete(fn);
     },
