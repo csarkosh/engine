@@ -1,16 +1,18 @@
 /**
  * Sheet lightning: the brightness of a flash over time, and what a level of it
- * does to the scene's lights and the sky. Babylon-free; the film driver reads
- * the level at the film's time and hands it to the renderer, which lights the
- * frame with `lightningLights` and draws the sky at `lightningSkyGain`.
+ * does to the scene's lights and the frame's grade. Babylon-free; the film
+ * driver reads the level at the film's time and hands it to the renderer,
+ * which lights the frame with `lightningLights` and grades it with
+ * `lightningPalette`.
  *
  * A flash is a double flicker: a first pulse that peaks early at a little over
  * half, a dip, a second and brighter pulse, then an eased fall to dark. The
  * light is a cloud's, out at sea, with no bolt: a flat cold fill from above
- * and a brighter sky. The sun is left as it is, and what glows of itself (a
- * lit window) takes none of it.
+ * and a sky flared pale. The sun is left as it is, and a saturated red (a lit
+ * window, the page's title) stays red.
  */
 import type { Rgb } from "./colour.js";
+import type { PaintPalette, Tint } from "./gradeParams.js";
 import type { SceneLights } from "./sceneLights.js";
 
 /** How long one flash lasts, seconds. */
@@ -65,23 +67,52 @@ export function lightningLevelAt(flashes: FilmLightning | undefined, seconds: nu
 export const FLASH_FILL_COLOUR: Readonly<Rgb> = Object.freeze({ r: 0.75, g: 0.86, b: 1 });
 
 /**
- * The flash's fill intensity at level 1, added to the fill's own: the full
- * night's fill (`FILL_NIGHT`), so at its height a flash throws some three
- * times the moonlight's light on level ground and ten times a dusk's.
+ * The flash's fill intensity at level 1, added to the fill's own: half the
+ * night's fill (`FILL_NIGHT`), so at its height a flash throws some one and a
+ * half times the moonlight's light on level ground, from above. It shapes the
+ * town (a face turned up takes more than a wall); the flare itself is the
+ * grade's (`lightningPalette`), and more fill than this pales a lit window's
+ * red to pink.
  */
-export const FLASH_FILL_INTENSITY = 1.2;
+export const FLASH_FILL_INTENSITY = 0.6;
 
 /**
- * What the sky's exposure gains at level 1, over its own: the dome, its
- * capture (the image-based light the water and the town reflect) and the
- * far air drawn at 1 + 3 = 4 times, two stops, so the cloud deck flares
- * pale and falls back with the flash.
+ * What the midtones' tint gains at level 1: the band the sky and the lit
+ * faces sit in, pulled toward a cold white-blue (luma from the title film's
+ * 0.34 to about 0.9), so the cloud deck flares pale for the instant.
  */
-export const FLASH_SKY_LIFT = 3;
+export const FLASH_MIDTONE_LIFT: Readonly<Rgb> = Object.freeze({ r: 0.6, g: 0.55, b: 0.7 });
 
-/** The sky's exposure under lightning at `level`: 1 with none, rising by `FLASH_SKY_LIFT` a unit of level. */
-export function lightningSkyGain(level: number): number {
-  return level > 0 ? 1 + FLASH_SKY_LIFT * level : 1;
+/** What the shadows' tint gains at level 1: the dark town and water lifted toward a cold blue, less than the sky. */
+export const FLASH_SHADOW_LIFT: Readonly<Rgb> = Object.freeze({ r: 0.15, g: 0.2, b: 0.26 });
+
+/** What the palette's `warmSaturation` gains at level 1: a lit window paled by the flash is taken back to its red. */
+export const FLASH_WARM_SATURATION = 3;
+
+/**
+ * The painted palette under lightning at `level`. With none (level 0 or less)
+ * it is `palette` itself. Otherwise a new palette: the midtones' tint lifted
+ * by `FLASH_MIDTONE_LIFT` and the shadows' by `FLASH_SHADOW_LIFT`, each times
+ * the level, unclamped, so a strength above 1 flashes brighter; `warmSaturation`
+ * raised by `FLASH_WARM_SATURATION` times the level; every band's density, the
+ * highlights, the curve and `keepWarm` as they were, so a saturated red is
+ * still kept out of the pull. The grade's bands pull a colour toward its
+ * tint times its own luminance, so whatever the scene draws, a palette that
+ * pulls hard holds the frame to its tints: the flash has to be in them.
+ * `palette` is never written.
+ */
+export function lightningPalette(palette: PaintPalette, level: number): PaintPalette {
+  if (!(level > 0)) return palette;
+  return {
+    ...palette,
+    shadows: liftedTint(palette.shadows, FLASH_SHADOW_LIFT, level),
+    midtones: liftedTint(palette.midtones, FLASH_MIDTONE_LIFT, level),
+    warmSaturation: (palette.warmSaturation ?? 0) + FLASH_WARM_SATURATION * level,
+  };
+}
+
+function liftedTint(t: Tint, lift: Readonly<Rgb>, level: number): Tint {
+  return { ...t, r: t.r + lift.r * level, g: t.g + lift.g * level, b: t.b + lift.b * level };
 }
 
 /**
@@ -111,10 +142,9 @@ function setRgb(c: Rgb, r: number, g: number, b: number): void {
  * where one is given (so a renderer allocates none a frame) and returned: the
  * flash's light (`FLASH_FILL_COLOUR` at `FLASH_FILL_INTENSITY` times the
  * level) added to the fill's from above, its colour the two lights' mix by
- * their intensities, the ground's side and the highlight as they were; the
- * far air brighter by the sky's gain (`lightningSkyGain`); the sun and the
- * image-based light's share as they were (the sky's capture takes the gain
- * itself). `lights` is never written.
+ * their intensities, the ground's side and the highlight as they were. The
+ * sun, the far air and the image-based light's share are as they were: the
+ * sky's flare is the grade's (`lightningPalette`). `lights` is never written.
  */
 export function lightningLights(lights: SceneLights, level: number, out?: SceneLights): SceneLights {
   if (!(level > 0)) return lights;
@@ -127,7 +157,5 @@ export function lightningLights(lights: SceneLights, level: number, out?: SceneL
   const f = FLASH_FILL_COLOUR;
   setRgb(o.fill.colour, (c.r * own + f.r * flash) / sum, (c.g * own + f.g * flash) / sum, (c.b * own + f.b * flash) / sum);
   o.fill.intensity = sum;
-  const gain = lightningSkyGain(level);
-  setRgb(o.air, lights.air.r * gain, lights.air.g * gain, lights.air.b * gain);
   return o;
 }

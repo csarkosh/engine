@@ -69,6 +69,7 @@ import { emptyCloudUniforms, type CloudUniforms } from "../cloudParams.js";
 import { ENGINE_LOOK, finishDrawsInGrade, finishDrawsLine, finishDrawsLineThrough, finishGradeUniform, finishLineBandUniform, finishLineFarUniform, finishLineUniform, lookGradeAt, type GameLook } from "../gameLook.js";
 import { HALATION_BASE, gradeRecordUnder, type GradeRecord, type PaintPalette } from "../gradeParams.js";
 import { LENS, lensDropletMap } from "../lensParams.js";
+import { lightningPalette } from "../lightning.js";
 import {
   HALATION_KERNEL, HALATION_RATIO, composeUniforms, createLensGate, createPaletteFade, createTaaFrame, emptyFarSoftUniforms, emptyGradeUniforms,
   emptyTaaUniforms, extractUniforms, farSoftUniforms, gradeUniforms, lensUniforms, paintUniforms, paintUniformsDrawn, sharpenUniforms, type PostView,
@@ -158,6 +159,12 @@ export type LitePostChain = {
    * all of it. With no chain the frame's own exposure carries it.
    */
   setDim(share: number): void;
+  /**
+   * A film's sheet lightning, 0 none, from the next `update`: the palette
+   * the grade wears lifted by it (`lightningPalette`). At 0 the record is
+   * `update`'s as it was.
+   */
+  setLightning(level: number): void;
   setPalette(palette: PaintPalette, fadeSeconds?: number): void;
   palette(): PaintPalette;
   /** The haunt's mask to read the shades from, and whether any shade is in it this frame. */
@@ -347,6 +354,8 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
   let record: GradeRecord = gradeRecordUnder(WEATHER_PRESETS.clear, 12, 0, 1);
   /** What the chase's dim leaves of the frame's exposure (`setDim`). */
   let dim = 1;
+  /** A film's lightning (`setLightning`), 0 none. */
+  let lightning = 0;
   /** The weather's mist as `update` last had it: a look's glow is wider in it. */
   let mist = 0;
   let ditherSeconds = 0;
@@ -548,6 +557,9 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
     setDim(share) {
       dim = share;
     },
+    setLightning(level) {
+      lightning = level > 0 ? level : 0;
+    },
     update(weather, hour, night, unsettle, stare, lens = 0, chase = 0) {
       const seconds = (now() - start) / 1000;
       // A look with grades by the sun's height wears theirs; one with none, the palette of the moment and its one gain.
@@ -559,6 +571,8 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
       if (look.glow !== undefined) record = { ...record, halationStrength: (record.halationStrength * glowParams(look.glow, mist).strength) / HALATION_BASE };
       // The chase's dim (`setDim`): one more factor in the frame's exposure, as the stare's is in the record.
       if (dim !== 1) record = { ...record, exposure: record.exposure * dim };
+      // A film's flash: the palette's tints lifted toward a cold white-blue, the red still kept (`lightningPalette`).
+      if (lightning > 0) record = { ...record, paint: lightningPalette(record.paint, lightning) };
       ditherSeconds = seconds;
       lensStrength = lens;
       lensOn = features.lens && lensGate.step(lens, seconds);
