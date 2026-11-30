@@ -1753,6 +1753,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     gpuFaults,
     gpuTime,
     onShaderCompiled: (fn) => makes.onMade(fn),
+    compileMs: () => makes.makingMs,
     forestReady,
     firstSynced,
     whenMade: made.then(() => standing !== null),
@@ -1788,6 +1789,9 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     },
     waitingItems() {
       return loading + (standing?.forest?.waiting() ?? 0) + (standing?.clutter?.waiting() ?? 0) + (standing?.cliffs?.waiting() ?? 0) + side.waiting();
+    },
+    partsWaiting() {
+      return side.waiting();
     },
     baking() {
       return (standing?.forest?.baking() ?? 0) + (standing?.sea?.loopPending === true ? 1 : 0);

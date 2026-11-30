@@ -3,7 +3,11 @@
  *
  * Only work this visit really does is shown: a download with nothing to fetch, graphics that came from the
  * browser's own shader cache, or a check that returned at once leave no line. The page paints the result.
+ *
+ * What the readout is told comes from the engine as the load runs (`LoadFeed`, the end of this file): the
+ * pipelines the session's renderer makes, and the world's parts.
  */
+import type { LoadProgress } from "./loadProgress.js";
 
 /** The steps of a load, in order. */
 export type ReadoutStep = "check" | "download" | "graphics" | "build";
@@ -208,4 +212,183 @@ export function compileMemory(storage: Pick<Storage, "getItem" | "setItem">, key
       }
     },
   };
+}
+
+/**
+ * What an opening hears of the load it plays over, for its readout (`Opening.readout`). Each listener is told
+ * where its count stands as it is added, where there is one yet, and the function returned stops it.
+ */
+export interface LoadFeed {
+  /** The pipelines the session's renderer has made so far, each time the count rises. */
+  compiled(fn: (made: number) => void): () => void;
+  /** Once, as the load's pipelines have settled (the world is in): how long the device spent making them, in milliseconds. */
+  compileSettled(fn: (ms: number) => void): () => void;
+  /**
+   * The world's parts made of all it has to make: the world stage's items (the trail, the level check, the
+   * clipmap's rings, the forest's bakes, the first fills) and the game's own parts and files. The total is fixed
+   * once, as the renderer stands and the game has begun its build, and never changes during the load; the first
+   * call comes then.
+   */
+  built(fn: (done: number, total: number) => void): () => void;
+  /** The graphics adapter the tier was decided on, as `adapterName` names it: what a compile is remembered under (`compileKey`). */
+  readonly adapter: string;
+  /** The engine's version, the other half of that key. */
+  readonly engineVersion: string;
+}
+
+/** What of the session's renderer a feed watches (`WorldRenderer`'s own). */
+export interface LoadWatched {
+  onShaderCompiled(fn: (made: number) => void): () => void;
+  onFrameEnd(fn: () => void): () => void;
+  readonly whenMade?: Promise<boolean>;
+  partsWaiting(): number;
+  compileMs(): number;
+}
+
+/** The engine's half of a feed: what the shell and the session tell it, and the feed the opening was handed. */
+export interface LoadFeedSource {
+  readonly feed: LoadFeed;
+  /** The load's progress, with the world stage's items counted on their way to `inner`, which is told everything as before. */
+  tap(inner: LoadProgress): LoadProgress;
+  /**
+   * Watches the session's renderer for the load: its pipelines, and the game's parts, read once as the renderer
+   * stands for their total and at the end of each frame after until they are made. `ready` is the world in: the
+   * compiles settle, every part counts, and nothing is watched after. The function returned stops it all.
+   */
+  watch(renderer: LoadWatched, ready: Promise<unknown>): () => void;
+}
+
+/** A graphics adapter's name as a load remembers it: the adapter's own words, else the WebGL renderer's, else "unknown". */
+export function adapterName(
+  signals: { adapter: { vendor: string; architecture: string; device: string; description: string } | null; renderer: string | null } | null,
+): string {
+  const a = signals?.adapter ?? null;
+  const words = a === null ? "" : [a.vendor, a.architecture, a.device, a.description].map((w) => String(w ?? "").trim()).filter((w) => w !== "").join(" ");
+  return words || (signals?.renderer ?? "").trim() || "unknown";
+}
+
+/** A set of listeners, each told the last value as it is added, where there is one. */
+function channel<A extends unknown[]>(): { on(fn: (...args: A) => void): () => void; tell(...args: A): void } {
+  const heard = new Set<(...args: A) => void>();
+  let last: A | null = null;
+  return {
+    on(fn) {
+      heard.add(fn);
+      if (last !== null) fn(...last);
+      return () => void heard.delete(fn);
+    },
+    tell(...args) {
+      last = args;
+      for (const fn of [...heard]) fn(...args);
+    },
+  };
+}
+
+/**
+ * The feed for `opening`, on the graphics adapter `adapter` (`adapterName`) under the engine's version `version`,
+ * handed to it at once (`readout`); or null where there is no opening or it shows no readout: then nothing is
+ * tapped, watched or counted, and the load runs as it did.
+ */
+export function loadFeedFor(opening: { readout?: (feed: LoadFeed) => void } | null, adapter: string, version: string): LoadFeedSource | null {
+  if (opening === null || opening.readout === undefined) return null;
+  const compiled = channel<[number]>();
+  const settledCh = channel<[number]>();
+  const builtCh = channel<[number, number]>();
+  let made = 0;
+  let settled = false;
+  /** The world stage's items done, by id, and its total as last told. */
+  const worldDone = new Set<string>();
+  let worldTotal = 0;
+  /** The load's total, once fixed; the game's parts in it, and the most of them seen made. */
+  let total: number | null = null;
+  let parts = 0;
+  let partsMade = 0;
+  let told = -1;
+  let finished = false;
+  const tellBuilt = (): void => {
+    if (total === null) return;
+    const done = finished ? total : Math.min(total, Math.min(worldDone.size, total - parts) + partsMade);
+    if (done <= told) return;
+    told = done;
+    builtCh.tell(done, total);
+  };
+  const feed: LoadFeed = {
+    compiled: (fn) => compiled.on(fn),
+    compileSettled: (fn) => settledCh.on(fn),
+    built: (fn) => builtCh.on(fn),
+    adapter,
+    engineVersion: version,
+  };
+  const source: LoadFeedSource = {
+    feed,
+    tap: (inner) => ({
+      total(stage, n) {
+        if (stage === "world") worldTotal = n;
+        inner.total(stage, n);
+      },
+      start: (stage, id, bytes) => inner.start(stage, id, bytes),
+      bytes: (stage, id, loaded, all) => inner.bytes(stage, id, loaded, all),
+      done(stage, id) {
+        if (stage === "world" && !worldDone.has(id)) {
+          worldDone.add(id);
+          tellBuilt();
+        }
+        inner.done(stage, id);
+      },
+      gate: () => inner.gate(),
+      view: () => inner.view(),
+    }),
+    watch(renderer, ready) {
+      let stopped = false;
+      let unframe: (() => void) | null = null;
+      const uncompile = renderer.onShaderCompiled((n) => {
+        if (n <= made) return;
+        made = n;
+        compiled.tell(n);
+      });
+      const partsNow = (): void => {
+        const left = Math.min(parts, Math.max(0, renderer.partsWaiting()));
+        if (parts - left > partsMade) {
+          partsMade = parts - left;
+          tellBuilt();
+        }
+        if (partsMade >= parts) {
+          unframe?.();
+          unframe = null;
+        }
+      };
+      const stand = (): void => {
+        if (stopped || total !== null) return;
+        parts = Math.max(0, renderer.partsWaiting());
+        total = worldTotal + parts;
+        tellBuilt();
+        if (parts > 0) unframe = renderer.onFrameEnd(partsNow);
+      };
+      const stop = (): void => {
+        stopped = true;
+        uncompile();
+        unframe?.();
+        unframe = null;
+      };
+      if (renderer.whenMade === undefined) stand();
+      else void renderer.whenMade.then(stand, () => undefined);
+      void ready.then(
+        () => {
+          if (stopped) return;
+          stand();
+          finished = true;
+          tellBuilt();
+          if (!settled) {
+            settled = true;
+            settledCh.tell(renderer.compileMs());
+          }
+          stop();
+        },
+        () => undefined,
+      );
+      return stop;
+    },
+  };
+  opening.readout(feed);
+  return source;
 }

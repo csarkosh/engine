@@ -11,6 +11,10 @@
  * (`vite.config.ts`, `engine/vite/preset.mjs`). Telemetry's `lite`. */
 declare const __LITE_VERSION__: string;
 
+/** The engine's own version, its package's (`0.2.51`), read by the build (`engine/vite/preset.mjs`): what a
+ * load's compile is remembered under (`loadReadout.ts`). */
+declare const __ENGINE_VERSION__: string;
+
 /** lib-visits' client, when `index.html` loaded it: `page()` counts a route change as a view. */
 interface Window {
   visits?: { page?: () => void; send?: (name: string, data?: Record<string, string | number | boolean>) => void };

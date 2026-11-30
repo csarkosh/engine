@@ -80,6 +80,48 @@ describe("what a device is asked to make", () => {
     expect(told).toBe(2);
   });
 
+  it("tells its listeners how many pipelines are made, and keeps how long the device was making them", async () => {
+    const { device, settle } = fakeDevice();
+    let now = 100;
+    // A pipeline made while the caller waits takes the time its call took.
+    const proto = Object.getPrototypeOf(device) as Record<"createRenderPipeline", (d: never) => unknown>;
+    const sync = proto.createRenderPipeline;
+    proto.createRenderPipeline = (d: never) => {
+      now += 30;
+      return sync(d);
+    };
+    const makes = createDeviceMakes(() => now);
+    makes.count(device);
+    const told: number[] = [];
+    makes.onMade((made) => told.push(made));
+    device.createShaderModule({ code: "a" } as never);
+    device.createRenderPipeline({} as never);
+    expect(makes.made).toBe(1);
+    expect(makes.makingMs).toBe(30);
+    // Pipelines asked for off the page's thread are made once they land; the time is while any is out, counted once.
+    now = 200;
+    void device.createRenderPipelineAsync({} as never);
+    now = 250;
+    void device.createComputePipelineAsync({} as never);
+    // A pipeline made while the caller waits, with others out: its time is already counted.
+    device.createRenderPipeline({} as never);
+    makes.frameEnd();
+    expect(told).toEqual([2]);
+    now = 500;
+    expect(makes.makingMs).toBe(330);
+    settle[0]?.();
+    await turn();
+    expect(makes.made).toBe(3);
+    now = 800;
+    settle[1]?.();
+    await turn();
+    makes.frameEnd();
+    expect(told).toEqual([2, 4]);
+    now = 2000;
+    expect(makes.made).toBe(4);
+    expect(makes.makingMs).toBe(30 + 600);
+  });
+
   it("takes its functions off the device when it stops, and off one device when it counts another", () => {
     const a = fakeDevice();
     const b = fakeDevice();

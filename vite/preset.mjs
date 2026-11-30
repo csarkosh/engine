@@ -380,6 +380,8 @@ export function enginePreset(options) {
       // which names its patches, where the installed package's own version says only which
       // release they stand on. Every telemetry row carries it (`shell.ts`).
       __LITE_VERSION__: JSON.stringify(liteVersion(readFileSync(new URL('package.json', ENGINE), 'utf8'))),
+      // The engine's own version, from its package: what a load's compile is remembered under (`loadReadout.ts`).
+      __ENGINE_VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL('package.json', ENGINE), 'utf8')).version),
     },
     build: { assetsInlineLimit },
     // The engine ships as source. Installed as a package it would be pre-bundled by the dev server as

@@ -57,6 +57,11 @@ describe("the engine's Vite preset", () => {
     expect(enginePreset().define.__LITE_VERSION__).toBe(JSON.stringify(tag));
   });
 
+  it("defines __ENGINE_VERSION__ as the JSON string of the engine package's own version", () => {
+    const { version } = JSON.parse(readFileSync(new URL('package.json', ENGINE), 'utf8'));
+    expect(enginePreset().define.__ENGINE_VERSION__).toBe(JSON.stringify(version));
+  });
+
   it('never inlines a model or a ground texture, and leaves every other asset on the default limit', () => {
     const limit = enginePreset().build.assetsInlineLimit;
     expect(limit('a.glb')).toBe(false);
