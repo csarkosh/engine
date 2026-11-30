@@ -12,6 +12,7 @@
  *   the waves grow, since the waves are then the motion.
  * - Easing: all of it in and out over `EASE_S` at the moment of floating and of standing.
  */
+import type { RiverSurface, RiverWind } from "./riverSurface.js";
 import type { SeaSurface, SurfacePoint } from "./seaSurface.js";
 
 /** The seconds the camera takes to follow the surface (a critically damped spring, ω = 2 / FOLLOW_S). */
@@ -90,6 +91,8 @@ export type FloatFrame = {
   /** The shared seconds the water is drawn at, and the frame's step (s). */
   seconds: number;
   dt: number;
+  /** The wind the ribbon's chop is read in, where the world has valleys (`createFloatView`'s `river`). */
+  wind?: RiverWind;
 };
 
 export type FloatView = {
@@ -102,10 +105,12 @@ export type FloatView = {
 };
 
 /**
- * The view of a walker afloat on `sea`, whose still level is `waterLevel` (m). The spring starts at the surface the
- * first frame afloat finds, so there is no jump.
+ * The view of a walker afloat on `sea`, whose still level is `waterLevel` (m), or, where the ribbon draws the water of a
+ * valley's estuary or river (`river`, from the narrows inland: `riverSurface.ts`), on that surface: the walker rides the one
+ * that is drawn where it stands, and the spring that follows it carries the eye over the hand-over at the narrows and the
+ * head of tide with no jump. The spring starts at the surface the first frame afloat finds, so there is no jump.
  */
-export function createFloatView(sea: SeaSurface, waterLevel: number): FloatView {
+export function createFloatView(sea: SeaSurface, waterLevel: number, river: RiverSurface | null = null): FloatView {
   const height: Spring = { x: 0, v: 0 };
   const pitch: Spring = { x: 0, v: 0 };
   const roll: Spring = { x: 0, v: 0 };
@@ -129,7 +134,8 @@ export function createFloatView(sea: SeaSurface, waterLevel: number): FloatView 
         out.roll = 0;
         return out;
       }
-      sea.at(f.x, f.z, f.seconds, f.x, f.z, surface);
+      const onRiver = river !== null && f.wind !== undefined && river.at(f.x, f.z, f.seconds, f.wind, surface);
+      if (!onRiver) sea.at(f.x, f.z, f.seconds, f.x, f.z, surface);
       // The surface's tilt along the way the walker faces and across it, as a camera takes them: rising ahead is pitched up.
       const sin = Math.sin(f.yaw);
       const cos = Math.cos(f.yaw);
@@ -151,7 +157,7 @@ export function createFloatView(sea: SeaSurface, waterLevel: number): FloatView 
         follow(pitch, targetPitch, dt);
         follow(roll, targetRoll, dt);
       }
-      const calm = bobShare(sea.activity);
+      const calm = bobShare(onRiver && river !== null ? river.activity : sea.activity);
       bobAt(f.seconds, bob);
       const stroke = clamp(f.speed / STROKE_SPEED, 0, 1);
       const bobY = calm * bob.dy + stroke * STROKE_Y * Math.sin((TWO_PI * f.seconds) / STROKE_PERIOD);

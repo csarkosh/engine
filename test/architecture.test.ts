@@ -1274,7 +1274,7 @@ describe("layer boundaries", () => {
       "game/lite/gpuTimeReadout.ts", "game/lite/groundTextures.ts", "game/lite/impostorBake.ts", "game/lite/lakeMeshes.ts", "game/lite/lakeMirror.ts",
       "game/lite/lakePanorama.ts", "game/lite/lineOnly.ts", "game/lite/lipMeshes.ts", "game/lite/listMeshes.ts", "game/lite/midgeMeshes.ts", "game/lite/mistMeshes.ts",
       "game/lite/motes.ts", "game/lite/postChain.ts", "game/lite/propMeshes.ts", "game/lite/rain.ts", "game/lite/rainMap.ts",
-      "game/lite/rainSplash.ts", "game/lite/renderer.ts", "game/lite/seaFft.ts", "game/lite/seaMeshes.ts", "game/lite/shadeMask.ts",
+      "game/lite/rainSplash.ts", "game/lite/renderer.ts", "game/lite/riverMeshes.ts", "game/lite/seaFft.ts", "game/lite/seaMeshes.ts", "game/lite/shadeMask.ts",
       "game/lite/shadeVeil.ts", "game/lite/shaderUniforms.ts", "game/lite/skinnedModels.ts", "game/lite/skyCapture.ts", "game/lite/skyDome.ts",
       "game/lite/surfSpray.ts", "game/lite/terrainMeshes.ts", "game/lite/waterBed.ts", "game/lite/waterBehind.ts", "game/lite/waterPlantMeshes.ts",
       "game/lite/wildlifeMeshes.ts",

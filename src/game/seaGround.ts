@@ -5,7 +5,7 @@
  *
  * - **Where the ribbon owns the water:** inland of the narrows under the coast highway's bridge (`RiverValley.sb`), within the estuary's basin and channel (the carves under the sea) or the river's cut, and not above the level where
  *   the ribbon's own water ends (the head of tide's water is the sea's level to 100 m beyond the head, and the river's above it: `riverOwnsSea`).
- * - **The hand-over** at the narrows is a crossfade over `RIBBON_HANDOVER` m inland of them: the sea's ground rises by that share of what lies between it and the level, as the ribbon's water comes in by the same share (`fade` of its vertices).
+ * - **The hand-over** at the narrows: the ribbon's water comes in over `RIBBON_HANDOVER` m inland of them (`fade` of its vertices, with a noise) over the sea's, which still draws there, and then the sea's ground rises over `SEA_YIELD` m by that share of what lies between it and the level: so where the two layers are both thin the water is not lighter than either, and no line shows.
  * - **Off:** with no hook (a world with no valleys) it is `elevationAt` itself, to the bit.
  *
  * Render-side only; asked only of a sample under the sea's level, so a sample on land costs one comparison.
@@ -16,6 +16,8 @@ import { BASIN_RUN, CHANNEL_REACH } from "../sim/valleys.js";
 import { RIBBON_HANDOVER } from "./riverRibbon.js";
 import { sectionStep } from "./riverSection.js";
 
+/** The metres the sea's ground takes to rise to the level, from where the ribbon's water has come in whole. */
+const SEA_YIELD = 6;
 /** The sea's level, which the ribbon's water has over the estuary (m). */
 const SEA_LEVEL = 0;
 /** How far a river's cut reaches from its centre line in the estuary's join, over the bed's own half-width and run (m): where its water may stand. */
@@ -42,7 +44,8 @@ export function ribbonOwns(hooks: RiverHooks, seed: number, x: number, z: number
     }
   }
   if (!inside) return 0;
-  return sectionStep((s - v.sb) / RIBBON_HANDOVER);
+  // The ribbon's water comes in over `RIBBON_HANDOVER` m (blended over the sea's, which still draws); the sea yields beneath it afterwards, over `SEA_YIELD` m, so that where both are thin the water is never lighter than either.
+  return sectionStep((s - v.sb - RIBBON_HANDOVER) / SEA_YIELD);
 }
 
 /** The ground the sea reads its depth from at (x, z): `elevationAt`, raised toward the water's level (0 over the estuary, the river's own over a river) where the ribbon owns the water. */

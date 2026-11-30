@@ -462,6 +462,7 @@ import { followRoadCentre, terrainTablesFor, type TerrainTables } from "../terra
 import { terrainCoverFor, terrainSurfaceUnder, terrainUniforms, type TerrainUniformInputs } from "../terrainUniforms.js";
 import { createViewBob } from "../viewBob.js";
 import { createFloatView, type FloatView } from "../floatView.js";
+import { createRiverSurface } from "../riverSurface.js";
 import { wetSurfaceUnder } from "../weather.js";
 import { wingTime } from "../wingParams.js";
 import { WATER_ROWS, lakeWaterRow } from "../waterShading.js";
@@ -487,6 +488,7 @@ import type { WorldWorkRead } from "../worldRoutes.js";
 import { createLiteGpuTime } from "./gpuTimeReadout.js";
 import { GROUND_IMAGES, cloudMapTexture, loadGroundArrays, tableTexture, type CloudMapTexture, type TableTexture } from "./groundTextures.js";
 import { createLiteLakes, type LakeFrame, type LiteLakes } from "./lakeMeshes.js";
+import { createLiteRivers, type LiteRivers, type RiverFrame } from "./riverMeshes.js";
 import { createLiteLakeMirror, type LiteLakeMirror } from "./lakeMirror.js";
 import { createLitePanorama, type LitePanorama, type ReflectionRegistry } from "./lakePanorama.js";
 import { createLiteMistMeshes, type LiteMistMeshes, type MistFrame } from "./mistMeshes.js";
@@ -648,6 +650,8 @@ type Standing = {
   spray: { drawn: LiteSurfSpray; thrown: ReturnType<typeof createSprayThrow> } | null;
   /** The lakes' water (`lakeMeshes.ts`); null in a world with no lake. */
   lakes: LiteLakes | null;
+  /** The valleys' rivers and estuaries, drawn as a streamed ribbon (`riverMeshes.ts`); null in a world whose terrain has no valleys. */
+  rivers: LiteRivers | null;
   /** The lakes' reeds and lilies (`waterPlantMeshes.ts`); null in a world with no lake. */
   waterPlants: LiteWaterPlants | null;
   /** Each lake's midges, dragonflies and frogs (`waterLifeMeshes.ts`), by its place in the list; none in a world without them. */
@@ -803,6 +807,10 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   const lakeFrame: LakeFrame = {
     eye: { x: 0, y: 0, z: 0 }, forward: { fx: 0, fy: 0, fz: 1 }, planes: [], seconds: 0, dt: 0, weather: light.weather,
     wind: windRecordUnder(light.weather, 0), hour: light.hour, sky: null, environmentIntensity: 0, frameHeight: canvas.height, fov: lens.fov, cover: null,
+  };
+  /** What a frame hands the valleys' rivers (`RiverFrame`), filled in place. */
+  const riverFrame: RiverFrame = {
+    eye: { x: 0, y: 0, z: 0 }, planes: [], seconds: 0, dt: 0, weather: light.weather, wind: windRecordUnder(light.weather, 0), sky: null, environmentIntensity: 0,
   };
   /** The square the cover map is drawn over, where a frame draws it. */
   const coverSquare = { x: 0, z: 0, half: mapSize.extent / 2 };
@@ -1024,6 +1032,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     for (const life of made.waterLives) life.dispose();
     made.waterPlants?.dispose();
     made.lakes?.dispose();
+    made.rivers?.dispose();
     made.sea?.dispose();
     made.spray?.drawn.dispose();
     made.wildlife?.dispose();
@@ -1452,13 +1461,19 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
         });
       }
     }
+    // The valleys' rivers and estuaries: a ribbon streamed by the camera's place, drawn after the lakes, where the world's terrain has valleys.
+    let riverMeshes: LiteRivers | null = null;
+    const riverHooks = forest === null ? undefined : activeTerrainVariant().river;
+    if (forest !== null && riverHooks !== undefined && !disposed) {
+      riverMeshes = createLiteRivers(engine, scene, forest.seed, tier, { hooks: riverHooks, air, shared, jobs, uploads, bump: fittingWaterBump(prepared, forest.seed) });
+    }
     // The splashes, which land on the map, after the sea, whose waves a ring that lands on it rides. Their clocks ride in the
     // frame's block, with the motes' and the rain's.
     const splash = rainMap === null ? null : createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained, rainLook === null ? 0 : rainLook.splashes, sea?.ride ?? null);
     frameValues.clocks = [motes?.clocks, rain.clocks, splash?.clocks].filter((clocks): clocks is StageRecord => clocks !== undefined);
     const made: Standing = {
       engine, scene, camera, sun, fill, lamp, dome, capture, shared, chain, line, materials, terrain, road, cloudGround, forest: trees, blades, clutter, duff, cliffs, props, brushes, mist, motes,
-      rain, rainMap, panorama, mirror, splash, skinClock, mask, veil, wildlife, bed, sea, spray, lakes: lakeMeshes, waterPlants, waterLives,
+      rain, rainMap, panorama, mirror, splash, skinClock, mask, veil, wildlife, bed, sea, spray, lakes: lakeMeshes, rivers: riverMeshes, waterPlants, waterLives,
     };
     if (disposed) {
       release(made);
@@ -1880,9 +1895,11 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           pose.roll = offset.roll;
           if (options.floatsInWater === true && standing !== null && standing.sea !== null && waterLevel !== undefined) {
             // The camera rides the surface as the sea's vertex stage draws it here and now, and bobs on it.
-            floatView ??= createFloatView(standing.sea.surface, waterLevel);
+            const hooks = activeTerrainVariant().river;
+            floatView ??= createFloatView(standing.sea.surface, waterLevel, hooks === undefined || forest === null ? null : createRiverSurface(hooks, forest.seed));
             const ride = floatView.step({
-              afloat: isFloating(local.pos, local.grounded, PLAYER_HALF, waterLevel),
+              // The water's level where the walker stands: a river's, where one is, else the sea's.
+              afloat: isFloating(local.pos, local.grounded, PLAYER_HALF, (forest === null ? null : activeTerrainVariant().riverLevel?.(forest.seed, local.pos.x, local.pos.z)) ?? waterLevel),
               x: eye.x,
               z: eye.z,
               yaw: eye.yaw,
@@ -1890,6 +1907,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
               eyeY: pose.y,
               seconds: sharedNow,
               dt: frame.dt,
+              wind,
             });
             pose.y += ride.dy;
             pose.pitch += ride.pitch;
@@ -2119,6 +2137,19 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           frameValues.water = standing.lakes.frame;
           // A sector of the panorama with this frame, while a capture is owed and that lake's glass reads the picture.
           if (served !== null) standing.panorama?.update(sky, weather, standing.lakes.readsShore(served.index));
+        }
+        // The valleys' water: the ribbon's cells by the camera's place, each shown while the view holds it.
+        if (standing.rivers !== null) {
+          const f = riverFrame;
+          f.eye = pose;
+          f.planes = planes;
+          f.seconds = sharedNow;
+          f.dt = dt;
+          f.weather = weather;
+          f.wind = wind;
+          f.sky = sky;
+          f.environmentIntensity = light.lights?.environmentIntensity ?? 0;
+          standing.rivers.update(f);
         }
         // The lakes' plants, each kind while the view holds it; the shore's panorama, which looks all the way round,
         // draws them all by its own word.

@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { RIBBON_FLOATS } from "../../src/game/riverRibbon.js";
+import { RIVER_ATTRIBUTES, emptyRiverUniforms } from "../../src/game/lite/riverPlugin.js";
+import {
+  RIVER_COMPOSE_WGSL, RIVER_DEFS_WGSL, RIVER_EDGE_SOFT, RIVER_FLOW_PERIOD, RIVER_LIGHTS_WGSL, RIVER_SPLIT_WGSL, RIVER_TILE_BIG, RIVER_TILE_FINE, RIVER_VERTEX_WGSL,
+} from "../../src/game/lite/riverWgsl.js";
+import { SECTION_BAR_AT, SECTION_BAR_HALF, SECTION_SOFT, sectionGround, sectionPos, sectionStep, newSection } from "../../src/game/riverSection.js";
+import {
+  RIVER_CHOP_AMP, RIVER_CHOP_CALM, RIVER_CHOP_LAMBDA, RIVER_CHOP_PHASE, RIVER_CHOP_TURN, riverChop, riverChopK, riverChopOmega, riverChopWgsl,
+} from "../../src/game/riverWaves.js";
+import { WATER_ROWS } from "../../src/game/waterShading.js";
+
+/**
+ * The river's shader and its CPU twins: the section's and the chop's constants are written into the WGSL from the modules the CPU reads, and the text says so (a number changed on one side and not the other fails here); the plugin's text
+ * is pinned (a change to it is a different look, and is made on purpose); and the chop's slope is the height's derivative.
+ */
+const hash = (text: string): string => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+};
+const f6 = (v: number): string => v.toFixed(6);
+
+describe("the river's shader constants", () => {
+  it("are the section's: the carve's soft margin, the bar's place and half-width, the flow's period and tiles", () => {
+    expect(RIVER_DEFS_WGSL).toContain(`const RIVER_SOFT:f32=${SECTION_SOFT.toFixed(4)};`);
+    expect(RIVER_DEFS_WGSL).toContain(`const RIVER_BAR_AT:f32=${SECTION_BAR_AT.toFixed(4)};`);
+    expect(RIVER_DEFS_WGSL).toContain(`const RIVER_BAR_HALF:f32=${SECTION_BAR_HALF.toFixed(4)};`);
+    expect(RIVER_DEFS_WGSL).toContain(`const RIVER_FLOW_PERIOD:f32=${RIVER_FLOW_PERIOD.toFixed(4)};`);
+    expect(RIVER_DEFS_WGSL).toContain(`const RIVER_TILE_BIG:f32=${RIVER_TILE_BIG.toFixed(4)};`);
+    expect(RIVER_DEFS_WGSL).toContain(`const RIVER_TILE_FINE:f32=${RIVER_TILE_FINE.toFixed(4)};`);
+    expect(RIVER_DEFS_WGSL).toContain(`const RIVER_EDGE_SOFT:f32=${RIVER_EDGE_SOFT.toFixed(4)};`);
+  });
+
+  it("are the chop's: every wave's wavenumber, frequency, amplitude, turn and phase, as the CPU reads them", () => {
+    for (let i = 0; i < RIVER_CHOP_LAMBDA.length; i++) {
+      expect(RIVER_DEFS_WGSL).toContain(`const RIVER_CHOP_K${i}:f32=${f6(riverChopK(i))};`);
+      expect(RIVER_DEFS_WGSL).toContain(`const RIVER_CHOP_OMEGA${i}:f32=${f6(riverChopOmega(i))};`);
+      expect(RIVER_DEFS_WGSL).toContain(`const RIVER_CHOP_AMP${i}:f32=${f6(RIVER_CHOP_AMP[i] as number)};`);
+      expect(RIVER_DEFS_WGSL).toContain(`const RIVER_CHOP_COS${i}:f32=${f6(Math.cos(RIVER_CHOP_TURN[i] as number))};`);
+      expect(RIVER_DEFS_WGSL).toContain(`const RIVER_CHOP_SIN${i}:f32=${f6(Math.sin(RIVER_CHOP_TURN[i] as number))};`);
+      expect(RIVER_DEFS_WGSL).toContain(`const RIVER_CHOP_PHASE${i}:f32=${f6(RIVER_CHOP_PHASE[i] as number)};`);
+    }
+    expect(RIVER_DEFS_WGSL).toContain(`const RIVER_CHOP_CALM:f32=${f6(RIVER_CHOP_CALM)};`);
+    expect(RIVER_DEFS_WGSL).toContain(riverChopWgsl());
+  });
+
+  it("has a chop whose slope is the derivative of its height, and whose height is a few centimetres at the most", () => {
+    const a = { h: 0, dx: 0, dz: 0 };
+    const b = { h: 0, dx: 0, dz: 0 };
+    const c = { h: 0, dx: 0, dz: 0 };
+    let tallest = 0;
+    for (const [x, z, t, wind] of [[10, 20, 3, 1], [-400, 77, 12.5, 0.4], [3000, -1500, 99, 0], [5, 5, 1, 0.8]] as const) {
+      riverChop(x, z, t, 0.6, 0.8, wind, a);
+      riverChop(x + 1e-4, z, t, 0.6, 0.8, wind, b);
+      riverChop(x, z + 1e-4, t, 0.6, 0.8, wind, c);
+      expect(Math.abs((b.h - a.h) / 1e-4 - a.dx)).toBeLessThan(2e-3);
+      expect(Math.abs((c.h - a.h) / 1e-4 - a.dz)).toBeLessThan(2e-3);
+      tallest = Math.max(tallest, Math.abs(a.h));
+    }
+    expect(tallest).toBeLessThan(0.05);
+    // No water is glass: even in no wind the chop moves.
+    riverChop(7, 9, 4, 1, 0, 0, a);
+    expect(Math.abs(a.dx) + Math.abs(a.dz)).toBeGreaterThan(0);
+  });
+
+  it("has a section twin whose carve is the sim's: a soft maximum, a smootherstep, and a bar that is a bump across the bank", () => {
+    expect(sectionPos(-1, 0.5)).toBe(0);
+    expect(sectionPos(2, 0.5)).toBe(2);
+    expect(sectionPos(0, 0.5)).toBeCloseTo(0.09375, 12);
+    expect(sectionStep(0.5)).toBeCloseTo(0.5, 12);
+    const s = newSection();
+    s.top = 2;
+    s.carves[2] = { bed: -1, a: 5, r: 10, w: 1 };
+    // Flat over the bed (the soft margin of the carve apart), up to the floor past the bank.
+    expect(sectionGround(s, 0, 0)).toBeLessThan(-0.99);
+    expect(sectionGround(s, 20, 20)).toBe(2);
+    s.bar = 1;
+    const noBar = sectionGround({ ...s, bar: 0 }, 8, 8);
+    expect(sectionGround(s, 8, 8) - noBar).toBeGreaterThan(0.5);
+  });
+
+  it("has the water's row of colours, clear and green, and a vertex record of seven vec4s", () => {
+    const k = WATER_ROWS.river.kd;
+    expect(k[1]).toBeLessThan(k[0]);
+    expect(k[1]).toBeLessThan(k[2]);
+    expect(RIBBON_FLOATS).toBe(4 * RIVER_ATTRIBUTES.length);
+    expect(Object.keys(emptyRiverUniforms()).sort()).toEqual(["riverBodySea", "riverKd", "riverKdSea", "riverRain", "riverShade", "riverShadeOn", "riverTime", "riverWind", "riverWindSpeed"]);
+  });
+
+  it("is pinned, text for text: the plugin's definitions, vertex stage, lights, split and compose", () => {
+    const got = { defs: hash(RIVER_DEFS_WGSL), vertex: hash(RIVER_VERTEX_WGSL), lights: hash(RIVER_LIGHTS_WGSL), split: hash(RIVER_SPLIT_WGSL), compose: hash(RIVER_COMPOSE_WGSL) };
+    console.log(`riverShading pins: ${JSON.stringify(got)}`);
+    expect(got).toEqual(PIN);
+  });
+});
+
+/** Pinned when the shader was made. */
+const PIN = { defs: "0a85c0b7", vertex: "ea3821f5", lights: "cddd3591", split: "1ca0e99c", compose: "62169e74" };
