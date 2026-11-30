@@ -40,7 +40,7 @@ import type { MaterialPlugin, PluginUniformBlock, Texture2D, Texture2DArray } fr
 import { SEA_COMPONENT_VECS, type SeaUniforms } from "../seaUniforms.js";
 import { frameReads } from "./frameBlock.js";
 import { WATER_PRIORITY } from "./lakePlugin.js";
-import { uniformFields, writeUniforms, type UniformField } from "./pluginUniforms.js";
+import { uniformFields, writeUniforms, type UniformField, type UniformOffsets } from "./pluginUniforms.js";
 import {
   SEA_ALBEDO_WGSL, SEA_BUMP_WGSL, SEA_LIP_VERTEX_WGSL, SEA_RAIN_WGSL, seaComposeWgsl, seaLightsWgsl, seaLookDefsWgsl, seaRainLookDefsWgsl,
   seaLipShapeWgsl, seaRestVertexWgsl, seaShadeWgsl, seaSurfaceWgsl, seaVertexWgsl,
@@ -87,6 +87,27 @@ export function seaFields(uniforms: SeaUniforms): UniformField[] {
   void _components;
   return [...uniformFields(scalars, BOTH), { name: "oceanK", type: `array<vec4<u32>,${SEA_COMPONENT_VECS}>`, visibility: BOTH }];
 }
+
+/** Writes the sea's own `uniforms` into `data`, a buffer laid out by `seaFields`, at Lite's `offsets`. */
+export function writeSeaFields(data: Float32Array, offsets: UniformOffsets, uniforms: SeaUniforms): void {
+  const { oceanK, ...scalars } = uniforms;
+  writeUniforms(data, offsets, scalars);
+  const at = offsets.get("oceanK");
+  if (at === undefined) throw new Error("no uniform oceanK in the material's buffer");
+  data.set(oceanK, at / 4);
+}
+
+/** The name of the block the sea's own uniforms are in for a draw that rides its surface (`SeaRide`), read as `seaRide.<name>`. */
+export const SEA_RIDE_BLOCK = "seaRide";
+
+/**
+ * What a draw that rides the sea's surface reads of it (the splashes that
+ * land on it, `rainSplash.ts`): the look its vertex stage is drawn with, its
+ * own uniforms in a block of their own (`SEA_RIDE_BLOCK`, laid out by
+ * `seaFields` and written when the sea's are), and its tables and pictures,
+ * as they stand on each frame. The sea's own material keeps its buffer.
+ */
+export type SeaRide = { readonly look: SeaLook; readonly block: PluginUniformBlock; readonly textures: SeaTextures };
 
 /**
  * The plugin, drawing the sea by `uniforms` (`seaUniforms`: one record,
@@ -149,11 +170,7 @@ export function seaPlugin(uniforms: SeaUniforms, textures: SeaTextures, shared: 
       ...(behind !== null ? [{ texture: "waterKept", sampler: "waterKeptSampler" }, { texture: "waterKeptDepth", sampleType: "unfilterable-float" as const }] : []),
     ],
     writeUbo(data, offsets) {
-      const { oceanK, ...scalars } = uniforms;
-      writeUniforms(data, offsets, scalars);
-      const at = offsets.get("oceanK");
-      if (at === undefined) throw new Error("no uniform oceanK in the material's buffer");
-      data.set(oceanK, at / 4);
+      writeSeaFields(data, offsets, uniforms);
     },
     bindTextures(out) {
       out.push({ texture: textures.atlas, sampler: false }, { texture: textures.swash, sampler: false });

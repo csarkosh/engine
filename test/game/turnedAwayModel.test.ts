@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { gameName } from "../../src/identity.js";
+import { turnedAwayModel } from "../../src/game/turnedAwayModel.js";
 import * as words from "../../src/game/turnedAwayWords.js";
 import { sourceText } from "../helpers/source.js";
 
@@ -51,6 +53,21 @@ describe("the game the words name", () => {
 
   it("is Day Hike on Day Hike's page, word for word as it has read: the engine's half", () => {
     // The name Day Hike's definition hands the shell, which the shell hands the page's model.
-    expect(sourceText("shell.ts")).toContain("    return turnedAwayModel({\n      title: page.identity.title,\n");
+    expect(sourceText("shell.ts")).toContain("    return turnedAwayModel({\n      title: page.identity.title,\n      name: page.identity.name,\n");
+  });
+
+  it("is the game's short name inside a sentence where it has one, and its title over the page", () => {
+    const at = { reason: "no-webgpu", short: null, desktop: false, device: "windows", host: "other", userAgent: "", renderer: null, latest: null } as const;
+    const long = turnedAwayModel({ ...at, title: "There’s something haunting Port Ashton", name: "Port Ashton" });
+    expect(long.title).toBe("There’s something haunting Port Ashton");
+    expect(long.headline).toBe("This browser cannot run Port Ashton.");
+    expect(long.browsers?.intro).toBe("Port Ashton runs in:");
+    const plain = turnedAwayModel({ ...at, title: "Day Hike" });
+    expect(plain.headline).toBe("This browser cannot run Day Hike.");
+  });
+
+  it("is the short name, or the title where there is none (gameName)", () => {
+    expect(gameName({ title: "There’s something haunting Port Ashton", name: "Port Ashton" })).toBe("Port Ashton");
+    expect(gameName({ title: "Day Hike" })).toBe("Day Hike");
   });
 });

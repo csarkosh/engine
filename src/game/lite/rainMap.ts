@@ -21,7 +21,10 @@
  *   by a plugin on a plain material, last in its fragment. The terrain's
  *   reads the canopy's density from the terrain's own vertex data
  *   (`TERRAIN_VERTEX_LAYOUT`); water is open, the rain landing on its
- *   surface; anything else is hard cover. A mesh whose vertices are placed
+ *   surface; anything else is hard cover. The fourth number is 1 but on the
+ *   sea, which the map holds at rest while its waves move: there it is
+ *   `RAIN_MAP_SEA_MARK`, which a splash reads to ride the sea's live surface
+ *   (`rainSplash.ts`). No drop reads it. A mesh whose vertices are placed
  *   by its own material's vertex stage (the sea's lattice, the parts of a
  *   car a pose turns) is registered with the plugin that places them, which
  *   the map's material of its kind then wears for it. A mesh the view does not hold is hidden, which
@@ -43,13 +46,14 @@ import {
   type EngineContext, type MaterialPlugin, type Mesh, type PbrMaterialProps, type SceneContext, type Texture2D,
 } from "@babylonjs/lite";
 import type { QualityTier } from "../quality.js";
-import { RAIN_MAP_CAMERA, RAIN_MAP_CLEAR, createRainMapPlace, type RainMapKind } from "../rainCover.js";
+import { RAIN_MAP_CAMERA, RAIN_MAP_CLEAR, RAIN_MAP_SEA_MARK, createRainMapPlace, type RainMapKind } from "../rainCover.js";
 import { RAIN_MAP, RAIN_MAP_SIZE, type CoverMapSize, type Vec3 } from "../rainParams.js";
 import { wgslFloat } from "./forestPlugins.js";
 import { TERRAIN_VERTEX_FLOATS, TERRAIN_VERTEX_LAYOUT } from "./terrainPlugins.js";
 import terrainSource from "../shaders/rainMap/terrain.wgsl?raw";
 import hardSource from "../shaders/rainMap/hard.wgsl?raw";
 import waterSource from "../shaders/rainMap/water.wgsl?raw";
+import seaSource from "../shaders/rainMap/sea.wgsl?raw";
 import canopyVaryingSource from "../shaders/rainMap/canopyVarying.wgsl?raw";
 import { fill, wgsl } from "../shaders/shaderText.js";
 
@@ -63,6 +67,8 @@ export const RAIN_MAP_WGSL = {
   terrain: fill(wgsl(terrainSource), { rainMapCanopyBlock: f(RAIN_MAP.canopyBlock), rainMapCanopyLift: f(RAIN_MAP.canopyLift) }),
   hard: wgsl(hardSource),
   water: wgsl(waterSource),
+  // The water's, with the sea's mark in the fourth number, which no drop reads (`RAIN_MAP_SEA_MARK`).
+  sea: fill(wgsl(seaSource), { rainMapSeaMark: f(RAIN_MAP_SEA_MARK) }),
 } as const;
 
 /** The plugin that writes a kind's texel, last in the fragment. The terrain's declares the terrain's vertex data whole, as
@@ -70,7 +76,7 @@ export const RAIN_MAP_WGSL = {
 export function rainMapPlugin(kind: RainMapKind): MaterialPlugin {
   if (kind !== "terrain") {
     return {
-      name: kind === "hard" ? "RainMapHard" : "RainMapWater", priority: 990,
+      name: kind === "hard" ? "RainMapHard" : kind === "sea" ? "RainMapSea" : "RainMapWater", priority: 990,
       getCustomCode: (stage) => (stage === "fragment" ? { CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR: RAIN_MAP_WGSL[kind] } : null),
     };
   }
@@ -97,7 +103,7 @@ export const RAIN_MAP_RINGS = 2;
 
 /** The map as it stands in a scene. */
 export type LiteRainMap = {
-  /** The map's picture: height, transmission and lift a texel. */
+  /** The map's picture: height, transmission, lift and the sea's mark a texel. */
   readonly texture: Texture2D;
   /** The centre the map was last placed at (NaN before the first `update`). */
   readonly centre: Readonly<Vec3>;
@@ -149,20 +155,22 @@ export function createLiteRainMap(engine: EngineContext, scene: SceneContext, ti
     made.plugins = place === undefined ? [rainMapPlugin(kind)] : [rainMapPlugin(kind), place];
     return made;
   };
-  const materials = { terrain: material("terrain"), hard: material("hard"), water: material("water") };
+  const materials: Partial<Record<RainMapKind, PbrMaterialProps>> = { terrain: material("terrain"), hard: material("hard"), water: material("water") };
+  /** The material of `kind` for a mesh placed by its own: the sea's is made only for a sea with no plugin of its own. */
+  const ofKind = (kind: RainMapKind): PbrMaterialProps => (materials[kind] ??= material(kind));
   // Lite builds a mesh drawn with another material by the scene's own build of that material's kind, made when the
   // scene is registered, and that build draws instance lists only if a mesh of the scene had one then. The cliffs'
   // buckets, which have, land long after. So one mesh that is never shown stands in the scene from the start with an
   // instance list of one: a triangle of no size.
   const seed = createMeshFromData(engine, "rain_map_seed", new Float32Array(9), new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), new Uint32Array([0, 1, 2]));
-  seed.material = materials.hard;
+  seed.material = ofKind("hard");
   setThinInstances(seed, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), 1);
   setMeshVisible(seed, false);
   addToScene(scene, seed);
   const task = createRenderTask(
     {
       name: "rain_map", rt: target.rt, cam: camera, clr: true,
-      clrColor: { r: RAIN_MAP_CLEAR.height, g: RAIN_MAP_CLEAR.transmission, b: RAIN_MAP_CLEAR.lift, a: 1 }, autoMirror: false,
+      clrColor: { r: RAIN_MAP_CLEAR.height, g: RAIN_MAP_CLEAR.transmission, b: RAIN_MAP_CLEAR.lift, a: RAIN_MAP_CLEAR.mark }, autoMirror: false,
       // The map is kept until it is drawn again: while a hike loads it draws whole or not at all (`drawWhole`), and a map
       // not drawn for a pipeline still compiling is asked for again (`frameDrawn`).
       drawWhole: true,
@@ -194,7 +202,7 @@ export function createLiteRainMap(engine: EngineContext, scene: SceneContext, ti
       // A mesh is in the list once.
       if (disposed || registered.has(mesh)) return;
       registered.add(mesh);
-      addMeshToTask(task, mesh, { material: place === undefined ? materials[kind] : material(kind, place) });
+      addMeshToTask(task, mesh, { material: place === undefined ? ofKind(kind) : material(kind, place) });
     },
     unregister(mesh) {
       if (disposed || !registered.delete(mesh)) return;

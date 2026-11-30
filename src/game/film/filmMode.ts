@@ -14,6 +14,7 @@ import { SEA_LEVEL } from "../../sim/olympic.js";
 import type { ClientSession } from "../../net/client.js";
 import type { HostSession } from "../../net/host.js";
 import type { AmbientAudio } from "../ambientAudio.js";
+import type { FilmLightning } from "../lightning.js";
 import type { RenderPlayer, RenderState } from "../lite/renderGame.js";
 import type { PageGame } from "../pageGame.js";
 import type { PageHud, PageRenderer, PageWorld, SessionGame } from "../sessionGame.js";
@@ -53,6 +54,9 @@ export type FilmDefinition = {
   /** The wind the film is held at, 0 to 1, in place of the one its weather gives (`WorldRenderer.setWindOverride`): what roughens the sea and
    * sways the trees. Absent, the weather's own. */
   wind?: number;
+  /** The film's sheet lightning: when each flash starts and how bright (`lightningLevelAt`), set on the renderer at the clock's time each frame
+   * (`WorldRenderer.setLightning`). Absent, none, and the renderer is never told of it. */
+  lightning?: FilmLightning;
 };
 
 /** The height a film's camera must stay clear of at (x, z): the higher of the session's ground and the sea. */

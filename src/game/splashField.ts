@@ -11,7 +11,10 @@ import type { AtmosphereRecord } from "./atmosphereParams.js";
 import { clamp01 } from "./colour.js";
 import type { QualityTier } from "./quality.js";
 import type { RainLamp } from "./rainField.js";
-import { RAIN_LAMP_GAIN, RAIN_MAP, SPLASH_TIERS, rainSeeds, splashCountUnder, splashFold } from "./rainParams.js";
+import { rainMapOnSea, type RainMapTexel } from "./rainCover.js";
+import { RAIN_LAMP_GAIN, RAIN_MAP, SPLASH_TIERS, rainSeeds, splashCountUnder, splashFold, type Vec3 } from "./rainParams.js";
+import { SEA_RING_FLOATS, SEA_SIDE } from "./seaLattice.js";
+import { WATER_RING_CELLS, WATER_RING_COUNT, waterRingSpacing } from "./water.js";
 import type { WeatherParams } from "./weather.js";
 
 /** The seed buffer's hash seed: the splashes' layout is the same on every load. */
@@ -143,4 +146,70 @@ export function splashStageUniforms(
   out.splashExposure[0] = exposure;
   out.splashContrast[0] = contrast;
   return out;
+}
+
+/**
+ * The sea's surface as a splash rides it: its level, and where the water at
+ * a place is moved to by the waves (up, and across), as the sea's vertex
+ * stage moves a vertex of its lattice there (`oceanDisplace` and
+ * `swashLift`; on the CPU, `swellAt`'s for the swell).
+ */
+export type SplashSea = {
+  readonly level: number;
+  displaced(x: number, z: number): { readonly height: number; readonly dx: number; readonly dz: number };
+};
+
+/**
+ * Where a splash that lands at (`x`, `z`) on the cover map's `texel` is
+ * drawn: on the sea's texel (`RAIN_MAP_SEA_MARK`), which holds the sea at
+ * rest, the sea's live surface, the place the water at (`x`, `z`) has moved
+ * to, so the ring stays on the wave under it; on any other, the texel's
+ * height at its own place. The splash stage's `splashSeaAt`, mirrored. Fills
+ * and returns `out`.
+ */
+export function splashPlace(texel: Pick<RainMapTexel, "height" | "mark">, x: number, z: number, sea: SplashSea | null, out: Vec3 = { x: 0, y: 0, z: 0 }): Vec3 {
+  if (sea === null || !rainMapOnSea(texel.mark)) {
+    out.x = x;
+    out.y = texel.height;
+    out.z = z;
+    return out;
+  }
+  const moved = sea.displaced(x, z);
+  out.x = x + moved.dx;
+  out.y = sea.level + moved.height;
+  out.z = z + moved.dz;
+  return out;
+}
+
+/**
+ * The depth of water under (`x`, `z`) that the waves of a sea held to its
+ * bed read there (`LookWater.bed`), as a splash on the sea reads it: from
+ * the finest of the lattice's rings whose square holds the place (the
+ * rings' `records`, `seaRingRecords`; a coarser ring's hole is the finer
+ * ring's square), laid between the four of its vertices round it from its
+ * table (`depths(level)`, `seaBedDepths`). The splash stage's
+ * `splashSeaBed`, mirrored.
+ */
+export function splashSeaBed(records: Float32Array, depths: (level: number) => Float32Array, x: number, z: number): number {
+  let level = 0;
+  let u = 0;
+  let v = 0;
+  for (let r = 0; r < WATER_RING_COUNT; r++) {
+    const spacing = waterRingSpacing(r);
+    u = (x - (records[r * SEA_RING_FLOATS] as number)) / spacing;
+    v = (z - (records[r * SEA_RING_FLOATS + 1] as number)) / spacing;
+    level = r;
+    if (u >= 0 && v >= 0 && u <= WATER_RING_CELLS && v <= WATER_RING_CELLS) break;
+  }
+  const cu = Math.min(Math.max(u, 0), WATER_RING_CELLS);
+  const cv = Math.min(Math.max(v, 0), WATER_RING_CELLS);
+  const iu = Math.min(Math.floor(cu), WATER_RING_CELLS - 1);
+  const iv = Math.min(Math.floor(cv), WATER_RING_CELLS - 1);
+  const tu = cu - iu;
+  const tv = cv - iv;
+  const table = depths(level);
+  const read = (du: number, dv: number): number => table[(iv + dv) * SEA_SIDE + iu + du] as number;
+  const low = read(0, 0) + (read(1, 0) - read(0, 0)) * tu;
+  const high = read(0, 1) + (read(1, 1) - read(0, 1)) * tu;
+  return low + (high - low) * tv;
 }

@@ -433,6 +433,7 @@ import { createCalmFade } from "../lakeCalmFrame.js";
 import { createLakeChoice } from "../lakeChoice.js";
 import { createLensCanopy } from "../lensCanopy.js";
 import { lensSmooth, lensStrengthUnder } from "../lensParams.js";
+import { lightningLights } from "../lightning.js";
 import type { CullPose } from "../grassCull.js";
 import { writeListenerPose } from "../listenerPose.js";
 import { sharedSeconds } from "../oceanWindSea.js";
@@ -444,6 +445,7 @@ import { QUALITY, detectTier } from "../quality.js";
 import { rainLit, rainMilk, type RainLamp } from "../rainField.js";
 import { splashCoverMap } from "../rainParams.js";
 import { renderScaleRuns } from "../renderScale.js";
+import type { SceneLights } from "../sceneLights.js";
 import type { FreecamView, RendererOptions, WorldRenderer } from "../rendererTypes.js";
 import type { RenderCloudPath, RenderGame, RenderLamp, RenderPlayer, RenderState } from "./renderGame.js";
 import { whenWorldIn } from "../worldWait.js";
@@ -877,6 +879,11 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   let pipelinesAtOnce = false;
   /** The light's version the lights and the cleared frame were last written for. */
   let litVersion = -1;
+  /** The film's sheet lightning now (`setLightning`), 0 none; and the level the lights were last written at. */
+  let lightning = 0;
+  let litLightning = 0;
+  /** The lights a flash writes (`lightningLights`): made at the first flash, filled at each after. */
+  let flashLights: SceneLights | undefined;
   /**
    * The local player's one lamp as the frame lights it. On the lens through a hike: on while the player's is, at the
    * weather's state (`lampUnder`). Worn at the eye of the local body wherever a scene shows it, lit for the shot
@@ -1163,7 +1170,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     side.early({ engine, scene, shared });
     // The rain's cover map, on the tiers that draw one, over the terrain the rings draw: the rings, the patches, the
     // props and the cliffs' near buckets stand in it as they are made. Then the rain, which is the weather's
-    // everywhere, and the splashes, which land on the map.
+    // everywhere; the splashes, which land on the map, are made after the sea.
     const rainMap = forest === null ? null : createLiteRainMap(engine, scene, tier, mapSize);
     // The shore panorama a lake's glass reflects under its skyline, on the tier that draws one: a pass of its own, made
     // before the scene is registered, which the ground, the far forest, the cliffs' far ring, the props and the lakes'
@@ -1188,9 +1195,6 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           remove: (mesh) => panorama.own.remove(mesh),
         };
     const rain = createLiteRain(engine, scene, tier, rainMap, shared, uploads, chained, rainLook);
-    const splash = rainMap === null ? null : createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained, rainLook === null ? 0 : rainLook.splashes);
-    // Their clocks ride in the frame's block.
-    frameValues.clocks = [motes?.clocks, rain.clocks, splash?.clocks].filter((clocks): clocks is StageRecord => clocks !== undefined);
     const coverAs = (kind: "terrain" | "hard" | "water"): CoverRegistry | undefined =>
       rainMap === null ? undefined : { add: (mesh) => rainMap.register(mesh, kind), remove: (mesh) => rainMap.unregister(mesh), show: (mesh, shown) => rainMap.show(mesh, shown) };
     /** One registry for a shell that hands its meshes to two. */
@@ -1410,7 +1414,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
         start, waterLevel, bed, air, shared,
         rings: fittingWaterRings(prepared, forest.seed, start.x, start.z), ocean: fittingOcean(prepared, forest.seed, tier),
         bump: fittingWaterBump(prepared, forest.seed), uploads, fft: seaFft, behind, water: look.water, ripples: rainLook?.ripples,
-        cover: rainMap === null ? undefined : { add: (mesh, place) => rainMap.register(mesh, "water", place), remove: (mesh) => rainMap.unregister(mesh), show: (mesh, shown) => rainMap.show(mesh, shown) },
+        cover: rainMap === null ? undefined : { add: (mesh, place) => rainMap.register(mesh, "sea", place), remove: (mesh) => rainMap.unregister(mesh), show: (mesh, shown) => rainMap.show(mesh, shown) },
       });
       // The spray of the plunges, on the tier whose sea is the cascades': thrown along the swell's travel while the
       // curl is the lip drawn, else along the face's normal.
@@ -1444,6 +1448,10 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
         });
       }
     }
+    // The splashes, which land on the map, after the sea, whose waves a ring that lands on it rides. Their clocks ride in the
+    // frame's block, with the motes' and the rain's.
+    const splash = rainMap === null ? null : createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained, rainLook === null ? 0 : rainLook.splashes, sea?.ride ?? null);
+    frameValues.clocks = [motes?.clocks, rain.clocks, splash?.clocks].filter((clocks): clocks is StageRecord => clocks !== undefined);
     const made: Standing = {
       engine, scene, camera, sun, fill, lamp, dome, capture, shared, chain, line, materials, terrain, road, cloudGround, forest: trees, blades, clutter, duff, cliffs, props, brushes, mist, motes,
       rain, rainMap, panorama, mirror, splash, skinClock, mask, veil, wildlife, bed, sea, spray, lakes: lakeMeshes, waterPlants, waterLives,
@@ -1454,6 +1462,8 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     }
     // A palette asked for while the renderer was being made is worn from the first frame.
     if (palette !== null) chain?.setPalette(PAINT_PALETTES[palette.name], 0);
+    // And lightning set meanwhile is graded from the first frame.
+    if (lightning > 0) chain?.setLightning(lightning);
     // And a way handed over meanwhile is stood on the ground from now.
     side.stood();
     standing = made;
@@ -1533,11 +1543,16 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     }
   }
 
-  /** The lights and the cleared frame, written again when the hour's or the weather's light has moved. */
+  /**
+   * The lights and the cleared frame, written again when the hour's or the weather's light has moved, or the
+   * lightning has: under a flash the fill is lifted by it (`lightningLights`), the sun as it is.
+   */
   function relight(made: Standing): void {
-    const lights = light.lights;
-    if (lights === null || litVersion === light.version) return;
+    const base = light.lights;
+    if (base === null || (litVersion === light.version && litLightning === lightning)) return;
     litVersion = light.version;
+    litLightning = lightning;
+    const lights = lightning > 0 ? (flashLights = lightningLights(base, lightning, flashLights)) : base;
     const { sun, fill, scene } = made;
     sun.direction.x = light.sunTravel.x;
     sun.direction.y = light.sunTravel.y;
@@ -2033,7 +2048,9 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
           // the sprites drawn while one is alive, the foam's white under the sun and the fill.
           if (standing.spray !== null) {
             standing.spray.thrown(standing.sea.curl, standing.sea.travel, centre.x, centre.z, sharedNow, standing.spray.drawn.burst);
-            const lights = light.lights;
+            // Under a flash the foam takes the flashed fill, as the lit surfaces do (`relight`).
+            const base = light.lights;
+            const lights = base !== null && lightning > 0 ? (flashLights = lightningLights(base, lightning, flashLights)) : base;
             sprayLights.length = 0;
             if (lights !== null) {
               sprayLights.push({ r: lights.sun.colour.r, g: lights.sun.colour.g, b: lights.sun.colour.b, intensity: lights.sun.intensity });
@@ -2272,6 +2289,11 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     },
     canopyOver() {
       return canopyRead?.value ?? 0;
+    },
+    setLightning(level) {
+      lightning = level > 0 ? level : 0;
+      // The flare is the grade's: the chain lifts its palette by it (`LitePostChain.setLightning`).
+      standing?.chain?.setLightning(lightning);
     },
     setWindOverride(next) {
       const held = next === null ? null : Math.min(1, Math.max(0, next));
