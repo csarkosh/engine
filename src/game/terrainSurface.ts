@@ -127,7 +127,11 @@ const DRY_SAND: Rgb = { r: 0.55, g: 0.5, b: 0.4 };
  */
 const RIVER_UNDER_LO = -0.05;
 const RIVER_UNDER_HI = 0.03;
+const RIVER_WET_BAND = 0.4;
+const RIVER_BAND_VARY = 0.5;
+const RIVER_BAND_WAVELENGTH = 4.5;
 const RIVER_BAND_SALT = 0x5b3d;
+const RIVER_WET_DARK = 0.5;
 const RIVER_SILT_FROM = 0.9;
 const RIVER_SILT_TO = 1.9;
 const RIVER_SILT_PATCH_WAVELENGTH = 7;
@@ -135,11 +139,33 @@ const RIVER_SILT_PATCH_LO = 0.5;
 const RIVER_SILT_PATCH_HI = 0.78;
 const RIVER_SILT_LEE = 0.65;
 const RIVER_ESTUARY_SILT = 0.55;
+const RIVER_LIP_LO = 0.02;
+const RIVER_LIP_RAG = 0.6;
+const RIVER_LIP_RAG_BAR = 0.18;
+const RIVER_LIP_FINE_WAVELENGTH = 2.6;
+const RIVER_LIP_FINE = 0.4;
+const RIVER_LIP_FADE = 0.2;
+const RIVER_LIP_WAVELENGTH = 9;
+const RIVER_LIP_SALT = 0x6c41;
 const RIVER_INNER_LO = 0.15;
 const RIVER_INNER_HI = 0.7;
+const RIVER_BAR_PALE = 0.4;
+const RIVER_BAR_LO = 0.5;
+const RIVER_BAR_HI = 0.95;
+const RIVER_DRY_GRAVEL_RISE = 1.3;
+const RIVER_GRAVEL_MOTTLE_WAVELENGTH = 3.2;
+const RIVER_GRAVEL_MOTTLE = 0.3;
+const RIVER_SPARSE_WAVELENGTH = 5.5;
+const RIVER_SPARSE_LO = 0.55;
+const RIVER_SPARSE_HI = 0.8;
+const RIVER_SPARSE_RISE_LO = 0.7;
+const RIVER_SPARSE_RISE_HI = 1.8;
+const BANK_SOIL: Rgb = { r: 0.052, g: 0.04, b: 0.03 };
+const BANK_SOIL_LIGHT: Rgb = { r: 0.08, g: 0.062, b: 0.045 };
 const COBBLE_WET: Rgb = { r: 0.105, g: 0.1, b: 0.088 };
 const COBBLE_WET_LIGHT: Rgb = { r: 0.165, g: 0.155, b: 0.135 };
 const SILT_BED: Rgb = { r: 0.15, g: 0.123, b: 0.088 };
+const GRAVEL_DRY: Rgb = { r: 0.33, g: 0.31, b: 0.27 };
 const PEBBLE_WET: Rgb = { r: 0.26, g: 0.24, b: 0.21 };
 const COVE_WET_TOP = 1.5;
 /** A lake's bed: silt under murky water, with dark patches of sunken wood
@@ -299,9 +325,43 @@ export function classifySurface(
   // A valley's river and an estuary's floor under the sea (`waterGround.ts`): the bed, the wet band and the bank, by the ground's height over the water's level and the cut's shares.
   if (water.over !== undefined) {
     const over = water.over;
+    const cut = water.river ?? 0;
     const inner = water.inner ?? 0;
     const innerK = smoothstep(RIVER_INNER_LO, RIVER_INNER_HI, inner);
+    // The wet band's top: its width is a noise along the bank of a few metres' wavelength.
+    const band = valueNoise2(x / RIVER_BAND_WAVELENGTH, z / RIVER_BAND_WAVELENGTH, seed ^ RIVER_BAND_SALT);
+    const wetTop = RIVER_WET_BAND * (RIVER_BAND_VARY + (2 - RIVER_BAND_VARY) * band);
     const underK = 1 - smoothstep(RIVER_UNDER_LO, RIVER_UNDER_HI, over);
+    const wetK = 1 - smoothstep(0, wetTop, over);
+    // The bank: the cut's share down from its top, the grass taking it by a ragged threshold (tongues of grass run down a cut bank; a bar's side keeps its gravel to the top), and sparse tufts of grass through a bar's upper gravel.
+    let bankK = 0;
+    if (cut > 0) {
+      const rag = RIVER_LIP_RAG + (RIVER_LIP_RAG_BAR - RIVER_LIP_RAG) * innerK;
+      const lipNoise = (1 - RIVER_LIP_FINE) * valueNoise2(x / RIVER_LIP_WAVELENGTH, z / RIVER_LIP_WAVELENGTH, seed ^ RIVER_LIP_SALT) + RIVER_LIP_FINE * valueNoise2(x / RIVER_LIP_FINE_WAVELENGTH, z / RIVER_LIP_FINE_WAVELENGTH, seed ^ RIVER_LIP_SALT ^ 0x17);
+      const lip = RIVER_LIP_LO + rag * lipNoise;
+      bankK = smoothstep(lip, lip + RIVER_LIP_FADE, cut);
+    }
+    if (bankK > 0) {
+      // Dark bare soil (the forest floor's layer, of roots' colour) where the bank is cut; a bar's side is wet cobble at the water grading to pale dry gravel over about a metre and a bit, mottled.
+      const soil = mixRgb(BANK_SOIL, BANK_SOIL_LIGHT, ground);
+      const gravelRise = smoothstep(wetTop, wetTop + RIVER_DRY_GRAVEL_RISE, over);
+      const mottle = valueNoise2(x / RIVER_GRAVEL_MOTTLE_WAVELENGTH, z / RIVER_GRAVEL_MOTTLE_WAVELENGTH, seed ^ RIVER_BAND_SALT ^ 0x4d);
+      const dry = mixRgb(GRAVEL_DRY, { r: GRAVEL_DRY.r * (1 - RIVER_GRAVEL_MOTTLE), g: GRAVEL_DRY.g * (1 - RIVER_GRAVEL_MOTTLE), b: GRAVEL_DRY.b * (1 - RIVER_GRAVEL_MOTTLE) }, mottle);
+      const barBank = mixRgb(mixRgb(COBBLE_WET, COBBLE_WET_LIGHT, ground), dry, gravelRise);
+      const bankColour = mixRgb(soil, barBank, innerK);
+      const bankW = mixW(W_FLOOR, W_PEBBLE, innerK);
+      const sparse = innerK * smoothstep(RIVER_SPARSE_LO, RIVER_SPARSE_HI, valueNoise2(x / RIVER_SPARSE_WAVELENGTH, z / RIVER_SPARSE_WAVELENGTH, seed ^ RIVER_LIP_SALT ^ 0x5b)) * smoothstep(RIVER_SPARSE_RISE_LO, RIVER_SPARSE_RISE_HI, over);
+      const kept = bankK * (1 - sparse);
+      colour = mixRgb(colour, bankColour, kept);
+      w = mixW(w, bankW, kept);
+      // Only the crest of a bar is the pale pebble (its share runs wide over a bend's inside bank).
+      const bar = RIVER_BAR_PALE * smoothstep(RIVER_BAR_LO, RIVER_BAR_HI, water.gravel ?? 0) * (1 - wetK) * kept;
+      colour = mixRgb(colour, PEBBLE, bar);
+      w = mixW(w, W_PEBBLE, bar);
+      // The wet band: darker, wetter ground.
+      const darkK = wetK * bankK;
+      colour = mixRgb(colour, { r: colour.r * RIVER_WET_DARK, g: colour.g * RIVER_WET_DARK, b: colour.b * RIVER_WET_DARK }, darkK);
+    }
     if (underK > 0) {
       // The bed: wet cobbles and gravel (the pebble layer, dark), silt and sand where the water is deep and behind a bar.
       const deep = smoothstep(RIVER_SILT_FROM, RIVER_SILT_TO, -over);
