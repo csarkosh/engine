@@ -44,7 +44,7 @@ import { NO_FEATURE_MASK, type FeatureMask } from "./features.js";
 import { beachTunables, resolveShape } from "./beach.js";
 import { bayMaskInto, BAY, beachShapeInto, SHAPE_HI, SHAPE_LO, SHAPED } from "./beachShape.js";
 import {
-  BASIN_RUN, CHANNEL_FLAT, CHANNEL_REACH, LOOK, LOOK_LIFT, LOOK_MASK, LOOK_STAMP, ROAD, ROADED, PADDED, PAD_REACH, PAD_WEST, padInto, roadInto, roadStageInto, GROUND_IN, valleyLazyInto, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, lookInto, lookMaskInto, makeValley, riverPointInto, riverProfileInto, riverReachesIn, estuaryProfileInto, riverEdgeAt, ESTUARY, RIVER_POINT, RIVER_PROFILE, type RiverReach, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
+  BASIN_RUN, CHANNEL_FLAT, CHANNEL_REACH, LOOK, LOOK_LIFT, LOOK_MASK, LOOK_STAMP, ROAD, ROADED, PADDED, PAD_REACH, PAD_WEST, padInto, roadInto, roadStageInto, GROUND_IN, valleyLazyInto, valleyMisses, valleyQuiet, padOutside, RAISED, UNFILLED, findSpan, fillRemovalInto, gradeRaiseInto, lookInto, lookMaskInto, makeValley, riverPointInto, riverProfileInto, riverReachesIn, estuaryProfileInto, riverEdgeAt, ESTUARY, RIVER_POINT, RIVER_PROFILE, type RiverReach, resolveValleys, valleyIndexOf, valleyInto, valleyTunables, valleyZOf, VALLEYED,
   type ResolvedValleys, type Valley, type ValleyOptions,
 } from "./valleys.js";
 import { MOUTH_HALF } from "./valleyCalm.js";
@@ -779,7 +779,7 @@ const KEPT = {
   coastlineX: 0, dDz: 0, blendEnd: 0, blendEndDz: 0, roadBlendEnd: 0, roadBlendEndDz: 0, dr: 0, drDz: 0,
 };
 /** The grade line's height and slope at the last `(seed, z)` asked. */
-const KEPT_GRADE = { seed: NaN, z: NaN, h: 0, dz: 0 };
+const KEPT_GRADE = { seed: NaN, z: NaN, h: 0, dz: 0, raised: 0, rh: 0, rdz: 0 };
 const ROW_COUNTS = { frames: 0, grades: 0, valleys: 0 };
 
 /**
@@ -827,7 +827,14 @@ function frameFor(seed: number, z: number): void {
  * it is raised to the deck: the lattice's own line (the one the copy keeps) is read first, and never sees the valley.
  */
 function gradeFor(seed: number, z: number): void {
-  const valley = valleyNear(seed, z);
+  gradeForIn(seed, z, valleyNear(seed, z));
+}
+
+/**
+ * `gradeFor` for a caller that holds the valley `valleyNear` answered for `z` (or null): the sample asks it for the grade twice (the pad's and the corridor's), and a valley's raise of the line is made once for the `(seed, z)`,
+ * kept with the line (`KEPT_GRADE.raised`: 0 not made yet, 1 raised, 2 the line's own): a pure function of the line and the valley, which the same `(seed, z)` always has.
+ */
+function gradeForIn(seed: number, z: number, valley: Valley | null): void {
   if (sameKey(KEPT_GRADE.seed, seed) && sameKey(KEPT_GRADE.z, z)) {
     GRADE.h = KEPT_GRADE.h;
     GRADE.dz = KEPT_GRADE.dz;
@@ -839,10 +846,22 @@ function gradeFor(seed: number, z: number): void {
     KEPT_GRADE.z = z;
     KEPT_GRADE.h = GRADE.h;
     KEPT_GRADE.dz = GRADE.dz;
+    KEPT_GRADE.raised = 0;
   }
-  if (valley !== null && gradeRaiseInto(valley, z, GRADE.h, GRADE.dz)) {
-    GRADE.h = RAISED.h;
-    GRADE.dz = RAISED.dz;
+  if (valley !== null) {
+    if (KEPT_GRADE.raised === 0) {
+      if (gradeRaiseInto(valley, z, GRADE.h, GRADE.dz)) {
+        KEPT_GRADE.raised = 1;
+        KEPT_GRADE.rh = RAISED.h;
+        KEPT_GRADE.rdz = RAISED.dz;
+      } else {
+        KEPT_GRADE.raised = 2;
+      }
+    }
+    if (KEPT_GRADE.raised === 1) {
+      GRADE.h = KEPT_GRADE.rh;
+      GRADE.dz = KEPT_GRADE.rdz;
+    }
   }
 }
 
@@ -1290,7 +1309,7 @@ export function groundBeforeValleyAt(seed: number, x: number, z: number): Terrai
  */
 function corridorOver(seed: number, valley: Valley | null, z: number, u: number, uDz: number, h: number, dx: number, dz: number): boolean {
   if (Math.abs(u) >= ROAD_CORRIDOR_HALF) return false;
-  gradeFor(seed, z);
+  gradeForIn(seed, z, valley);
   if (!corridorInto(u, uDz, GRADE.h, GRADE.dz, h, dx, dz)) return false;
   if (valley !== null && fillRemovalInto(valley, z, CORRIDOR.h, CORRIDOR.dx, CORRIDOR.dz, h, dx, dz)) {
     CORRIDOR.h = UNFILLED.h;
@@ -1303,7 +1322,7 @@ function corridorOver(seed: number, valley: Valley | null, z: number, u: number,
 /** The valleys made, per seed and index: pure functions of the seed and the place, so a cache is bit-transparent. A place registers once a thread. */
 const VALLEY_RECORDS = new Map<number, Map<number, Valley>>();
 /** The valley index asked for last (with its mouth's z and, once a point has been inside its reach, its record), and the answer for the last `(seed, z)`: a row of points at one z asks once. */
-const NEAR = { seed: NaN, z: NaN, rec: null as Valley | null, kSeed: NaN, k: NaN, kZ: 0, kRec: null as Valley | null };
+const NEAR = { seed: NaN, z: NaN, rec: null as Valley | null, kSeed: NaN, k: NaN, kZ: 0, kRec: null as Valley | null, gapSeed: NaN, gapLo: 0, gapHi: 0, inLo: 0, inHi: 0 };
 
 /** The valley being made, by seed and index: a record asked for again while it is being made means a hook of the place reached the sample. */
 const BUILDING = { seed: NaN, k: NaN };
@@ -1386,6 +1405,10 @@ function valleyRecord(seed: number, k: number, options: ResolvedValleys): Valley
 function valleyNear(seed: number, z: number): Valley | null {
   const options = valleyOptions;
   if (options === null) return null;
+  // Between two valleys' reaches (the stretch of z the last miss was in, a metre inside each bound): none, by two comparisons.
+  if (z > NEAR.gapLo && z < NEAR.gapHi && NEAR.gapSeed === seed) return null;
+  // Inside the reach of the valley made last (a metre in from its edges): that valley.
+  if (z > NEAR.inLo && z < NEAR.inHi && NEAR.kSeed === seed) return NEAR.kRec;
   if (sameKey(NEAR.seed, seed) && sameKey(NEAR.z, z)) return NEAR.rec;
   const k = valleyIndexOf(z, options.spacing);
   if (!sameKey(NEAR.kSeed, seed) || NEAR.k !== k) {
@@ -1393,11 +1416,25 @@ function valleyNear(seed: number, z: number): Valley | null {
     NEAR.kSeed = seed;
     NEAR.k = k;
     NEAR.kRec = null;
+    NEAR.inLo = 0;
+    NEAR.inHi = 0;
   }
   let near: Valley | null = null;
   if (Math.abs(z - NEAR.kZ) < options.reach) {
     if (NEAR.kRec === null) NEAR.kRec = valleyRecord(seed, k, options);
     near = NEAR.kRec;
+    NEAR.inLo = NEAR.kZ - options.reach + 1;
+    NEAR.inHi = NEAR.kZ + options.reach - 1;
+  } else {
+    // Outside this valley's reach and still in the cell it is the nearest valley of: the part of the cell beyond the reach on z's side, a metre in from the reach's edge and the cell's.
+    NEAR.gapSeed = seed;
+    if (z > NEAR.kZ) {
+      NEAR.gapLo = NEAR.kZ + options.reach + 1;
+      NEAR.gapHi = (k + 0.5) * options.spacing - 1;
+    } else {
+      NEAR.gapLo = (k - 0.5) * options.spacing + 1;
+      NEAR.gapHi = NEAR.kZ - options.reach - 1;
+    }
   }
   NEAR.seed = seed;
   NEAR.z = z;
@@ -1421,11 +1458,14 @@ function askGround(): void {
 }
 
 function olympicSample(seed: number, x: number, z: number): TerrainSample {
-  const valley = valleyNear(seed, z);
+  const near = valleyNear(seed, z);
+  // A point of the highway in a valley's reach that none of the valley's stages can touch (`valleyQuiet`) is the coast's own, as with no valley.
+  const valley = near !== null && valleyQuiet(near, x, z) ? null : near;
   let sH: number;
   let sDx: number;
   let sDz: number;
-  if (valley === null) {
+  if (valley === null || valleyMisses(valley, x, z)) {
+    // No valley, or one whose stage certainly leaves the point alone (`valleyMisses`: nearly every point of the highway inside a valley's reach): the coast's own ground, as it is made with none.
     groundBeforeValleyInto(seed, x, z);
     sH = PRE.h;
     sDx = PRE.dx;
@@ -1460,8 +1500,8 @@ function olympicSample(seed: number, x: number, z: number): TerrainSample {
     sDz = placed.dz;
   }
   // The pad of the bend where the road inland leaves the highway: the hill between the two roads cut to a cone at their grade, under both corridors.
-  if (valley !== null && u < PAD_REACH && u > -PAD_WEST) {
-    gradeFor(seed, z);
+  if (valley !== null && u < PAD_REACH && u > -PAD_WEST && !padOutside(valley, x, z)) {
+    gradeForIn(seed, z, valley);
     if (padInto(valley, x, z, u, uDz, GRADE.h, GRADE.dz, sH, sDx, sDz)) {
       sH = PADDED.h;
       sDx = PADDED.dx;
@@ -1848,4 +1888,7 @@ export function registerOlympic(place: CoastOverlay | null): void {
   LOOKED.seed = NaN;
   NEAR.seed = NaN;
   NEAR.kSeed = NaN;
+  NEAR.gapSeed = NaN;
+  NEAR.inLo = 0;
+  NEAR.inHi = 0;
 }

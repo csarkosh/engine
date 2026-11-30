@@ -763,6 +763,13 @@ export type Valley = {
   /** The band of z outside which neither the pad nor the road inland's corridor can reach, for `s` up to `PAD_WINDOW_S` m past the road's start (`padWindowOf`); NaN until first asked. */
   padZ0: number;
   padZ1: number;
+  /**
+   * Where the coast highway's ground is the coast's own, whole: for `s` under `quietS` and `z` outside `[quietZ0, quietZ1]` the valley's stage, the pad, the grade's raise, the bridge's fill and the road inland all answer false (`valleyQuiet`).
+   * NaN until first asked (`quietBoundsOf`); `quietS` is -Infinity where there is no such place.
+   */
+  quietS: number;
+  quietZ0: number;
+  quietZ1: number;
 };
 
 /**
@@ -801,6 +808,9 @@ export function makeValley(seed: number, k: number, z: number, cx: number, sb: n
     river: newRiverBook(),
     span: null,
     padZ0: NaN,
+    quietS: NaN,
+    quietZ0: NaN,
+    quietZ1: NaN,
     padZ1: NaN,
   };
 }
@@ -2204,6 +2214,71 @@ function reachAt(v: Valley, s: number): number {
 }
 
 /**
+ * An upper bound of `reachAt` at every `s` up to `NARROWS_HALF` m inland of the highway (no basin, the floor's weight along the axis still 0, so its half-width is the narrows'), with a
+ * little to spare. It is a number, not a function of `s`: a point farther from the axis than this is untouched along the whole narrows, and the sample that stands there asks nothing more.
+ */
+const REACH_NARROWS = Math.max(MOUTH_FORMS_REACH, CHANNEL_REACH * (1 + BANK_CHANNEL), WF_N + WS_BASE + WS_PER_WF * WF_N) + 1;
+
+/**
+ * The place `valleyQuiet` answers for, made once a valley, when first asked: the stretch of `s` where every one of the sample's valley stages is out by a test of `s` and `z` alone (the stage's narrows bound, the pad's and the road's band
+ * of z, the grade's bump and the fill's window), and the hull of the z each of them leaves open. Each bound is the very number the stage tests against, so that outside the hull the answers are the stages' own.
+ */
+function quietBoundsOf(v: Valley): void {
+  const span = v.span;
+  if (span === null) {
+    v.quietS = -Infinity;
+    v.quietZ0 = 0;
+    v.quietZ1 = 0;
+    return;
+  }
+  if (Number.isNaN(v.padZ0)) padWindowOf(v);
+  const s0 = (v.side > 0 ? span.xB : span.xA) - v.cx;
+  let sMax = Math.min(v.sb + NARROWS_HALF, s0 + PAD_WINDOW_S, v.sb + v.le - RIVER_CUT_FROM - 1);
+  if (v.wobble !== 0 && v.calm < sMax) sMax = v.calm;
+  v.quietZ0 = Math.min(v.Z - REACH_NARROWS, v.padZ0, span.zA - GRADE_BUMP_REACH) - 1;
+  v.quietZ1 = Math.max(v.Z + REACH_NARROWS, v.padZ1, span.zB + GRADE_BUMP_REACH) + 1;
+  v.quietS = sMax;
+}
+
+/**
+ * Whether the whole of the valley's part of a sample (its stage, the pad, the grade's raise, the bridge's fill, the road inland) certainly leaves (x, z) alone, by two comparisons: along the coast highway's narrows and short of the road
+ * inland's start window, outside the band of z any of them can reach. Nearly every point of the highway inside a valley's reach is, and the sample then goes on as the coast's own, as if no valley reached it. Where it answers false
+ * the stages decide each for itself. Off with the early exits (`valleyEarlyExits`), which it is one of.
+ */
+export function valleyQuiet(v: Valley, x: number, z: number): boolean {
+  if (!earlyExits) return false;
+  if (Number.isNaN(v.quietS)) quietBoundsOf(v);
+  return x - v.cx < v.quietS && (z < v.quietZ0 || z > v.quietZ1);
+}
+
+/**
+ * Whether the valley's stage (`valleyStageInto`) certainly answers false at (x, z) and touches nothing, found without the stage's own work: no frame table slot, no register. It is the stage's own first exits, in the same order
+ * and with the same numbers, where the axis is a number held (`s` within `calm` of the coast line, or no wobble) and the river's bed is not yet read (`s` short of `RIVER_CUT_FROM` before the head of tide): a sample
+ * far from the valley's footprint (nearly every point of a coast highway inside a valley's reach, which is wider than the valley is at the highway) asks it, and the answer false sends it down the coast's own way.
+ * Where it answers false the stage may still answer false (the axis is wobbling, the point is inside the bound): the stage then decides, so that the answer is the stage's to the bit.
+ */
+export function valleyMisses(v: Valley, x: number, z: number): boolean {
+  const s = x - v.cx;
+  if (s <= -CHANNEL_SEA) return true;
+  if (!earlyExits || s >= v.sb + v.le - RIVER_CUT_FROM || (s > v.calm && v.wobble !== 0)) return false;
+  const vv = z - v.Z;
+  const av = vv < 0 ? -vv : vv;
+  if (av >= WF_MAX + WS_MAX) return true;
+  if (s - v.sb <= NARROWS_HALF) {
+    if (av >= REACH_NARROWS) return true;
+  }
+  // `reachAt` is never under the dredged channel's reach: inside it the stage goes on.
+  if (av < CHANNEL_REACH) return false;
+  const reach = reachAt(v, s);
+  // The stage asks the same number if it goes on.
+  MISSED.v = v;
+  MISSED.s = s;
+  MISSED.reach = reach;
+  return av >= reach;
+}
+const MISSED = { v: null as Valley | null, s: NaN, reach: 0 };
+
+/**
  * The valley's stage of the sample: the ground (`bh`, `bdx`, `bdz`, the coast's with the beach's relief and before the place's own shape)
  * with the valley laid over it, at (x, z), whose own coast distance is `d` (and `dDz` its slope in z). Returns false, writing nothing,
  * where the valley does not reach the point; true after leaving the ground in `VALLEYED`.
@@ -2247,7 +2322,7 @@ function valleyStageInto(v: Valley, x: number, z: number, d: number, dDz: number
   const av = vv < 0 ? -vv : vv;
   if (av >= WF_MAX + WS_MAX) return false;
   // Short of the river's cut, how far from the axis anything of the valley reaches at this `s` is two windows and a few constants (no noise, no floor height, no banks): beyond it the stage touches nothing.
-  if (earlyExits && s < v.sb + v.le - RIVER_CUT_FROM && av >= reachAt(v, s)) return false;
+  if (earlyExits && s < v.sb + v.le - RIVER_CUT_FROM && av >= (MISSED.v === v && MISSED.s === s ? MISSED.reach : reachAt(v, s))) return false;
   const sg = vv < 0 ? -1 : 1;
   // d|v|/dx = -sg * a', d|v|/dz = sg.
   const avDx = -sg * aD;
@@ -2973,6 +3048,23 @@ function padWindowOf(v: Valley): void {
 }
 
 /**
+ * Whether `padInto` certainly answers false at (x, z) from its own first exits (no span, short of the pad's back reach, outside the band of z the road's centre and the pad's reach make), without a register or the grade: nearly every point of the highway is. Where it answers false the pad decides.
+ */
+export function padOutside(v: Valley, x: number, z: number): boolean {
+  const span = v.span;
+  if (span === null) return true;
+  const s = x - v.cx;
+  const s0 = (v.side > 0 ? span.xB : span.xA) - v.cx;
+  if (s < s0 - PAD_BACK) return true;
+  if (earlyExits && s <= s0 + PAD_WINDOW_S) {
+    if (Number.isNaN(v.padZ0)) padWindowOf(v);
+    if (z < v.padZ0 || z > v.padZ1) return true;
+  }
+  return false;
+}
+
+
+/**
  * The pad of the bend where the road inland leaves the coast highway, laid over the ground `(h, dx, dz)` before either road's corridor: the ground is cut down to a cone (`PAD_SLOPE` m across for each metre of
  * rise) standing on the roads' mean grade, rising from `PAD_FLAT` m out of the farther of the two roads' centre lines (a softened max of their perpendicular distances, so it is nowhere near both and
  * the pad is local to the bend by itself), and left alone where it is above the ground (a soft minimum, C2); the cut fades out between `PAD_FADE_LO` and `PAD_FADE_HI` m from the farther road, so a hill is cut and a valley's wall is not. `uH`, `uHDz` and `gH`, `gHDz` are the highway's frame and grade at `z`. The road inland's centre line
@@ -3007,8 +3099,10 @@ export function padInto(v: Valley, x: number, z: number, uH: number, uHDz: numbe
     const e = s - s0;
     m = ROAD.zcD; zcDD = 0; zc = ROAD.zc + m * e; g = ROAD.g + ROAD.gD * e; gD = ROAD.gD;
   }
-  const q = 1 / Math.sqrt(1 + m * m);
   const w = z - zc;
+  // `far` is never under the road's own perpendicular distance, `|w| / sqrt(1 + m^2)` (less than a metre's rounding): from `PAD_FADE_HI` + 1 m of it the pad is out, found without the roots.
+  if (w * w >= (PAD_FADE_HI + 1) * (PAD_FADE_HI + 1) * (1 + m * m)) return false;
+  const q = 1 / Math.sqrt(1 + m * m);
   const uI = w * q;
   const uIDx = -m * q - w * m * zcDD * q * q * q;
   const dH = Math.sqrt(uH * uH + 1);
@@ -3121,6 +3215,8 @@ export const RAISED = { h: 0, dz: 0 };
 export function gradeRaiseInto(v: Valley, z: number, gh: number, gdz: number): boolean {
   const span = v.span;
   if (span === null) return false;
+  // Beyond the bump's reach of the span (the rising window 0 short of it, the falling window 1 past it) `b` is 0 and the line is the lattice's own: nearly every sample of the coast.
+  if (z <= span.zA - GRADE_BUMP_REACH || z >= span.zB + GRADE_BUMP_REACH) return false;
   smootherstepInto(span.zA - GRADE_BUMP_REACH, span.zA, z);
   const rise = STEP.v;
   const riseD = STEP.d;
@@ -3149,6 +3245,8 @@ export const UNFILLED = { h: 0, dx: 0, dz: 0 };
 export function fillRemovalInto(v: Valley, z: number, ch: number, cdx: number, cdz: number, h: number, dx: number, dz: number): boolean {
   const span = v.span;
   if (span === null) return false;
+  // Short of the span's first window or past its last the weight is 0, as it is where `wr` is.
+  if (z <= span.zA || z >= span.zB) return false;
   smootherstepInto(span.zA, span.zA + FILL_EDGE, z);
   const rise = STEP.v;
   const riseD = STEP.d;
