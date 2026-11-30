@@ -97,5 +97,21 @@ describe("what the ground cover costs on a valley's floor", () => {
     }
     if (process.env.VALLEY_CLUTTER_OUT !== undefined) writeFileSync(process.env.VALLEY_CLUTTER_OUT, JSON.stringify(table, null, 1));
     expect(Object.keys(table).length).toBe(STRETCHES.length * NAMES.length);
+    // What is asked of a cell, in all classes. Before the round (2026-11-30): 3.3 feature masks a cell with 11.8 value noises, the mountain field at every cell.
+    for (const from of STRETCHES) {
+      const all = { on: zero(), off: zero() };
+      for (const name of NAMES) for (const side of ["on", "off"] as const) for (const k of Object.keys(all[side]) as (keyof Totals)[]) all[side][k] += ((table[`${from}.${name}`] as Record<string, Totals>)[side] as Totals)[k];
+      const cells = all.on.cells;
+      // The value noises of the mask (a value noise is four corners): under 2 a cell, with the corners of the last cell kept.
+      expect(all.on.valueNoises + all.on.corners / 4).toBeLessThan(2 * cells);
+      // One read of the valley a cell (the paint's), and the mask asked as often as before but answered from the last place's.
+      expect(all.on.look).toBeLessThanOrEqual(cells);
+      // The evaluations of the sample and the gates: far under the plain coast's on the floor, 1.25 of it at the estuary's stretch, where the ground is kept.
+      expect(all.on.octaves / all.off.octaves).toBeLessThan(from === 1000 ? 1.25 : from === 3000 ? 0.62 : 0.4);
+      // The instances found: more where the flats are (the estuary has grass where the coast has beach), fewer up the valley.
+      expect(all.on.instances / all.off.instances).toBeLessThan(from === 1000 ? 1.6 : from === 3000 ? 1.25 : 1);
+      expect(all.on.grounded).toBeLessThanOrEqual(all.on.samples);
+      if (from === 6000) expect(all.on.grounded / all.on.samples).toBeLessThan(0.1);
+    }
   }, timeLimit(600_000));
 });

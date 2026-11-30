@@ -148,9 +148,6 @@ const summary = (rows: Map<Region, Row>): Record<string, unknown> => {
   return out;
 };
 
-/** Evaluations of a sample: gradient octaves and 1-D line noises (two hashes), each counted as one. */
-const evaluations = (r: { onOct: number; lines: number }): number => r.onOct + r.lines;
-
 /** The routes' own totals, and by 500 m stretch: the counts the drive's rows carry (`tools/frame-budget/valley-route-counts.json`). */
 function routeCounts(name: string): { on: Record<string, unknown>; off: Record<string, unknown>; evaluationsOnOverOff: number } {
   const pts = routePoints(name, 2);
