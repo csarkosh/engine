@@ -77,10 +77,12 @@ The palette is the post chain's grade's, on the medium and high tiers; the low t
 instead, with the weather's curves, the vignette and the dither, and wears no palette. A game can give `paletteOnLow: true` to have the palette
 there too: the palette the chain's grade would wear that frame (its `palette`, its `grades` by the hour, `setPalette`'s fades, a flash of lightning)
 is laid on in every material's grade on that tier with the chain's arithmetic (the band tints, the saturation, the contrast round the pivot, the lift,
-`keepWarm` and `warmSaturation`), after the tone map and before the weather's curves; not the strokes, the halation or the lens, which stay the chain's.
+`keepWarm` and `warmSaturation`), after the tone map and the display's contrast and before the weather's curves; not the strokes, the halation or the
+lens, which stay the chain's, and not the shades' mask, whose colour is data the veil reads, which the chain never paints either.
 It is chosen when the renderer is made: the frame's block carries the palette's six vectors only for such a look, and a look that does not give it
 has the engine's own shader text, uniforms and block, and pays nothing. A look that gives it pays, on that tier, about a hundred arithmetic instructions
-a fragment and no texture read. The low tier still tone-maps with Khronos PBR Neutral where the chain uses AgX, so its picture under the palette is
+a fragment, three square roots and no other transcendental, and no texture read: the way to linear light and back is a square and a root (a gamma of
+2 for the display's 2.2), within about 6 levels of an 8-bit channel of the chain's step on the same colour. The low tier still tone-maps with Khronos PBR Neutral where the chain uses AgX, so its picture under the palette is
 close to the chain's, not the same.
 It is a `Partial<GameLook>` (`src/game/gameLook.ts`): what a game leaves out is the engine's own, so a
 game that gives none renders as the engine always has.

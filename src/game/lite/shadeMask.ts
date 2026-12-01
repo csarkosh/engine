@@ -71,9 +71,9 @@ import {
   SHADE_SMOKE_FEET, SHADE_SMOKE_FRAY, SHADE_SMOKE_RISE, SHADE_SMOKE_SCALE, SHADE_SMOKE_SOFT, SHADE_SMOKE_SWELL_M, shadeMaskColour, shadeMaskSize,
 } from "../shadeMaskParams.js";
 import type { CameraAxes, CameraPose } from "./cameraPose.js";
-import { DISPLAY_CURVE_WGSL, materialGradeWgsl } from "./displayCurve.js";
+import { DISPLAY_CURVE_WGSL, MATERIAL_GRADE_WGSL } from "./displayCurve.js";
 import { wgslFloat } from "./forestPlugins.js";
-import { FRAME_BLOCK, FRAME_CONTRAST_NAME, FRAME_EXPOSURE_NAME, SHADE_SMOKE_TIME_NAME, blockCarriesPalette } from "./frameBlock.js";
+import { FRAME_BLOCK, FRAME_CONTRAST_NAME, FRAME_EXPOSURE_NAME, SHADE_SMOKE_TIME_NAME } from "./frameBlock.js";
 import smokeNoiseSource from "../shaders/shadeMask/smokeNoise.wgsl?raw";
 import smokeVertexSource from "../shaders/shadeMask/smokeVertex.wgsl?raw";
 import smokeFragmentSource from "../shaders/shadeMask/smokeFragment.wgsl?raw";
@@ -110,21 +110,19 @@ export function shadeMaskFragmentWgsl(linear: boolean): string {
 }
 
 /**
- * The mask's material's plugin: the smoke at its points, the figure's own values an instance's, the clock the frame's block's. Graded
- * with the look's palette where there is no chain and the block carries one (`blockCarriesPalette`, `GameLook.paletteOnLow`); where it
- * carries none, the text and the defines are as they were.
+ * The mask's material's plugin: the smoke at its points, the figure's own values an instance's, the clock the frame's block's. It is
+ * never given a look's palette (`GameLook.paletteOnLow`), whatever the block carries: its colour is data the veil reads (the shade's
+ * strength, how far gone it is, the real thing), which the chain never paints either.
  */
 export function shadeMaskPlugin(shared: PluginUniformBlock, linear: boolean): MaterialPlugin {
-  const palette = blockCarriesPalette(shared);
-  if (linear && palette) throw new Error("the palette is laid on in a material only where no post chain grades the frame");
   return {
     name: "ShadeMask",
     priority: 990,
-    defines: { linear, ...(palette ? { palette } : {}) },
+    defines: { linear },
     getCustomCode: (stage) =>
       stage === "vertex"
         ? { CUSTOM_VERTEX_DEFINITIONS: SHADE_SMOKE_NOISE_WGSL, CUSTOM_VERTEX_MAIN_END: SHADE_SMOKE_VERTEX_WGSL }
-        : { CUSTOM_FRAGMENT_DEFINITIONS: `${SHADE_SMOKE_NOISE_WGSL}${linear ? "" : `${DISPLAY_CURVE_WGSL}${materialGradeWgsl(palette)}`}`, CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR: shadeMaskFragmentWgsl(linear) },
+        : { CUSTOM_FRAGMENT_DEFINITIONS: `${SHADE_SMOKE_NOISE_WGSL}${linear ? "" : `${DISPLAY_CURVE_WGSL}${MATERIAL_GRADE_WGSL}`}`, CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR: shadeMaskFragmentWgsl(linear) },
     getInstanceAttributes: () => [
       { name: "shadeLook", type: "vec4<f32>", format: "float32x4" as const, stride: SHADE_LOOK_FLOATS * 4, offset: 0 },
       { name: "shadeFeet", type: "vec4<f32>", format: "float32x4" as const, stride: SHADE_LOOK_FLOATS * 4, offset: 16 },

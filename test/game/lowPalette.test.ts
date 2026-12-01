@@ -65,6 +65,13 @@ const SPREAD: readonly Rgb[] = [
   { r: 0.85, g: 0.86, b: 0.88 }, { r: 0.3, g: 0.45, b: 0.7 }, { r: 0.12, g: 0.2, b: 0.06 }, { r: 0.8, g: 0.02, b: 0.02 }, { r: 0.6, g: 0.32, b: 0.34 },
 ];
 
+const clamp = (c: Rgb): Rgb => ({ r: Math.min(1, Math.max(0, c.r)), g: Math.min(1, Math.max(0, c.g)), b: Math.min(1, Math.max(0, c.b)) });
+/**
+ * The worst differences from the chain's exact step, in 8-bit levels, just above what the square and the root give (`gradePalette`) on
+ * `SPREAD` under oils, ash, amber and the title's teal: 6.01 (the teal's mid grey) and, for the red the frame has paled, 9.68 (the teal's).
+ */
+const OTHER_BOUND = 6.1;
+const PALED_BOUND = 9.8;
 const encode = (c: Rgb): Rgb => ({ r: Math.pow(c.r, 1 / 2.2), g: Math.pow(c.g, 1 / 2.2), b: Math.pow(c.b, 1 / 2.2) });
 const close = (a: Rgb, b: Rgb, digits = 12): void => {
   expect(a.r).toBeCloseTo(b.r, digits);
@@ -174,9 +181,10 @@ describe("the palette in the material path's grade", () => {
     expect(MATERIAL_PALETTE_WGSL).toContain(`const PALETTE_SATURATION_SCALE:f32=${SPLIT_TONE_SATURATION_SCALE};`);
   });
 
-  it("works in the chain's space: the shown colour taken to linear first and encoded again after, and reads no texture", () => {
-    expect(MATERIAL_PALETTE_WGSL).toContain("var c=pow(max(shown,vec3<f32>(0.0)),vec3<f32>(2.2));");
-    expect(MATERIAL_PALETTE_WGSL).toContain("return pow(clamp(c,vec3<f32>(0.0),vec3<f32>(1.0)),vec3<f32>(1.0/2.2));");
+  it("works near the chain's space at the weak tier's cost: the shown colour squared to linear first and its root taken after, no pow and no texture", () => {
+    expect(MATERIAL_PALETTE_WGSL).toContain("let shownNonNegative=max(shown,vec3<f32>(0.0));\n  var c=shownNonNegative*shownNonNegative;");
+    expect(MATERIAL_PALETTE_WGSL).toContain("return sqrt(clamp(c,vec3<f32>(0.0),vec3<f32>(1.0)));");
+    expect(MATERIAL_PALETTE_WGSL).not.toMatch(/\bpow\(|\bexp|\blog/);
     expect(MATERIAL_PALETTE_WGSL).not.toMatch(/texture/i);
   });
 
@@ -201,14 +209,32 @@ describe("the palette in the material path's grade", () => {
     expect(asked[first + names.length]?.name).toBe("wetSwash");
   });
 
-  it("matches its reference: the chain's step on the shown colour taken to linear", () => {
+  it("matches its reference: the chain's step on the shown colour squared, held to 0 to 1, and its root", () => {
+    const root = (c: Rgb): Rgb => ({ r: Math.sqrt(c.r), g: Math.sqrt(c.g), b: Math.sqrt(c.b) });
     for (const p of [PAINT_OILS, PAINT_ASH, PAINT_AMBER, TEAL]) {
       for (const c of SPREAD) {
-        const step = paintStep(c, p);
-        const clamped = { r: Math.min(1, Math.max(0, step.r)), g: Math.min(1, Math.max(0, step.g)), b: Math.min(1, Math.max(0, step.b)) };
-        close(materialPaintStep(encode(c), p), encode(clamped), 9);
+        const shown = encode(c);
+        const step = paintStep({ r: shown.r * shown.r, g: shown.g * shown.g, b: shown.b * shown.b }, p);
+        close(materialPaintStep(shown, p), root(clamp(step)), 12);
       }
     }
+  });
+
+  it("is within a few levels of the chain's exact step on the same colour, but a red the frame has paled", () => {
+    // The square and the root stand for the display's gamma of 2.2: on the same tone-mapped colour, the material path's result and
+    // the chain's (`encode(clamp(paintStep(x)))`) differ by at most these, in levels of an 8-bit channel.
+    const worst = { paled: 0, other: 0 };
+    for (const p of [PAINT_OILS, PAINT_ASH, PAINT_AMBER, TEAL]) {
+      SPREAD.forEach((c, i) => {
+        const ours = materialPaintStep(encode(c), p);
+        const chain = encode(clamp(paintStep(c, p)));
+        const levels = 255 * Math.max(Math.abs(ours.r - chain.r), Math.abs(ours.g - chain.g), Math.abs(ours.b - chain.b));
+        const which = i === SPREAD.length - 1 ? "paled" : "other";
+        worst[which] = Math.max(worst[which], levels);
+      });
+    }
+    expect(worst.other).toBeLessThan(OTHER_BOUND);
+    expect(worst.paled).toBeLessThan(PALED_BOUND);
   });
 
   it("packs this frame's palette into six vectors", () => {
@@ -250,22 +276,30 @@ describe("every material that grades on the tier with no post chain carries the 
     expect(fragmentCode(atmospherePlugin(emptyAtmosphereUniforms(), MAP, ASKED, false, false, false))).not.toContain("gradePalette");
   });
 
-  it("the sky's dome, the shades' mask and the hike's own stages (the mist, the motes, the rain, the splashes, the spray)", () => {
+  it("the sky's dome and the hike's own stages (the mist, the motes, the rain, the splashes, the spray)", () => {
     expect(SKY_DOME_WGSL.fragmentPalette).toContain(materialGradeWgsl(true));
     expect(SKY_DOME_WGSL.fragmentPalette.replace(materialGradeWgsl(true), MATERIAL_GRADE_WGSL)).toBe(SKY_DOME_WGSL.fragmentGraded);
-    const mask = shadeMaskPlugin(ASKED, false);
-    expect(JSON.stringify(mask.getCustomCode?.("fragment" as never))).toContain(JSON.stringify(MATERIAL_PALETTE_WGSL).slice(1, -1));
-    expect(mask.defines).toEqual({ linear: false, palette: true });
     expect(onColourPath(STAGE, false, true)).toContain(materialGradeWgsl(true));
     expect(onColourPath(STAGE, false, true).replace(materialGradeWgsl(true), MATERIAL_GRADE_WGSL)).toBe(onColourPath(STAGE, false));
     expect(() => onColourPath(STAGE, true, true)).toThrow(/chain/);
-    expect(() => shadeMaskPlugin(ASKED, true)).toThrow(/chain/);
     // Each of the hike's own stages asks the block it is handed.
     for (const stage of ["mistMeshes", "motes", "rain", "rainSplash", "surfSpray"]) {
       expect(sourceText(`game/lite/${stage}.ts`)).toMatch(/fragmentSource: stageReads\(onColourPath\([\w.]+, linear, blockCarriesPalette\(frame\)\), [A-Z]+_FRAME_READS\)/);
     }
     expect(sourceText("game/lite/skyDome.ts")).toContain("const palette = blockCarriesPalette(frame);");
     expect(sourceText("game/lite/skyDome.ts")).toContain("linear ? SKY_DOME_WGSL.fragmentLinear : palette ? SKY_DOME_WGSL.fragmentPalette : SKY_DOME_WGSL.fragmentGraded");
+  });
+
+  it("but not the shades' mask: its colour is data the veil reads (strength, how far gone, the real thing), which the chain never paints", () => {
+    const text = (shared: PluginUniformBlock): string => {
+      const mask = shadeMaskPlugin(shared, false);
+      return JSON.stringify({ c: mask.getCustomCode?.("fragment" as never), d: mask.defines });
+    };
+    expect(text(ASKED)).toBe(text(SHARED));
+    expect(sha(text(ASKED))).toBe(DIGESTS.mask);
+    expect(text(ASKED)).not.toContain("gradePalette");
+    // On a chain's tier the mask is handed on linear, as it always was, whatever the block.
+    expect(JSON.stringify(shadeMaskPlugin(ASKED, true).getCustomCode?.("fragment" as never))).not.toContain("gradeCurves");
   });
 
   it("is handed the one block by the renderer, laid out with the palette where the look asks, and the palette's fade", () => {

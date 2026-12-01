@@ -239,12 +239,14 @@ export function materialPaletteUniforms(p: PaintPalette, out: MaterialPaletteUni
 /**
  * The TS reference of the material path's `gradePalette` (`shaders/displayCurve/palette.wgsl`): `shown`, a colour as the display curve
  * leaves it (encoded, 0 to 1), taken to linear light, given the chain's paint step (`paintStep`), held to 0 to 1 and encoded again, so
- * the weather's curves after it read a colour of the range they always read.
+ * the weather's curves after it read a colour of the range they always read. The way to linear light and back is a square and a
+ * square root, a gamma of 2 for the display's 2.2: the low tier is the weak machines', and two `pow`s a fragment are twelve
+ * transcendentals there. On the same colour it is within a few 8-bit levels of the chain's exact step (`lowPalette.test.ts`).
  */
 export function materialPaintStep(shown: Rgb, p: PaintPalette): Rgb {
-  const decode = (x: number): number => Math.pow(Math.max(x, 0), 2.2);
+  const decode = (x: number): number => Math.max(x, 0) * Math.max(x, 0);
   const c = paintStep({ r: decode(shown.r), g: decode(shown.g), b: decode(shown.b) }, p);
-  const encode = (x: number): number => Math.pow(Math.min(Math.max(x, 0), 1), 1 / 2.2);
+  const encode = (x: number): number => Math.sqrt(Math.min(Math.max(x, 0), 1));
   return { r: encode(c.r), g: encode(c.g), b: encode(c.b) };
 }
 

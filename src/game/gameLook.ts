@@ -174,7 +174,9 @@ export type GameLook = {
    * Written into the materials' shader text when the renderer is made (the frame's block is laid out with the palette, and every
    * material that grades lays it on where its block carries it: `lite/frameBlock.ts`, `blockCarriesPalette`), so it is fixed for a
    * session, as the sand is. A look that asks pays, on that tier, the paint step's arithmetic in every fragment (about a hundred
-   * instructions, two of them a `pow` each way to linear light and back), and no texture read.
+   * vector instructions, three square roots and no other transcendental: the way to linear light and back is a square and a root, a
+   * gamma of 2, within about 6 levels of an 8-bit channel of the chain's), and no texture read. The shades' mask is never painted: its
+   * colour is data.
    */
   readonly paletteOnLow?: boolean;
 };

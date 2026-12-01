@@ -22,7 +22,8 @@ fn gradePalette(shown:vec3<f32>)->vec3<f32>{
   let paintKeepWarm=${gradeBlock}.gradePaintCurve.z;
   let paintWarmSaturation=${gradeBlock}.gradePaintCurve.w;
   let paintLift=${gradeBlock}.gradePaintLift.rgb;
-  var c=pow(max(shown,vec3<f32>(0.0)),vec3<f32>(2.2));
+  let shownNonNegative=max(shown,vec3<f32>(0.0));
+  var c=shownNonNegative*shownNonNegative;
   let l=paletteLuma(c);
   let shadowMask=1.0-smoothstep(0.0,0.35,l);
   let highlightMask=smoothstep(0.55,1.0,l);
@@ -38,5 +39,5 @@ fn gradePalette(shown:vec3<f32>)->vec3<f32>{
   c=clamp(c+(c-paintCurve.y)*(paintCurve.x-1.0)*paintLit*paintKept,vec3<f32>(0.0),vec3<f32>(1.0));
   c=paintLift+c*(1.0-paintLift);
   c=max(c+(c-vec3<f32>(paletteLuma(c)))*(paintWarmSaturation*warm),vec3<f32>(0.0));
-  return pow(clamp(c,vec3<f32>(0.0),vec3<f32>(1.0)),vec3<f32>(1.0/2.2));
+  return sqrt(clamp(c,vec3<f32>(0.0),vec3<f32>(1.0)));
 }
