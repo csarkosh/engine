@@ -29,8 +29,8 @@
  */
 import type { MaterialPlugin, PluginUniformBlock, Texture2D } from "@babylonjs/lite";
 import type { AtmosphereUniforms } from "../atmosphereParams.js";
-import { DISPLAY_ENCODE_WGSL, GRADE_BLOCK, MATERIAL_GRADE_WGSL } from "./displayCurve.js";
-import { frameReads } from "./frameBlock.js";
+import { DISPLAY_ENCODE_WGSL, GRADE_BLOCK, materialGradeWgsl } from "./displayCurve.js";
+import { blockCarriesPalette, frameReads } from "./frameBlock.js";
 import { uniformFields, writeUniforms } from "./pluginUniforms.js";
 import cloudFogSource from "../shaders/atmosphere/cloudFog.wgsl?raw";
 import fogSource from "../shaders/atmosphere/fog.wgsl?raw";
@@ -65,16 +65,21 @@ export const ATMOSPHERE_PRIORITY = 900;
  * ahead of the curves. `keep`: the share of the air laid over the
  * surface, 0 to 1 (a game's look thins the air over its sea alone:
  * `LookWater.haze`); absent or 1, all of it, and the text is as it was.
+ * Where `grade` and the frame's block carries a look's palette
+ * (`blockCarriesPalette`, `GameLook.paletteOnLow`), the palette is laid on
+ * in that grade (`materialGradeWgsl`); where it carries none, the text and
+ * the defines are as they were.
  */
 export function atmospherePlugin(
   uniforms: AtmosphereUniforms, cloudMap: Texture2D, shared?: PluginUniformBlock, cloud = true, grade = false, curve = false, keep?: number,
 ): MaterialPlugin {
   if (grade && shared === undefined) throw new Error("the material path's grade is read from the frame's block");
   if (curve && !grade) throw new Error("the display curve is laid on by the material path's grade");
+  const palette = grade && blockCarriesPalette(shared);
   const fog = "atmosphereFog(color,input.worldPos,scene.vEyePosition.xyz)";
   const thinned = keep !== undefined && keep !== 1;
   const fogged = thinned ? `mix(color,${fog},${keep.toFixed(4)})` : fog;
-  const definitions = `${shared === undefined ? atmWgsl(cloud) : frameReads(atmWgsl(cloud))}${grade ? MATERIAL_GRADE_WGSL : ""}${curve ? DISPLAY_ENCODE_WGSL : ""}`;
+  const definitions = `${shared === undefined ? atmWgsl(cloud) : frameReads(atmWgsl(cloud))}${grade ? materialGradeWgsl(palette) : ""}${curve ? DISPLAY_ENCODE_WGSL : ""}`;
   return {
     name: "Atmosphere",
     priority: ATMOSPHERE_PRIORITY,
@@ -107,6 +112,6 @@ export function atmospherePlugin(
       }
       : {}),
     // A material that marches no cloud is another program: the two are told apart.
-    defines: { cloud, grade, curve, ...(thinned ? { airKeep: keep } : {}) },
+    defines: { cloud, grade, curve, ...(thinned ? { airKeep: keep } : {}), ...(palette ? { palette } : {}) },
   };
 }

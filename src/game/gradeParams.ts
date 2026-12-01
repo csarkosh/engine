@@ -149,6 +149,50 @@ export function mixPalette(a: PaintPalette, b: PaintPalette, t: number): PaintPa
   };
 }
 
+const smoothstep = (edge0: number, edge1: number, x: number): number => {
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+};
+const luma = (c: Rgb): number => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+const mixRgb = (a: Rgb, b: Rgb, t: number): Rgb => ({ r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t });
+
+/** The grade's `gradeBand`: `c` pulled toward the band's tint times its own luminance, its saturation eased, by `mask`. */
+function paintBand(c: Rgb, mask: number, t: Tint): Rgb {
+  const l = luma(c);
+  const tinted = mixRgb(c, { r: t.r * l, g: t.g * l, b: t.b * l }, t.density * SPLIT_TONE_DENSITY_SCALE);
+  const g = luma(tinted);
+  const sat = mixRgb({ r: g, g, b: g }, tinted, 1 + t.saturation * SPLIT_TONE_SATURATION_SCALE);
+  return mixRgb(c, sat, mask);
+}
+
+/**
+ * The TS reference of the chain's paint step (`grade.fragment.wgsl`, from the luminance after the rods' blend to the warm colour's
+ * saturation): `c`, a tone-mapped colour in linear light, 0 to 1, under the palette `p`. The bands by the colour's luminance, each kept
+ * off a warm colour by `keepWarm`; the whole frame's saturation; the contrast round the pivot on the lit values; the lift; and the warm
+ * colour's saturation. The material path's grade lays the same on (`materialGrade.ts`, `materialPaintStep`).
+ */
+export function paintStep(c: Rgb, p: PaintPalette): Rgb {
+  const l = luma(c);
+  const shadowMask = 1 - smoothstep(0, 0.35, l);
+  const highlightMask = smoothstep(0.55, 1, l);
+  const midMask = 1 - shadowMask - highlightMask;
+  const warm = smoothstep(0.08, 0.45, c.r - Math.max(c.g, c.b));
+  const kept = 1 - (p.keepWarm ?? 0) * warm;
+  let v = paintBand(c, shadowMask * kept, p.shadows);
+  v = paintBand(v, midMask * kept, p.midtones);
+  v = paintBand(v, highlightMask * kept, p.highlights);
+  const grey = luma(v);
+  v = mixRgb({ r: grey, g: grey, b: grey }, v, 1 + p.saturation * kept);
+  const pl = luma(v);
+  const lit = smoothstep(0.02, 0.25, pl) * (1 - smoothstep(0.55, 0.9, pl));
+  const curve = (x: number): number => clamp01(x + (x - p.pivot) * (p.contrast - 1) * lit * kept);
+  v = { r: curve(v.r), g: curve(v.g), b: curve(v.b) };
+  v = { r: p.lift.r + v.r * (1 - p.lift.r), g: p.lift.g + v.g * (1 - p.lift.g), b: p.lift.b + v.b * (1 - p.lift.b) };
+  const wl = luma(v);
+  const ws = (p.warmSaturation ?? 0) * warm;
+  return { r: Math.max(v.r + (v.r - wl) * ws, 0), g: Math.max(v.g + (v.g - wl) * ws, 0), b: Math.max(v.b + (v.b - wl) * ws, 0) };
+}
+
 // ---- AgX. Column-major, mirrored in the grade's stage (`lite/postWgsl.ts`). ----
 // The AgX tone map is ported from three.js, MIT License, Copyright 2010-2024 three.js authors
 // (src/renderers/shaders/ShaderChunk/tonemapping_pars_fragment.glsl.js): its

@@ -57,7 +57,7 @@ import type { WindRecord } from "../windParams.js";
 import { DISPLAY_CURVE_WGSL, onColourPath } from "./displayCurve.js";
 import { SEE_THROUGH_ORDER } from "./drawOrder.js";
 import { wgslFloat } from "./forestPlugins.js";
-import { FRAME_CONTRAST_NAME, FRAME_EXPOSURE_NAME, stageClocks, stageOwn, stageReads, type StageRecord } from "./frameBlock.js";
+import { FRAME_CONTRAST_NAME, FRAME_EXPOSURE_NAME, blockCarriesPalette, stageClocks, stageOwn, stageReads, type StageRecord } from "./frameBlock.js";
 import type { FrameUploads } from "./frameUploads.js";
 import { shaderUniformDecls, shaderUniformWriter } from "./shaderUniforms.js";
 import varyingsSource from "../shaders/rain/varyings.wgsl?raw";
@@ -193,7 +193,7 @@ export function createLiteRain(
   const material = createShaderMaterial({
     name: "rain",
     vertexSource: stageReads(rainVertexWgsl(cover !== null, look, mapSize.texels), RAIN_FRAME_READS),
-    fragmentSource: stageReads(onColourPath(FRAGMENT, linear), RAIN_FRAME_READS),
+    fragmentSource: stageReads(onColourPath(FRAGMENT, linear, blockCarriesPalette(frame)), RAIN_FRAME_READS),
     attributes: ["position", "uv"],
     // The view is the scene's own (`frameBlock.ts`): no system uniform, so nothing is written for a camera that moves.
     uniforms: shaderUniformDecls(own),

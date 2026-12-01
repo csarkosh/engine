@@ -1,0 +1,284 @@
+import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
+import type { PluginUniformBlock, Texture2D } from "@babylonjs/lite";
+import { emptyAtmosphereUniforms } from "../../src/game/atmosphereParams.js";
+import type { Rgb } from "../../src/game/colour.js";
+import { ENGINE_LOOK, gameLook, type GameLook } from "../../src/game/gameLook.js";
+import {
+  PAINT_AMBER, PAINT_ASH, PAINT_NONE, PAINT_OILS, SPLIT_TONE_DENSITY_SCALE, SPLIT_TONE_SATURATION_SCALE, paintStep, type PaintPalette,
+} from "../../src/game/gradeParams.js";
+import { lightningPalette } from "../../src/game/lightning.js";
+import {
+  emptyMaterialGradeUniforms, emptyMaterialPaletteUniforms, lookPaletteNow, materialPaintStep, materialPaletteUniforms,
+} from "../../src/game/materialGrade.js";
+import { atmospherePlugin } from "../../src/game/lite/atmospherePlugin.js";
+import { DISPLAY_CURVE_WGSL, MATERIAL_GRADE_WGSL, MATERIAL_PALETTE_WGSL, materialGradeWgsl, onColourPath } from "../../src/game/lite/displayCurve.js";
+import { FRAME_FIELDS, FRAME_PALETTE_FIELDS, blockCarriesPalette, frameFields, inFrameBlock } from "../../src/game/lite/frameBlock.js";
+import { gradeWgsl } from "../../src/game/lite/postWgsl.js";
+import { shadeMaskPlugin } from "../../src/game/lite/shadeMask.js";
+import { SKY_DOME_WGSL } from "../../src/game/lite/skyDome.js";
+import { sourceText } from "../helpers/source.js";
+
+const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
+
+/**
+ * The material path's shader text and the frame's block as they were before a look could ask for its palette there (engine 0.2.54),
+ * pinned by digest: a look that does not ask must draw with exactly these.
+ */
+const DIGESTS = {
+  grade: "45d134b5cbc770bfcf5c8e23ec9cf97cf1ea5e38eb83edf91e1cbf664c323d63",
+  air: "800a3de308c22545749365b580c2a83604ce6d9747c696daf48faff5f2728a36",
+  airCurve: "97e5c003a1f31cc4e2e47816056e61299b809570fbaad483db5ce40a5a7c626c",
+  sky: "a8e2eee566bb931fe95f11678222546e52e65a429d8179bf468f633bcb572b4a",
+  mask: "6076da3467406d5375a46c2b209eea7d0c74da51f6e3b0dc3c833c73499e52b5",
+  stage: "1d5a548b222ea89d5964070f55d31760f0332747227c03afa6d983c14b3d7009",
+  fields: "c09b223a5b7021cf210a76c526d0dfc2b1c7efa874373cdf646b90a52b2ce1d7",
+};
+
+/** A frame's block as the renderer lays it out (only its fields' names matter here): for a look that does not ask, and for one that does. */
+const blockOf = (palette: boolean): PluginUniformBlock =>
+  ({ name: "hikeFrame", offsets: new Map(frameFields(palette).map((field, i) => [field.name, i * 16])) }) as unknown as PluginUniformBlock;
+const SHARED = blockOf(false);
+const ASKED = blockOf(true);
+const MAP = {} as unknown as Texture2D;
+type Plugin = ReturnType<typeof atmospherePlugin>;
+const fragmentCode = (plugin: Plugin): string => JSON.stringify({ c: plugin.getCustomCode?.("fragment" as never), d: plugin.defines });
+/** A stage of the hike's own that ends with the display curve, as small as one can be. */
+const STAGE = `fn f()->vec3<f32>{return displayColour(vec3<f32>(1.0),1.0,1.0);}\n${DISPLAY_CURVE_WGSL}fn g(){}\n`;
+
+/** The title's palette as Port Ashton gives it: everything pulled hard to teal, a red kept out of the pull and taken back to its hue. */
+const TEAL: PaintPalette = {
+  shadows: { r: 0.01, g: 0.04, b: 0.05, density: 2.6, saturation: 0 },
+  midtones: { r: 0.12, g: 0.4, b: 0.42, density: 2.6, saturation: 0 },
+  highlights: { r: 1, g: 1, b: 1, density: 0.1, saturation: 0 },
+  saturation: 0,
+  contrast: 1.6,
+  pivot: 0.18,
+  lift: { r: 0.003, g: 0.004, b: 0.005 },
+  keepWarm: 1,
+  warmSaturation: 3,
+};
+
+/** A spread of display-linear colours: a deep shadow, a shadow, a mid grey, a lit grey, a highlight, a sky blue, a foliage green, a saturated red, a red paled toward pink. */
+const SPREAD: readonly Rgb[] = [
+  { r: 0.005, g: 0.006, b: 0.008 }, { r: 0.04, g: 0.04, b: 0.04 }, { r: 0.18, g: 0.18, b: 0.18 }, { r: 0.45, g: 0.45, b: 0.45 },
+  { r: 0.85, g: 0.86, b: 0.88 }, { r: 0.3, g: 0.45, b: 0.7 }, { r: 0.12, g: 0.2, b: 0.06 }, { r: 0.8, g: 0.02, b: 0.02 }, { r: 0.6, g: 0.32, b: 0.34 },
+];
+
+const encode = (c: Rgb): Rgb => ({ r: Math.pow(c.r, 1 / 2.2), g: Math.pow(c.g, 1 / 2.2), b: Math.pow(c.b, 1 / 2.2) });
+const close = (a: Rgb, b: Rgb, digits = 12): void => {
+  expect(a.r).toBeCloseTo(b.r, digits);
+  expect(a.g).toBeCloseTo(b.g, digits);
+  expect(a.b).toBeCloseTo(b.b, digits);
+};
+
+describe("a look that does not ask for its palette on the tier with no post chain", () => {
+  it("has no such field, and the engine's look gives none", () => {
+    expect(ENGINE_LOOK.paletteOnLow).toBeUndefined();
+    expect(gameLook({ exposure: 1.2 }).paletteOnLow).toBeUndefined();
+  });
+
+  it("draws every material on that tier with the shader text it always had", () => {
+    expect(materialGradeWgsl(false)).toBe(MATERIAL_GRADE_WGSL);
+    expect(sha(MATERIAL_GRADE_WGSL)).toBe(DIGESTS.grade);
+    expect(sha(fragmentCode(atmospherePlugin(emptyAtmosphereUniforms(), MAP, SHARED, true, true, false)))).toBe(DIGESTS.air);
+    expect(sha(fragmentCode(atmospherePlugin(emptyAtmosphereUniforms(), MAP, SHARED, false, true, true, 0.5)))).toBe(DIGESTS.airCurve);
+    expect(sha(SKY_DOME_WGSL.fragmentGraded)).toBe(DIGESTS.sky);
+    const mask = shadeMaskPlugin(SHARED, false);
+    expect(sha(JSON.stringify({ c: mask.getCustomCode?.("fragment" as never), d: mask.defines }))).toBe(DIGESTS.mask);
+    expect(sha(onColourPath(STAGE, false))).toBe(DIGESTS.stage);
+    expect(onColourPath(STAGE, false, false)).toBe(onColourPath(STAGE, false));
+  });
+
+  it("adds no uniform to the material path's grade or to the frame's block", () => {
+    expect(Object.keys(emptyMaterialGradeUniforms())).toEqual([
+      "gradeCurveNeutral", "gradeCurvePositive", "gradeCurveNegative", "gradeVignette1", "gradeVignette2", "gradeScreen",
+    ]);
+    expect(frameFields(false)).toBe(FRAME_FIELDS);
+    expect(blockCarriesPalette(SHARED)).toBe(false);
+    expect(blockCarriesPalette(undefined)).toBe(false);
+    expect(sha(JSON.stringify(FRAME_FIELDS))).toBe(DIGESTS.fields);
+    for (const field of FRAME_PALETTE_FIELDS) expect(FRAME_FIELDS.map((f) => f.name)).not.toContain(field.name);
+  });
+
+  it("is given no palette in the renderer: the palette's fade, its uniforms and its variants are made only for a look that asks", () => {
+    const renderer = sourceText("game/lite/renderer.ts");
+    expect(renderer).toContain("const materialPalette = !chained && look.paletteOnLow === true;");
+    expect(renderer).toContain("const materialFade = materialPalette ? createPaletteFade(clock, look.palette) : null;");
+    expect(renderer).toContain("createPluginUniformBlock(engine, FRAME_BLOCK, [...frameFields(materialPalette)], \"vertex-fragment\")");
+    // The record the no-chain frame is graded from is today's, with no palette, unless the look asks.
+    expect(renderer).toContain(
+      "const record = gradeRecordUnder(light.weather, light.hour, light.sky?.night ?? 0, side.look.unsettle, (clock() - madeAt) / 1000, shownStare, side.look.cast, materialFade === null ? undefined : lookPaletteNow(look, light.hour, light.weather.cloudCover, materialFade.now(), lightning), lookGain());",
+    );
+    expect(renderer).toContain("if (materialFade !== null) frameValues.palette = materialPaletteUniforms(record.paint, paletteValues);");
+  });
+});
+
+describe("the chain's paint step, as a reference", () => {
+  it("leaves a colour as it is under no palette", () => {
+    for (const c of SPREAD) close(paintStep(c, PAINT_NONE), c);
+  });
+
+  it("pulls the shadows and the midtones toward the palette's tints", () => {
+    // Oils: umber shadows, olive midtones; ash: blue-grey.
+    const shadow = paintStep({ r: 0.04, g: 0.04, b: 0.04 }, PAINT_OILS);
+    expect(shadow.r).toBeGreaterThan(shadow.b);
+    const mid = paintStep({ r: 0.18, g: 0.18, b: 0.18 }, PAINT_OILS);
+    expect(mid.r).toBeGreaterThan(mid.b);
+    const ash = paintStep({ r: 0.04, g: 0.04, b: 0.04 }, PAINT_ASH);
+    expect(ash.b).toBeGreaterThan(ash.r);
+    // The title's teal: a grey goes teal.
+    const teal = paintStep({ r: 0.18, g: 0.18, b: 0.18 }, TEAL);
+    expect(teal.g).toBeGreaterThan(teal.r * 1.25);
+    expect(teal.b).toBeGreaterThan(teal.r * 1.25);
+  });
+
+  it("keeps a saturated red out of the pull, lifting it as the blacks are lifted, and takes a paled red back toward its hue", () => {
+    const red = { r: 0.8, g: 0.02, b: 0.02 };
+    const lift = PAINT_AMBER.lift;
+    close(paintStep(red, { ...PAINT_AMBER, keepWarm: 1 }), { r: lift.r + red.r * (1 - lift.r), g: lift.g + red.g * (1 - lift.g), b: lift.b + red.b * (1 - lift.b) });
+    const pink = { r: 0.6, g: 0.32, b: 0.34 };
+    const plain = paintStep(pink, { ...PAINT_NONE, warmSaturation: 0 });
+    const taken = paintStep(pink, { ...PAINT_NONE, warmSaturation: 3 });
+    expect(taken.r - taken.g).toBeGreaterThan(plain.r - plain.g);
+    // The title's red window stays red under its teal.
+    const window = paintStep(red, TEAL);
+    expect(window.r).toBeGreaterThan(0.75);
+    expect(window.g).toBeLessThan(0.05);
+  });
+});
+
+describe("the palette in the material path's grade", () => {
+  it("is the chain's paint step, statement for statement, read from the frame's block", () => {
+    const chain = gradeWgsl(false);
+    const from = chain.indexOf("  let l=gradeLuma(c);", chain.indexOf("@fragment"));
+    const to = chain.indexOf("  c=gradeBand(c,shadowMask,u.shadowTint,u.shadowAmount);");
+    expect(from).toBeGreaterThan(0);
+    expect(to).toBeGreaterThan(from);
+    const ours = (line: string): string =>
+      line.replace(/u\.paint/g, "paint").replace(/gradeLuma\(/g, "paletteLuma(").replace(/gradeBand\(/g, "paletteBand(")
+        .replace(/SPLIT_TONE_DENSITY_SCALE/g, "PALETTE_DENSITY_SCALE").replace(/SPLIT_TONE_SATURATION_SCALE/g, "PALETTE_SATURATION_SCALE");
+    // The rods' blend is the chain's alone (the material path has no Purkinje): every other statement of the paint step, in order.
+    const steps = chain.slice(from, to).split("\n").filter((line) => line.trim() !== "" && !/rod|purkinje/.test(line));
+    expect(steps.length).toBe(15);
+    let at = 0;
+    for (const step of steps) {
+      const found = MATERIAL_PALETTE_WGSL.indexOf(ours(step), at);
+      expect(found, ours(step)).toBeGreaterThan(at - 1);
+      at = found + 1;
+    }
+    // The band, as the chain's grade has it.
+    const band = chain.slice(chain.indexOf("fn gradeBand("), chain.indexOf("}", chain.indexOf("fn gradeBand(")) + 1);
+    expect(MATERIAL_PALETTE_WGSL).toContain(ours(band));
+    expect(MATERIAL_PALETTE_WGSL).toContain(`const PALETTE_DENSITY_SCALE:f32=${SPLIT_TONE_DENSITY_SCALE};`);
+    expect(MATERIAL_PALETTE_WGSL).toContain(`const PALETTE_SATURATION_SCALE:f32=${SPLIT_TONE_SATURATION_SCALE};`);
+  });
+
+  it("works in the chain's space: the shown colour taken to linear first and encoded again after, and reads no texture", () => {
+    expect(MATERIAL_PALETTE_WGSL).toContain("var c=pow(max(shown,vec3<f32>(0.0)),vec3<f32>(2.2));");
+    expect(MATERIAL_PALETTE_WGSL).toContain("return pow(clamp(c,vec3<f32>(0.0),vec3<f32>(1.0)),vec3<f32>(1.0/2.2));");
+    expect(MATERIAL_PALETTE_WGSL).not.toMatch(/texture/i);
+  });
+
+  it("is laid on first in the colour curves, after the display curve and before the weather's split-tone", () => {
+    const graded = materialGradeWgsl(true);
+    expect(graded).toContain(MATERIAL_PALETTE_WGSL);
+    expect(graded).toContain("fn gradeCurves(input:vec3<f32>)->vec3<f32>{\n  var color=gradePalette(input);\n  let luma=");
+    // Everything else of the grade is as it was.
+    expect(graded.replace(`${MATERIAL_PALETTE_WGSL}\n`, "").replace("var color=gradePalette(input);", "var color=input;")).toBe(MATERIAL_GRADE_WGSL);
+  });
+
+  it("reads only the block's palette fields, which the block holds only where a look asks", () => {
+    const reads = [...MATERIAL_PALETTE_WGSL.matchAll(/hikeFrame\.(\w+)/g)].map((match) => match[1] as string);
+    const names = FRAME_PALETTE_FIELDS.map((field) => field.name);
+    expect(new Set(reads)).toEqual(new Set(names));
+    for (const name of names) expect(inFrameBlock(name)).toBe(true);
+    const asked = frameFields(true);
+    // Laid with what seldom moves, after it and before what a frame moves.
+    const first = asked.findIndex((field) => field.name === names[0]);
+    expect(asked.slice(first, first + names.length)).toEqual(FRAME_PALETTE_FIELDS);
+    expect(asked.filter((field) => !names.includes(field.name))).toEqual(FRAME_FIELDS);
+    expect(asked[first + names.length]?.name).toBe("wetSwash");
+  });
+
+  it("matches its reference: the chain's step on the shown colour taken to linear", () => {
+    for (const p of [PAINT_OILS, PAINT_ASH, PAINT_AMBER, TEAL]) {
+      for (const c of SPREAD) {
+        const step = paintStep(c, p);
+        const clamped = { r: Math.min(1, Math.max(0, step.r)), g: Math.min(1, Math.max(0, step.g)), b: Math.min(1, Math.max(0, step.b)) };
+        close(materialPaintStep(encode(c), p), encode(clamped), 9);
+      }
+    }
+  });
+
+  it("packs this frame's palette into six vectors", () => {
+    const out = materialPaletteUniforms(TEAL, emptyMaterialPaletteUniforms());
+    expect(out).toEqual({
+      gradePaintShadows: [0.01, 0.04, 0.05, 2.6],
+      gradePaintMidtones: [0.12, 0.4, 0.42, 2.6],
+      gradePaintHighlights: [1, 1, 1, 0.1],
+      gradePaintSaturations: [0, 0, 0, 0],
+      gradePaintCurve: [1.6, 0.18, 1, 3],
+      gradePaintLift: [0.003, 0.004, 0.005, 0],
+    });
+    expect(Object.keys(out)).toEqual(FRAME_PALETTE_FIELDS.map((field) => field.name));
+    const oils = materialPaletteUniforms(PAINT_OILS);
+    expect(oils.gradePaintSaturations).toEqual([-0.2, -0.15, -0.3, -0.12]);
+    expect(oils.gradePaintCurve).toEqual([1.22, 0.18, 0, 0]);
+  });
+
+  it("is this frame's palette: the look's grades by the hour where it has them, else the fade's, lifted by a flash", () => {
+    const own: GameLook = gameLook({ palette: TEAL, paletteOnLow: true });
+    expect(lookPaletteNow(own, 18, 0.85, PAINT_ASH, 0)).toBe(PAINT_ASH);
+    expect(lookPaletteNow(own, 18, 0.85, PAINT_ASH, 0.75)).toEqual(lightningPalette(PAINT_ASH, 0.75));
+    const graded = gameLook({ grades: [{ sun: -1, palette: PAINT_AMBER, exposure: 1, overcast: 1 }], paletteOnLow: true });
+    expect(lookPaletteNow(graded, 12, 0, PAINT_ASH, 0)).toBe(PAINT_AMBER);
+  });
+});
+
+describe("every material that grades on the tier with no post chain carries the palette where a look asks", () => {
+  it("the air's plugin (the terrain, the forest, the props, the water, the game's own parts)", () => {
+    expect(blockCarriesPalette(ASKED)).toBe(true);
+    const air = atmospherePlugin(emptyAtmosphereUniforms(), MAP, ASKED, true, true, false);
+    expect(fragmentCode(air)).toContain(JSON.stringify(materialGradeWgsl(true)).slice(1, -1));
+    expect(air.defines).toEqual({ cloud: true, grade: true, curve: false, palette: true });
+    // Its text is the plain grade's with the palette's put in.
+    const plain = atmospherePlugin(emptyAtmosphereUniforms(), MAP, SHARED, true, true, false);
+    expect(fragmentCode(air).replace(JSON.stringify(materialGradeWgsl(true)).slice(1, -1), JSON.stringify(MATERIAL_GRADE_WGSL).slice(1, -1)).replace(',"palette":true', ""))
+      .toBe(fragmentCode(plain));
+    // A material that does not grade (a tier with a chain) lays on no palette, whatever the block.
+    expect(fragmentCode(atmospherePlugin(emptyAtmosphereUniforms(), MAP, ASKED, false, false, false))).not.toContain("gradePalette");
+  });
+
+  it("the sky's dome, the shades' mask and the hike's own stages (the mist, the motes, the rain, the splashes, the spray)", () => {
+    expect(SKY_DOME_WGSL.fragmentPalette).toContain(materialGradeWgsl(true));
+    expect(SKY_DOME_WGSL.fragmentPalette.replace(materialGradeWgsl(true), MATERIAL_GRADE_WGSL)).toBe(SKY_DOME_WGSL.fragmentGraded);
+    const mask = shadeMaskPlugin(ASKED, false);
+    expect(JSON.stringify(mask.getCustomCode?.("fragment" as never))).toContain(JSON.stringify(MATERIAL_PALETTE_WGSL).slice(1, -1));
+    expect(mask.defines).toEqual({ linear: false, palette: true });
+    expect(onColourPath(STAGE, false, true)).toContain(materialGradeWgsl(true));
+    expect(onColourPath(STAGE, false, true).replace(materialGradeWgsl(true), MATERIAL_GRADE_WGSL)).toBe(onColourPath(STAGE, false));
+    expect(() => onColourPath(STAGE, true, true)).toThrow(/chain/);
+    expect(() => shadeMaskPlugin(ASKED, true)).toThrow(/chain/);
+    // Each of the hike's own stages asks the block it is handed.
+    for (const stage of ["mistMeshes", "motes", "rain", "rainSplash", "surfSpray"]) {
+      expect(sourceText(`game/lite/${stage}.ts`)).toMatch(/fragmentSource: stageReads\(onColourPath\([\w.]+, linear, blockCarriesPalette\(frame\)\), [A-Z]+_FRAME_READS\)/);
+    }
+    expect(sourceText("game/lite/skyDome.ts")).toContain("const palette = blockCarriesPalette(frame);");
+    expect(sourceText("game/lite/skyDome.ts")).toContain("linear ? SKY_DOME_WGSL.fragmentLinear : palette ? SKY_DOME_WGSL.fragmentPalette : SKY_DOME_WGSL.fragmentGraded");
+  });
+
+  it("is handed the one block by the renderer, laid out with the palette where the look asks, and the palette's fade", () => {
+    const renderer = sourceText("game/lite/renderer.ts");
+    // One block for every material of the hike, and each of these is handed it.
+    expect(renderer.split("createPluginUniformBlock(engine, FRAME_BLOCK,").length).toBe(2);
+    for (const made of [
+      "createLiteSkyDome(engine, scene, shared, chained)", "createLiteMistMeshes(engine, scene, forest.seed, tier, shared, uploads, chained)",
+      "createLiteMotes(engine, scene, tier, shared, uploads, chained)", "createLiteRain(engine, scene, tier, rainMap, shared, uploads, chained, rainLook)",
+      "createLiteShadeMask(engine, scene, { shared, linear: chained,", "createLiteSurfSpray(engine, scene, shared, uploads, chained)",
+      "createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained,",
+      "atmospherePlugin(airValues, cloudMap as NonNullable<typeof cloudMap>, shared, !chained && cloudSteps > 0, !chained, !chained && linearPage, keep)",
+    ]) expect(renderer).toContain(made);
+    expect(renderer).toContain("materialFade?.set(PAINT_PALETTES[name], fadeSeconds);");
+  });
+});

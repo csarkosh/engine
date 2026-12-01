@@ -427,7 +427,7 @@ import { GAME_FOV, lensProjection } from "../gameLens.js";
 import { hearErrorScopes, readPictureSmall, type FaultListener, type FaultSource } from "../gpuFaults.js";
 import { PAINT_PALETTES, gradeRecordUnder, sightUnder, type PaintPaletteName } from "../gradeParams.js";
 import { brushBoxes } from "../propBoxes.js";
-import { emptyMaterialGradeUniforms, materialGradeUniforms } from "../materialGrade.js";
+import { emptyMaterialGradeUniforms, emptyMaterialPaletteUniforms, lookPaletteNow, materialGradeUniforms, materialPaletteUniforms } from "../materialGrade.js";
 import { LAMP_ANGLE, LAMP_COLOUR, LAMP_EXPONENT, LAMP_RANGE, lampPlace, lampUnder, type LampState } from "../lampParams.js";
 import { ENGINE_LOOK, lookGradeAt, lookRain } from "../gameLook.js";
 import { createCalmFade } from "../lakeCalmFrame.js";
@@ -438,7 +438,7 @@ import { lightningLights } from "../lightning.js";
 import type { CullPose } from "../grassCull.js";
 import { writeListenerPose } from "../listenerPose.js";
 import { sharedSeconds } from "../oceanWindSea.js";
-import type { PostView } from "../postFrame.js";
+import { createPaletteFade, type PostView } from "../postFrame.js";
 import { shadeSmokeSeconds } from "../shadeMaskParams.js";
 import { postFeaturesFor } from "../postParams.js";
 import { fittingBed, fittingFeatureTable, fittingLake, fittingOcean, fittingRings, fittingWaterBump, fittingWaterRings } from "../preparedScene.js";
@@ -479,7 +479,7 @@ import { createCliffMeshes, type CliffMeshes } from "./cliffMeshes.js";
 import { createClutterMeshes, type ClutterMeshes } from "./clutterMeshes.js";
 import { createDuffMeshes, type DuffMeshes } from "./duffMeshes.js";
 import { createForestMeshes, type ForestMeshes } from "./forestMeshes.js";
-import { FADE_ROWS_NAME, FRAME_BLOCK, FRAME_FIELDS, FRAME_PROJECTION_NAME, movedWords, writeFrameBlock, type FrameValues, type StageRecord } from "./frameBlock.js";
+import { FADE_ROWS_NAME, FRAME_BLOCK, FRAME_PROJECTION_NAME, frameFields, movedWords, writeFrameBlock, type FrameValues, type StageRecord } from "./frameBlock.js";
 import { createFrameUploads, uploadCountsCopy, type FrameUploadCounts } from "./frameUploads.js";
 import type { PatchWorkRecord } from "../patchWork.js";
 import type { RingWorkRecord } from "../ringWork.js";
@@ -747,6 +747,14 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   const splashMilk: [number, number, number] = [1, 1, 1];
   const coverAhead = { x: 0, y: 0, z: 0 };
   const chained = postFeatures.pipeline;
+  // A look that asks for its palette on the tier with no chain (`GameLook.paletteOnLow`): the frame's block is laid out with it, so
+  // every material that grades lays it on (`blockCarriesPalette`), and here it fades (`setPalette`) and follows the look's grades by
+  // the hour as the chain's does. Any other look, and every tier with a chain, makes none of it: the materials, the block and the
+  // record are the engine's own.
+  const materialPalette = !chained && look.paletteOnLow === true;
+  const materialFade = materialPalette ? createPaletteFade(clock, look.palette) : null;
+  /** The palette as the material path's grade reads it (`materialPaletteUniforms`), filled in place a frame where a look asks. */
+  const paletteValues = emptyMaterialPaletteUniforms();
   const cloudSteps = forest !== null ? cloudStepsFor(postFeatures) : 0;
   /** The cloud as the chain marches it (`cloudUniforms`): the materials march none where there is a chain. */
   const chainCloud = emptyCloudUniforms();
@@ -1095,7 +1103,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       engineWatch.fail("lost");
     });
     // The frame's block, before any material: every material's plugins name it.
-    const shared = createPluginUniformBlock(engine, FRAME_BLOCK, [...FRAME_FIELDS], "vertex-fragment");
+    const shared = createPluginUniformBlock(engine, FRAME_BLOCK, [...frameFields(materialPalette)], "vertex-fragment");
     // Under a chain every material hands its linear colour on, unexposed, and the scene has no pass but the chain's.
     if (chained) {
       enablePbrLinearOutput();
@@ -1730,9 +1738,11 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     frameValues.wingTime = wingTime(clock());
     frameValues.exposure = shownExposure();
     if (made.chain === null) {
-      // No chain: the frame is graded in its materials, by the weather's curves, the chase's cast and the vignette.
-      const record = gradeRecordUnder(light.weather, light.hour, light.sky?.night ?? 0, side.look.unsettle, (clock() - madeAt) / 1000, shownStare, side.look.cast, undefined, lookGain());
+      // No chain: the frame is graded in its materials, by the weather's curves, the chase's cast and the vignette; and, for a look
+      // that asks, by the palette the chain's grade would wear this frame (`lookPaletteNow`).
+      const record = gradeRecordUnder(light.weather, light.hour, light.sky?.night ?? 0, side.look.unsettle, (clock() - madeAt) / 1000, shownStare, side.look.cast, materialFade === null ? undefined : lookPaletteNow(look, light.hour, light.weather.cloudCover, materialFade.now(), lightning), lookGain());
       frameValues.grade = materialGradeUniforms(light.weather, record, canvas.width, canvas.height, gradeValues);
+      if (materialFade !== null) frameValues.palette = materialPaletteUniforms(record.paint, paletteValues);
     }
     // The projection as Lite makes it for the hike's own pass, at the canvas's shape.
     frameValues.projection = getProjectionMatrix(camera, canvas.height > 0 ? canvas.width / canvas.height : 1);
@@ -2329,8 +2339,9 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       bob.setScale(scale);
     },
     setPalette(name, fadeSeconds) {
-      // On the material path there is no grade and nothing changes.
+      // On the material path the palette is worn only by a look that asks for it there (`GameLook.paletteOnLow`).
       palette = { name, fadeSeconds };
+      materialFade?.set(PAINT_PALETTES[name], fadeSeconds);
       standing?.chain?.setPalette(PAINT_PALETTES[name], fadeSeconds);
     },
     setDepthOfField() {

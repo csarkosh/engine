@@ -1,8 +1,10 @@
 import curveSource from "../shaders/displayCurve/curve.wgsl?raw";
 import linearColourSource from "../shaders/displayCurve/linearColour.wgsl?raw";
 import materialGradeSource from "../shaders/displayCurve/materialGrade.wgsl?raw";
+import paletteSource from "../shaders/displayCurve/palette.wgsl?raw";
 import shownSource from "../shaders/displayCurve/shown.wgsl?raw";
 import encodeSource from "../shaders/displayCurve/encode.wgsl?raw";
+import { SPLIT_TONE_DENSITY_SCALE, SPLIT_TONE_SATURATION_SCALE } from "../gradeParams.js";
 import { fill, wgsl } from "../shaders/shaderText.js";
 
 /**
@@ -38,20 +40,33 @@ export const LINEAR_COLOUR_WGSL = wgsl(linearColourSource);
  * `wgsl`, a stage that ends with `displayColour`, for the tier's colour
  * path: as it is on the material path, and with the linear colour handed on
  * where `linear` (a post chain grades the frame). The stage carries
- * `DISPLAY_CURVE_WGSL` whole; one that does not is refused.
+ * `DISPLAY_CURVE_WGSL` whole; one that does not is refused. `palette`: the
+ * look's palette is laid on in the material path's grade
+ * (`GameLook.paletteOnLow`), which a chain's tier refuses.
  */
-export function onColourPath(wgsl: string, linear: boolean): string {
+export function onColourPath(wgsl: string, linear: boolean, palette = false): string {
   const at = wgsl.indexOf(DISPLAY_CURVE_WGSL);
   if (at < 0) throw new Error("the stage does not end with the display curve");
+  if (linear && palette) throw new Error("the palette is laid on in a material only where no post chain grades the frame");
   if (linear) return wgsl.replace(DISPLAY_CURVE_WGSL, LINEAR_COLOUR_WGSL);
-  // The material path's whole grade (`MATERIAL_GRADE_WGSL`): every `displayColour` the stage calls becomes
+  // The material path's whole grade (`materialGradeWgsl`): every `displayColour` the stage calls becomes
   // `displayShown` at the fragment's own place, which the stage's input names `position`.
   const shown = (text: string): string => text.replace(/\bdisplayColour\(([^()]*)\)/g, "displayShown($1,input.position.xy)");
-  return `${shown(wgsl.slice(0, at))}${DISPLAY_CURVE_WGSL}${MATERIAL_GRADE_WGSL}${DISPLAY_SHOWN_WGSL}${shown(wgsl.slice(at + DISPLAY_CURVE_WGSL.length))}`;
+  return `${shown(wgsl.slice(0, at))}${DISPLAY_CURVE_WGSL}${materialGradeWgsl(palette)}${DISPLAY_SHOWN_WGSL}${shown(wgsl.slice(at + DISPLAY_CURVE_WGSL.length))}`;
 }
 
 /** The frame's block's names for the material path's grade (`materialGrade.ts`), which `frameBlock.ts` lays out. */
 export const GRADE_BLOCK = "hikeFrame";
+
+/**
+ * `gradePalette(shown)`: the look's painted palette on a colour as the display curve leaves it, for a look that asks for it on the tier
+ * with no post chain (`GameLook.paletteOnLow`). The chain's paint step (`grade.fragment.wgsl`) statement for statement, read from the
+ * frame's block (`materialPaletteUniforms`), in the chain's space: the colour taken to linear light first (the chain paints the tone
+ * map's linear output), held to 0 to 1 and encoded again after. `materialPaintStep` (`materialGrade.ts`) is its reference.
+ */
+export const MATERIAL_PALETTE_WGSL = fill(wgsl(paletteSource), {
+  gradeBlock: GRADE_BLOCK, densityScale: SPLIT_TONE_DENSITY_SCALE, saturationScale: SPLIT_TONE_SATURATION_SCALE,
+});
 
 /**
  * The material path's grade in WGSL: what Babylon.js's image processing does
@@ -61,7 +76,10 @@ export const GRADE_BLOCK = "hikeFrame";
  * - `gradeVignette(color, at)`: the vignette, multiplied into the linear
  *   colour ahead of the tone map. Babylon.js multiplies after the exposure,
  *   which is a factor too, so the two are the same either way round.
- * - `gradeCurves(color)`: the colour curves, after the contrast.
+ * - `gradeCurves(color)`: the colour curves, after the contrast; given
+ *   `palette`, the look's painted palette first (`gradePalette`), so it is
+ *   laid on after the tone map and before the weather's split-tone, as
+ *   the chain's grade lays it on.
  * - `gradeDither(color, at)`: the dither, last, and the clamp.
  *
  * `at` is the fragment's place on the frame in pixels, its rows counted
@@ -70,7 +88,14 @@ export const GRADE_BLOCK = "hikeFrame";
  * keeps a fragment's coordinates so), so
  * `gradeAt` turns the rows over first.
  */
-export const MATERIAL_GRADE_WGSL = fill(wgsl(materialGradeSource), { gradeBlock: GRADE_BLOCK });
+export function materialGradeWgsl(palette: boolean): string {
+  return fill(wgsl(materialGradeSource), {
+    gradeBlock: GRADE_BLOCK, palette: palette ? `${MATERIAL_PALETTE_WGSL}\n` : "", paletteIn: palette ? "gradePalette(input)" : "input",
+  });
+}
+
+/** The material path's grade with no palette: what every material grades with where no look asks for one. */
+export const MATERIAL_GRADE_WGSL = materialGradeWgsl(false);
 
 /**
  * `displayShown(linear, exposure, contrast, at)`: a stage's linear colour as

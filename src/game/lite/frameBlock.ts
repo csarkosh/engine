@@ -15,7 +15,8 @@
  * what moves the sea (`seaUniforms.ts`: the swell's phases, the wind sea's
  * numbers, its clock, and where each ring of its lattice stands), the clock
  * the shades' smoke rises on (`shadeMaskParams.ts`), the grade a tier with
- * no post chain lays on in every material (`materialGrade.ts`)
+ * no post chain lays on in every material (`materialGrade.ts`), with a
+ * look's palette where it asks for it there (`FRAME_PALETTE_FIELDS`),
  * and the terrain's whole record (`terrainUniforms.ts`, which its two
  * materials share). They are the same for every material and
  * most of them move every frame, so with them in each material's buffer
@@ -75,7 +76,7 @@
  */
 import { emptyAtmosphereUniforms, type AtmosphereUniforms } from "../atmosphereParams.js";
 import { emptyFadeUniforms } from "../distanceFade.js";
-import { emptyMaterialGradeUniforms, type MaterialGradeUniforms } from "../materialGrade.js";
+import { emptyMaterialGradeUniforms, emptyMaterialPaletteUniforms, type MaterialGradeUniforms, type MaterialPaletteUniforms } from "../materialGrade.js";
 import { emptyMoteUniforms } from "../moteField.js";
 import { emptyRainUniforms } from "../rainField.js";
 import { emptySplashUniforms } from "../splashField.js";
@@ -206,8 +207,35 @@ export const FRAME_FIELDS: readonly UniformField[] = [
   }),
 ];
 
-const FRAME_NAMES: ReadonlySet<string> = new Set(FRAME_FIELDS.map((field) => field.name));
-if (FRAME_NAMES.size !== FRAME_FIELDS.length) throw new Error("two of the frame's uniforms share a name");
+/**
+ * The look's painted palette as the material path's grade reads it (`materialPaletteUniforms`), for a look that asks for it on the
+ * tier with no post chain (`GameLook.paletteOnLow`). They are in the block only then (`frameFields`): every other look's block is
+ * `FRAME_FIELDS`, as it always was.
+ */
+export const FRAME_PALETTE_FIELDS: readonly UniformField[] = uniformFields(emptyMaterialPaletteUniforms());
+
+/**
+ * The block's fields as the renderer lays them out: `FRAME_FIELDS`, and where `palette` (a look asks for its palette on the tier with
+ * no post chain), the palette's after the last of what seldom moves and before what a frame moves, since it moves with the hour, a
+ * palette's fade and a flash.
+ */
+export function frameFields(palette: boolean): readonly UniformField[] {
+  if (!palette) return FRAME_FIELDS;
+  const moving = FRAME_FIELDS.length - FRAME_MOVING_NAMES.length;
+  return [...FRAME_FIELDS.slice(0, moving), ...FRAME_PALETTE_FIELDS, ...FRAME_FIELDS.slice(moving)];
+}
+
+/**
+ * Whether `block` is a frame's block laid out with a look's palette (`frameFields(true)`). Every material that grades on the tier with
+ * no post chain asks this of the block it is handed, and lays the palette on in its grade (`materialGradeWgsl`) exactly where the
+ * block carries it: the renderer chooses once, as it lays the block out, and no material can read a palette its block lacks.
+ */
+export function blockCarriesPalette(block: { readonly offsets?: ReadonlyMap<string, number> } | undefined): boolean {
+  return block?.offsets?.has((FRAME_PALETTE_FIELDS[0] as UniformField).name) === true;
+}
+
+const FRAME_NAMES: ReadonlySet<string> = new Set([...FRAME_FIELDS, ...FRAME_PALETTE_FIELDS].map((field) => field.name));
+if (FRAME_NAMES.size !== FRAME_FIELDS.length + FRAME_PALETTE_FIELDS.length) throw new Error("two of the frame's uniforms share a name");
 if (emptyFadeUniforms().fadeEye.length !== 3) throw new Error("the fade's eye is three floats");
 
 /** Whether the uniform `name` is the frame's: read from the block, not from a material's own buffer. */
@@ -299,6 +327,8 @@ export type FrameValues = {
   smokeTime?: number;
   /** The material path's grade (`materialGradeUniforms`), on a tier with no post chain; absent, the block's stands as it was. */
   grade?: MaterialGradeUniforms;
+  /** The look's palette on that path (`materialPaletteUniforms`), only in a block laid out with it (`frameFields(true)`); absent, none is written. */
+  palette?: MaterialPaletteUniforms;
 };
 
 /** The wind's values are the foliage's own, read through a look that adds nothing to them. */
@@ -375,6 +405,7 @@ export function writeFrameBlock(data: Float32Array, offsets: UniformOffsets, val
   data[offsetOf(offsets, FRAME_CONTRAST_NAME)] = values.contrast;
   data[offsetOf(offsets, SHADE_SMOKE_TIME_NAME)] = values.smokeTime ?? 0;
   if (values.grade !== undefined) writeUniforms(data, offsets, values.grade);
+  if (values.palette !== undefined) writeUniforms(data, offsets, values.palette);
   for (const clocks of values.clocks) writeUniforms(data, offsets, clocks);
   if (values.projection !== undefined) {
     const at = offsetOf(offsets, FRAME_PROJECTION_NAME);

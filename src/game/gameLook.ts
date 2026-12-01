@@ -165,6 +165,18 @@ export type GameLook = {
    * how the drops read, not how many.
    */
   readonly rain?: LookRain;
+  /**
+   * The palette on the tier with no post chain (low, or a device with no post chain): `true` and the painted palette this frame wears
+   * on medium and high (the look's `palette`, its `grades` by the hour, `setPalette`'s fades and a flash of lightning, as the chain's
+   * grade chooses it) is laid on in every material's grade there too, with the chain's arithmetic: the band tints, the saturation, the
+   * contrast round the pivot, the lift, `keepWarm` and `warmSaturation`. The strokes, the halation and the lens stay the chain's.
+   * Absent or false, the default: the low tier wears no palette, and its shader text, uniforms and frame's block are the engine's own.
+   * Written into the materials' shader text when the renderer is made (the frame's block is laid out with the palette, and every
+   * material that grades lays it on where its block carries it: `lite/frameBlock.ts`, `blockCarriesPalette`), so it is fixed for a
+   * session, as the sand is. A look that asks pays, on that tier, the paint step's arithmetic in every fragment (about a hundred
+   * instructions, two of them a `pow` each way to linear light and back), and no texture read.
+   */
+  readonly paletteOnLow?: boolean;
 };
 
 /**

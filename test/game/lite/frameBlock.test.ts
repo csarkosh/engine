@@ -6,7 +6,9 @@ import { SWASH_COLUMNS, SWASH_STRIDE } from "../../../src/game/swashTable.js";
 import { atmosphereUniforms, emptyAtmosphereUniforms, type AtmosphereRecord } from "../../../src/game/atmosphereParams.js";
 import { noCloud } from "../../../src/game/cloudParams.js";
 import { FOLIAGE_PLAYERS, setFoliageWind } from "../../../src/game/foliageUniforms.js";
-import { FRAME_BLOCK, FRAME_FIELDS, movedWords, stageClocks, writeFrameBlock, type FrameValues } from "../../../src/game/lite/frameBlock.js";
+import { FRAME_BLOCK, FRAME_FIELDS, FRAME_PALETTE_FIELDS, frameFields, movedWords, stageClocks, writeFrameBlock, type FrameValues } from "../../../src/game/lite/frameBlock.js";
+import { PAINT_OILS } from "../../../src/game/gradeParams.js";
+import { materialPaletteUniforms } from "../../../src/game/materialGrade.js";
 import { emptyMoteUniforms } from "../../../src/game/moteField.js";
 import { emptyRainUniforms } from "../../../src/game/rainField.js";
 import { emptySplashUniforms } from "../../../src/game/splashField.js";
@@ -30,10 +32,10 @@ function sizeOf(type: string): { floats: number; align: number } {
 }
 
 /** The block as a stand-in for Lite's: the fields laid out by WGSL's rules, every float a marker until it is written. */
-function block(): PluginUniformBlock & { data: Float32Array } {
+function block(fields: readonly { name: string; type: string }[] = FRAME_FIELDS): PluginUniformBlock & { data: Float32Array } {
   const offsets = new Map<string, number>();
   let at = 0;
-  for (const field of FRAME_FIELDS) {
+  for (const field of fields) {
     const { floats, align } = sizeOf(field.type);
     at = Math.ceil(at / align) * align;
     offsets.set(field.name, at);
@@ -142,5 +144,27 @@ describe("the frame's uniform block on Babylon Lite", () => {
       setWetCove(Number.NaN, 0, 0, 0);
       setWetSwash(table(0, WET_DRY_S));
     }
+  });
+
+  it("writes a look's palette only into a block laid out with it, where it seldom moves, and leaves every other field where it was", () => {
+    const plain = block();
+    const asked = block(frameFields(true));
+    const values = frame();
+    writeFrameBlock(plain.data, plain.offsets, values);
+    const palette = materialPaletteUniforms(PAINT_OILS);
+    writeFrameBlock(asked.data, asked.offsets, { ...values, palette });
+    for (const field of FRAME_PALETTE_FIELDS) {
+      const at = (asked.offsets.get(field.name) as number) / 4;
+      expect(Array.from(asked.data.subarray(at, at + 4))).toEqual(palette[field.name as keyof typeof palette].map((v) => Math.fround(v)));
+      expect(plain.offsets.has(field.name)).toBe(false);
+    }
+    // What a frame moves is laid after the palette, so a palette that holds still is in no frame's run of moved words.
+    const last = FRAME_PALETTE_FIELDS[FRAME_PALETTE_FIELDS.length - 1]?.name as string;
+    expect(asked.offsets.get(last) as number).toBeLessThan(asked.offsets.get("wetSwash") as number);
+    // A block with no palette is written as it always was, a palette given or not.
+    const again = block();
+    writeFrameBlock(again.data, again.offsets, values);
+    expect(again.data).toEqual(plain.data);
+    expect(() => writeFrameBlock(block().data, block().offsets, { ...values, palette })).toThrow(/gradePaint/);
   });
 });

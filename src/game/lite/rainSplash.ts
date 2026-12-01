@@ -49,7 +49,7 @@ import type { WeatherParams } from "../weather.js";
 import { DISPLAY_CURVE_WGSL, onColourPath } from "./displayCurve.js";
 import { SEE_THROUGH_ORDER } from "./drawOrder.js";
 import { wgslFloat } from "./forestPlugins.js";
-import { FRAME_CONTRAST_NAME, FRAME_EXPOSURE_NAME, frameReads, stageClocks, stageOwn, stageReads, type StageRecord } from "./frameBlock.js";
+import { FRAME_CONTRAST_NAME, FRAME_EXPOSURE_NAME, blockCarriesPalette, frameReads, stageClocks, stageOwn, stageReads, type StageRecord } from "./frameBlock.js";
 import type { FrameUploads } from "./frameUploads.js";
 import type { RainCover } from "./rain.js";
 import { SEA_RIDE_BLOCK, type SeaRide } from "./seaPlugin.js";
@@ -245,7 +245,7 @@ export function createLiteRainSplash(
   const material = createShaderMaterial({
     name: "rainSplash",
     vertexSource: stageReads(stages.vertex, SPLASH_FRAME_READS),
-    fragmentSource: stageReads(onColourPath(stages.fragment, linear), SPLASH_FRAME_READS),
+    fragmentSource: stageReads(onColourPath(stages.fragment, linear, blockCarriesPalette(frame)), SPLASH_FRAME_READS),
     attributes: ["position"],
     // The view is the scene's own (`frameBlock.ts`): no system uniform, so nothing is written for a camera that moves.
     uniforms: shaderUniformDecls(own),

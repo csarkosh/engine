@@ -7,8 +7,15 @@
  * them out from its own settings (`ColorCurves`, `ImageProcessingConfiguration`).
  *
  * The renderer reads the vectors (`lite/displayCurve.ts`).
+ *
+ * A look that asks (`GameLook.paletteOnLow`) has its painted palette laid on there too, as the chain's grade lays it on: the numbers
+ * (`materialPaletteUniforms`), the palette of the frame (`lookPaletteNow`) and the reference of the shader's arithmetic
+ * (`materialPaintStep`).
  */
-import { CHASE_SHADOW_DENSITY, CHASE_SHADOW_HUE, VIGNETTE_COLOUR, type GradeRecord } from "./gradeParams.js";
+import type { Rgb } from "./colour.js";
+import { lookGradeAt, type GameLook } from "./gameLook.js";
+import { CHASE_SHADOW_DENSITY, CHASE_SHADOW_HUE, VIGNETTE_COLOUR, paintStep, type GradeRecord, type PaintPalette, type Tint } from "./gradeParams.js";
+import { lightningPalette } from "./lightning.js";
 import { gradeUnder, saturationUnder, type WeatherParams } from "./weather.js";
 
 /** One band of the curves, on Babylon.js's own scales: a hue in degrees, a density and a saturation each within -100 to 100. */
@@ -182,4 +189,71 @@ export function materialGradeUniforms(
   curveVectors(curveSettingsUnder(weather, record.chase), out);
   vignetteVectors(record.vignetteWeight, width, height, out);
   return out;
+}
+
+// ---- The look's palette on the material path (`GameLook.paletteOnLow`). ----
+
+/**
+ * The painted palette as the material path's grade reads it from the frame's block, six vectors: each band's tint and density, the
+ * three bands' saturations and the whole frame's, (contrast, pivot, keepWarm, warmSaturation), and the lift. Only a look that asks
+ * for its palette on the tier with no post chain has them in its block (`frameBlock.ts`, `frameFields`).
+ */
+export type MaterialPaletteUniforms = {
+  gradePaintShadows: V4; gradePaintMidtones: V4; gradePaintHighlights: V4; gradePaintSaturations: V4; gradePaintCurve: V4; gradePaintLift: V4;
+};
+
+export function emptyMaterialPaletteUniforms(): MaterialPaletteUniforms {
+  return {
+    gradePaintShadows: [0, 0, 0, 0], gradePaintMidtones: [0, 0, 0, 0], gradePaintHighlights: [0, 0, 0, 0],
+    gradePaintSaturations: [0, 0, 0, 0], gradePaintCurve: [0, 0, 0, 0], gradePaintLift: [0, 0, 0, 0],
+  };
+}
+
+function tintVector(t: Tint, out: V4): void {
+  out[0] = t.r;
+  out[1] = t.g;
+  out[2] = t.b;
+  out[3] = t.density;
+}
+
+/** The palette `p` as the material path's grade reads it. Fills and returns `out`. */
+export function materialPaletteUniforms(p: PaintPalette, out: MaterialPaletteUniforms = emptyMaterialPaletteUniforms()): MaterialPaletteUniforms {
+  tintVector(p.shadows, out.gradePaintShadows);
+  tintVector(p.midtones, out.gradePaintMidtones);
+  tintVector(p.highlights, out.gradePaintHighlights);
+  out.gradePaintSaturations[0] = p.shadows.saturation;
+  out.gradePaintSaturations[1] = p.midtones.saturation;
+  out.gradePaintSaturations[2] = p.highlights.saturation;
+  out.gradePaintSaturations[3] = p.saturation;
+  out.gradePaintCurve[0] = p.contrast;
+  out.gradePaintCurve[1] = p.pivot;
+  out.gradePaintCurve[2] = p.keepWarm ?? 0;
+  out.gradePaintCurve[3] = p.warmSaturation ?? 0;
+  out.gradePaintLift[0] = p.lift.r;
+  out.gradePaintLift[1] = p.lift.g;
+  out.gradePaintLift[2] = p.lift.b;
+  out.gradePaintLift[3] = 0;
+  return out;
+}
+
+/**
+ * The TS reference of the material path's `gradePalette` (`shaders/displayCurve/palette.wgsl`): `shown`, a colour as the display curve
+ * leaves it (encoded, 0 to 1), taken to linear light, given the chain's paint step (`paintStep`), held to 0 to 1 and encoded again, so
+ * the weather's curves after it read a colour of the range they always read.
+ */
+export function materialPaintStep(shown: Rgb, p: PaintPalette): Rgb {
+  const decode = (x: number): number => Math.pow(Math.max(x, 0), 2.2);
+  const c = paintStep({ r: decode(shown.r), g: decode(shown.g), b: decode(shown.b) }, p);
+  const encode = (x: number): number => Math.pow(Math.min(Math.max(x, 0), 1), 1 / 2.2);
+  return { r: encode(c.r), g: encode(c.g), b: encode(c.b) };
+}
+
+/**
+ * The palette a frame of `look` wears at `hour` under `cloud`, as the chain's grade chooses it (`postChain.ts`): the look's grades by the
+ * sun's height where it has any, else `faded`, the palette of the moment (`createPaletteFade`, which `setPalette` moves); lifted by a
+ * flash of sheet lightning at `lightning` above 0 (`lightningPalette`).
+ */
+export function lookPaletteNow(look: GameLook, hour: number, cloud: number, faded: PaintPalette, lightning: number): PaintPalette {
+  const palette = lookGradeAt(look, hour, cloud)?.palette ?? faded;
+  return lightning > 0 ? lightningPalette(palette, lightning) : palette;
 }

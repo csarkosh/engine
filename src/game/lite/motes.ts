@@ -43,7 +43,7 @@ import { DISPLAY_CURVE_WGSL, onColourPath } from "./displayCurve.js";
 import { SEE_THROUGH_ORDER } from "./drawOrder.js";
 import { wgslFloat } from "./forestPlugins.js";
 import {
-  FRAME_BLOCK, FRAME_CONTRAST_NAME, FRAME_EXPOSURE_NAME, FRAME_PROJECTION_NAME, stageClocks, stageOwn, stageReads, type StageRecord,
+  FRAME_BLOCK, FRAME_CONTRAST_NAME, FRAME_EXPOSURE_NAME, FRAME_PROJECTION_NAME, blockCarriesPalette, stageClocks, stageOwn, stageReads, type StageRecord,
 } from "./frameBlock.js";
 import type { FrameUploads } from "./frameUploads.js";
 import { shaderUniformDecls, shaderUniformWriter } from "./shaderUniforms.js";
@@ -101,7 +101,7 @@ export function createLiteMotes(engine: EngineContext, scene: SceneContext, tier
   const material = createShaderMaterial({
     name: "motes",
     vertexSource: stageReads(VERTEX, MOTES_FRAME_READS),
-    fragmentSource: stageReads(onColourPath(FRAGMENT, linear), MOTES_FRAME_READS),
+    fragmentSource: stageReads(onColourPath(FRAGMENT, linear, blockCarriesPalette(frame)), MOTES_FRAME_READS),
     attributes: ["position", "uv"],
     // The view and the eye are the scene's own and the projection the frame's block's (`frameBlock.ts`): no system
     // uniform, so nothing is written for a camera that moves.

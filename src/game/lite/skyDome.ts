@@ -31,14 +31,14 @@ import {
   addToScene, createBox, createRenderTexture2D, createShaderMaterial, setShaderTexture, setShaderUniform, updateTextureRegion,
   type EngineContext, type Mesh, type PluginUniformBlock, type SceneContext, type ShaderMaterial, type Texture2D,
 } from "@babylonjs/lite";
-import { MATERIAL_GRADE_WGSL } from "./displayCurve.js";
+import { materialGradeWgsl } from "./displayCurve.js";
 import { rgbToHalfRgba } from "../halfFloat.js";
 import { SKY_DOME_SIZE, createSkyTableUploads, emptySkyDomeUniforms, skyDomeUniforms } from "../skyDomeParams.js";
 import { SLICE_AZIMUTHS, SLICE_ELEVATIONS } from "../skyModel.js";
 import { MIST_HORIZON, SUN_DISC_CAPTURE_MAX, SUN_DISC_COS, type SkyState } from "../skyState.js";
 import { DRAW_ORDER } from "./drawOrder.js";
 import { wgslFloat } from "./forestPlugins.js";
-import { FRAME_CONTRAST_NAME, FRAME_EXPOSURE_NAME, stageOwn, stageReads } from "./frameBlock.js";
+import { FRAME_CONTRAST_NAME, FRAME_EXPOSURE_NAME, blockCarriesPalette, stageOwn, stageReads } from "./frameBlock.js";
 import radianceSource from "../shaders/skyDome/radiance.wgsl?raw";
 import domeVertexSource from "../shaders/skyDome/dome.vertex.wgsl?raw";
 import domeFragmentSource from "../shaders/skyDome/dome.fragment.wgsl?raw";
@@ -65,11 +65,14 @@ const VERTEX = wgsl(domeVertexSource);
  * Neutral, the encode, the contrast), and the clamp the dither leaves at an
  * intensity of 0.
  */
-const fragment = (linear: boolean, graded = false): string => fill(wgsl(domeFragmentSource), { grade: graded ? MATERIAL_GRADE_WGSL : "", radiance: SKY_RADIANCE_WGSL, linearReturn: linear ? "return vec4<f32>(sky,1.0);" : "", skyColour: graded ? "gradeVignette(sky*u.skyExposure,input.position.xy)" : "sky*u.skyExposure", gradedTone: graded ? "toned=gradeCurves(toned);toned=gradeDither(toned,input.position.xy);" : "" });
+const fragment = (linear: boolean, graded = false, palette = false): string => fill(wgsl(domeFragmentSource), { grade: graded ? materialGradeWgsl(palette) : "", radiance: SKY_RADIANCE_WGSL, linearReturn: linear ? "return vec4<f32>(sky,1.0);" : "", skyColour: graded ? "gradeVignette(sky*u.skyExposure,input.position.xy)" : "sky*u.skyExposure", gradedTone: graded ? "toned=gradeCurves(toned);toned=gradeDither(toned,input.position.xy);" : "" });
 const FRAGMENT = fragment(false);
 
-/** The stages' text, for the tests that hold it to the game's: the fragment's on the material colour path, and with the radiance handed on as it is, for a post chain to grade (`skyToneMap` at 0 in the game's). */
-export const SKY_DOME_WGSL = { vertex: VERTEX, fragment: FRAGMENT, fragmentLinear: fragment(true), fragmentGraded: fragment(false, true) } as const;
+/**
+ * The stages' text, for the tests that hold it to the game's: the fragment's on the material colour path, and with the radiance handed on as it is, for a post chain to grade (`skyToneMap` at 0 in the game's);
+ * graded on the material path, and graded with the look's palette there too (`GameLook.paletteOnLow`).
+ */
+export const SKY_DOME_WGSL = { vertex: VERTEX, fragment: FRAGMENT, fragmentLinear: fragment(true), fragmentGraded: fragment(false, true), fragmentPalette: fragment(false, true, true) } as const;
 
 /** What the dome reads from the frame's block, by the block's names: the display curve. */
 export const SKY_FRAME_READS = { skyExposure: FRAME_EXPOSURE_NAME, skyContrast: FRAME_CONTRAST_NAME } as const;
@@ -93,15 +96,20 @@ export function skyTableTexture(engine: EngineContext): Texture2D {
   return createRenderTexture2D(engine, SLICE_AZIMUTHS, SLICE_ELEVATIONS, { format: "rgba16float", minFilter: "linear", magFilter: "linear" });
 }
 
-/** The dome in `scene`, reading `frame`, the frame's block; the night sky alone until its first update. */
+/**
+ * The dome in `scene`, reading `frame`, the frame's block; the night sky alone until its first update. Graded with the look's palette
+ * where no chain grades the frame and the block carries one (`blockCarriesPalette`, `GameLook.paletteOnLow`).
+ */
 export function createLiteSkyDome(engine: EngineContext, scene: SceneContext, frame: PluginUniformBlock, linear = false): LiteSkyDome {
+  const palette = blockCarriesPalette(frame);
+  if (linear && palette) throw new Error("the palette is laid on in a material only where no post chain grades the frame");
   const values = emptySkyDomeUniforms();
   const own = stageOwn(values, SKY_FRAME_READS);
   const material = createShaderMaterial({
     name: "skyDome",
     vertexSource: VERTEX,
     // With no chain the dome grades its own colour as the game's stage does: the vignette, the colour curves, the dither.
-    fragmentSource: stageReads(linear ? SKY_DOME_WGSL.fragmentLinear : SKY_DOME_WGSL.fragmentGraded, SKY_FRAME_READS),
+    fragmentSource: stageReads(linear ? SKY_DOME_WGSL.fragmentLinear : palette ? SKY_DOME_WGSL.fragmentPalette : SKY_DOME_WGSL.fragmentGraded, SKY_FRAME_READS),
     attributes: ["position"],
     // The view and the eye are the scene's own (`frameBlock.ts`): no system uniform.
     uniforms: [

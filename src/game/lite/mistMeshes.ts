@@ -38,7 +38,7 @@ import type { WeatherParams } from "../weather.js";
 import type { WindRecord } from "../windParams.js";
 import { DISPLAY_CURVE_WGSL, onColourPath } from "./displayCurve.js";
 import { SEE_THROUGH_ORDER } from "./drawOrder.js";
-import { FRAME_CONTRAST_NAME, FRAME_EXPOSURE_NAME, stageOwn, stageReads } from "./frameBlock.js";
+import { FRAME_CONTRAST_NAME, FRAME_EXPOSURE_NAME, blockCarriesPalette, stageOwn, stageReads } from "./frameBlock.js";
 import type { FrameUploads } from "./frameUploads.js";
 import { shaderUniformDecls, shaderUniformWriter } from "./shaderUniforms.js";
 import varyingsSource from "../shaders/mist/varyings.wgsl?raw";
@@ -105,7 +105,7 @@ export function createLiteMistMeshes(
   const material = createShaderMaterial({
     name: "mistBanks",
     vertexSource: stageReads(VERTEX, MIST_FRAME_READS),
-    fragmentSource: stageReads(onColourPath(FRAGMENT, linear), MIST_FRAME_READS),
+    fragmentSource: stageReads(onColourPath(FRAGMENT, linear, blockCarriesPalette(frame)), MIST_FRAME_READS),
     attributes: ["position", "uv"],
     // The view is the scene's own (`frameBlock.ts`): no system uniform, so nothing is written for a camera that moves.
     uniforms: shaderUniformDecls(own),

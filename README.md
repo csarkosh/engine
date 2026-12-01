@@ -73,6 +73,15 @@ A game can give `sward`, the colour the ground under the grass is pulled to and 
 A game can give `sand` (`LookSand`: six numbers, each 0 for off and 1 for full; spread `SAND_DEFAULT` for all on) for a deeper beach: the sand and pebble read with the grass's hex tiling so the texture's repeat is broken (`repeat`), colour that varies at 0.5 m, 5 m and 30 m (`variation`), tide lines at 0.45, 0.9 and 1.7 m above the still sea (`tide`; the heights are in `src/game/tideLines.ts`), darker hollows in the grain and pebbles (`hollows`), fine ripples from the waterline to half a metre above it (`ripples`), and a ragged, graded wet edge (`wetEdge`). The numbers are written into the terrain's shader text, so a look with no `sand` has the engine's own shader and uniforms and costs nothing more; the low tier draws neither the repeat-breaking nor the ripples.
 A game whose day is long can give `grades`, a palette and an exposure's gain (under a clear sky and under full cloud) for each of a few
 heights of the sun: the grade wears the two the sun stands between, mixed, at every hour, in place of the one `palette` and `exposure`.
+The palette is the post chain's grade's, on the medium and high tiers; the low tier (and a device with no post chain) grades its frame in every material
+instead, with the weather's curves, the vignette and the dither, and wears no palette. A game can give `paletteOnLow: true` to have the palette
+there too: the palette the chain's grade would wear that frame (its `palette`, its `grades` by the hour, `setPalette`'s fades, a flash of lightning)
+is laid on in every material's grade on that tier with the chain's arithmetic (the band tints, the saturation, the contrast round the pivot, the lift,
+`keepWarm` and `warmSaturation`), after the tone map and before the weather's curves; not the strokes, the halation or the lens, which stay the chain's.
+It is chosen when the renderer is made: the frame's block carries the palette's six vectors only for such a look, and a look that does not give it
+has the engine's own shader text, uniforms and block, and pays nothing. A look that gives it pays, on that tier, about a hundred arithmetic instructions
+a fragment and no texture read. The low tier still tone-maps with Khronos PBR Neutral where the chain uses AgX, so its picture under the palette is
+close to the chain's, not the same.
 It is a `Partial<GameLook>` (`src/game/gameLook.ts`): what a game leaves out is the engine's own, so a
 game that gives none renders as the engine always has.
 

@@ -1,5 +1,5 @@
 
-fn gradeAt(at:vec2<f32>)->vec2<f32>{
+${palette}fn gradeAt(at:vec2<f32>)->vec2<f32>{
   return vec2<f32>(at.x,1.0/${gradeBlock}.gradeScreen.y-at.y);
 }
 fn gradeVignette(color:vec3<f32>,at:vec2<f32>)->vec3<f32>{
@@ -13,7 +13,7 @@ fn gradeVignette(color:vec3<f32>,at:vec2<f32>)->vec3<f32>{
   return color*vignetteColorMultiplier;
 }
 fn gradeCurves(input:vec3<f32>)->vec3<f32>{
-  var color=input;
+  var color=${paletteIn};
   let luma=clamp(dot(color,vec3<f32>(0.2126,0.7152,0.0722)),0.0,1.0);
   let curveMix=clamp(vec2<f32>(luma*3.0-1.5,luma*-3.0+1.5),vec2<f32>(0.0),vec2<f32>(1.0));
   let colorCurve=${gradeBlock}.gradeCurveNeutral+curveMix.x*${gradeBlock}.gradeCurvePositive-curveMix.y*${gradeBlock}.gradeCurveNegative;

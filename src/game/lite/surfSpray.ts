@@ -37,7 +37,7 @@ import type { WindRecord } from "../windParams.js";
 import { DISPLAY_CURVE_WGSL, onColourPath } from "./displayCurve.js";
 import { SEE_THROUGH_ORDER } from "./drawOrder.js";
 import { wgslFloat } from "./forestPlugins.js";
-import { FRAME_CONTRAST_NAME, FRAME_EXPOSURE_NAME, stageOwn, stageReads } from "./frameBlock.js";
+import { FRAME_CONTRAST_NAME, FRAME_EXPOSURE_NAME, blockCarriesPalette, stageOwn, stageReads } from "./frameBlock.js";
 import type { FrameUploads } from "./frameUploads.js";
 import { shaderUniformDecls, shaderUniformWriter } from "./shaderUniforms.js";
 import varyingsSource from "../shaders/surfSpray/varyings.wgsl?raw";
@@ -98,7 +98,7 @@ export function createLiteSurfSpray(engine: EngineContext, scene: SceneContext, 
   const material = createShaderMaterial({
     name: "surfSpray",
     vertexSource: stageReads(VERTEX, SPRAY_FRAME_READS),
-    fragmentSource: stageReads(onColourPath(FRAGMENT, linear), SPRAY_FRAME_READS),
+    fragmentSource: stageReads(onColourPath(FRAGMENT, linear, blockCarriesPalette(frame)), SPRAY_FRAME_READS),
     attributes: ["position"],
     // The view is the scene's own (`frameBlock.ts`): no system uniform, so nothing is written for a camera that moves.
     uniforms: shaderUniformDecls(own),
