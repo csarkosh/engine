@@ -1012,6 +1012,14 @@ function coastGroundInto(seed: number, x: number, z: number): void {
     dx = COVED.dx;
     dz = COVED.dz;
   }
+  // The place's `cliffKeepD` above may read the coast itself (a town plans itself on its first call, from the coast's ground a kilometre off the road), and that works `COAST` out for another
+  // point. The frame this point was asked in is put back with its ground, so that what reads `COAST` next (`beachOverInto`, the sample's `u`) has this point's whole record: six stores a sample.
+  COAST.u = u;
+  COAST.uDz = uDz;
+  COAST.d = d;
+  COAST.dDz = frameDDz;
+  COAST.blendEnd = blendEnd;
+  COAST.blendEndDz = blendEndDz;
   COAST.h = h;
   COAST.dx = dx;
   COAST.dz = dz;
@@ -1450,8 +1458,11 @@ const ASKED = { seed: 0, x: 0, z: 0 };
  * the result needs it; on its flat floor the mountain field is not evaluated at all.
  */
 function askGround(): void {
-  coastGroundInto(ASKED.seed, ASKED.x, ASKED.z);
-  beachOverInto(ASKED.seed, ASKED.z);
+  // `ASKED` is read once: the place's `cliffKeepD`, inside `coastGroundInto`, may make a sample of its own (a point in a valley sets `ASKED` for that one).
+  const seed = ASKED.seed;
+  const z = ASKED.z;
+  coastGroundInto(seed, ASKED.x, z);
+  beachOverInto(seed, z);
   GROUND_IN.h = PRE.h;
   GROUND_IN.dx = PRE.dx;
   GROUND_IN.dz = PRE.dz;
