@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENGINE_LOOK, LINE_FAR, LINE_FROM, LINE_NEAR, LINE_TO, NO_FINISH, finishDrawsInGrade, finishDrawsLine, finishDrawsLineThrough, finishGradeUniform, finishLineBandUniform, finishLineFarUniform, finishLineUniform, gameLook, lookGradeAt, type LookFinish, type LookGrade } from "../../src/game/gameLook.js";
+import { ENGINE_LOOK, LINE_FAR, LINE_FROM, LINE_NEAR, LINE_TO, NO_FINISH, finishDrawsInGrade, finishDrawsLine, finishDrawsLineThrough, finishDrawsLineWater, finishGradeUniform, finishLineBandUniform, finishLineFarUniform, finishLineUniform, gameLook, lookGradeAt, type LookFinish, type LookGrade } from "../../src/game/gameLook.js";
 import { PAINT_OILS, mixPalette } from "../../src/game/gradeParams.js";
 import { SWARD_FLOOR, SWARD_MAX } from "../../src/game/groundHexParams.js";
 import { sunPositionAt } from "../../src/game/sky.js";
@@ -205,7 +205,7 @@ describe("a game's look over the engine's", () => {
     // The pass asks for the break where the renderer gives it, and writes whether the frame broke when it is recorded.
     const only = sourceText("game/lite/lineOnly.ts");
     expect(only).toContain("const through = options.kept !== undefined && finishDrawsLineThrough(finish, true);");
-    expect(only).toContain("lineOnlyWgsl(options.sampleCount, through)");
+    expect(only).toContain("lineOnlyWgsl(options.sampleCount, through, water)");
     expect(only).toContain("record.lineKept[0] = kept.breaks !== breaksSeen ? 1 : 0;");
     expect(only).toContain("...(keptDepth === null ? [] : [{ binding: 3, resource: keptDepth }]),");
   });
@@ -307,10 +307,49 @@ describe("a game's look over the engine's", () => {
     // The chain asks for it where the look does and the frame is kept, and writes whether this frame broke where the chain's pass is recorded.
     const chain = sourceText("game/lite/postChain.ts");
     expect(chain).toContain("const lineThrough = kept !== null && finishDrawsLineThrough(look.finish, true);");
-    expect(chain).toContain("farSoftWgsl(finishDrawsLine(look.finish), lineThrough)");
+    expect(chain).toContain("farSoftWgsl(finishDrawsLine(look.finish), lineThrough, lineWater)");
     expect(chain).toContain("...(lineThrough ? { depthTerms: [0, 0], lineKept: [0] } : {}),");
     expect(chain).toContain("const broke = kept.breaks !== breaksSeen;");
     expect(chain).toContain("...(keptDepth === null ? [] : [keptDepth, depthSamples])");
+  });
+
+  it("cuts the line a little way under the water only where the look asks, in both passes, by one rule", () => {
+    const finish = { ...NO_FINISH, line: 0.6, lineWater: true };
+    expect(finishDrawsLineWater(finish)).toBe(true);
+    expect(finishDrawsLineWater({ ...finish, line: 0 })).toBe(false);
+    expect(finishDrawsLineWater({ ...finish, lineWater: undefined })).toBe(false);
+    const core = wgsl(sourceText("game/shaders/post/lineWaterCore.wgsl"));
+    // The chain: the rule and the pixel's place, the line read from beside it and kept by the rule's share, through or not.
+    for (const through of [false, true]) {
+      const text = farSoftWgsl(true, through, true);
+      expect(text).not.toContain("${");
+      expect(text).toContain(core);
+      expect(text).toContain("fn lineUnder(uv:vec2<f32>)->vec3<f32>{");
+      expect(text).toContain(`col=mix(col,col*u.finishLine.xyz,${through ? "lineSeen" : "lineEdge"}(vUV+lineW.xy*u.texel)*lineW.z*u.finishLine.w);`);
+    }
+    // Without it the chain's text is what it was.
+    expect(farSoftWgsl(true, false, false)).toBe(farSoftWgsl(true));
+    expect(farSoftWgsl(true, true, false)).toBe(farSoftWgsl(true, true));
+    expect(farSoftWgsl(false, false, true)).toBe(FAR_SOFT_WGSL);
+    // The line-only pass: the same rule, its own place of a pixel.
+    for (const through of [false, true]) {
+      const text = lineOnlyWgsl(4, through, true);
+      expect(text).not.toContain("${");
+      expect(text).toContain(core);
+      expect(text).toContain("fn lineUnder(at:vec2<i32>)->vec3<f32>{");
+      expect(text).toContain(`${through ? "lineSeen" : "lineEdge"}(lineSwayAt(at))*lineKeepAt(at)*u.finishLine.w)`);
+    }
+    expect(lineOnlyWgsl(4, false, false)).toBe(lineOnlyWgsl(4));
+    // Its uniforms: the five after the others, only where asked.
+    const record = lineOnlyUniforms(finish, [0, 0], false, true);
+    expect(Object.keys(record)).toEqual(["finishLine", "finishLineBand", "depthTerms", "finishLineFar", "lineWater", "lineEye", "lineForward", "lineRight", "lineUp"]);
+    expect(Object.keys(lineOnlyUniforms(finish))).toEqual(["finishLine", "finishLineBand", "depthTerms", "finishLineFar"]);
+    expect(passLayout(record).struct).toContain("lineWater:vec4<f32>");
+    // The renderer cuts it only where the water is not read through its surface, and where there is a body.
+    const renderer = sourceText("game/lite/renderer.ts");
+    expect(renderer).toContain("const lineWaterOn = !waterThrough && wetLine.level > -1e5;");
+    expect(renderer).toContain("made.chain.setLineWater(wetLine.level, lineWaterOn, lineSeconds);");
+    expect(renderer).toContain("made.line?.setLineWater(postView, wetLine.level, lineWaterOn, lineSeconds);");
   });
 
   it("has no grades by default, and then reads none: the caller keeps the one palette and gain", () => {

@@ -25,7 +25,8 @@
  * The task is added straight after the scene's pass by the renderer, before anything else that draws to the canvas.
  */
 import { createCustomTask, createRenderTarget, getFrameEncoder, getGpuDevice, getProjectionMatrix, getRenderTargetAttachments, type BankedFreeCamera, type EngineContext, type RenderTarget, type RenderTargetAttachments, type RenderTaskBreak, type SceneContext, type Task } from "@babylonjs/lite";
-import { finishDrawsLine, finishDrawsLineThrough, finishLineBandUniform, finishLineFarUniform, finishLineUniform, type LookFinish } from "../gameLook.js";
+import type { PostView } from "../postFrame.js";
+import { finishDrawsLine, finishDrawsLineThrough, finishDrawsLineWater, finishLineBandUniform, finishLineFarUniform, finishLineUniform, type LookFinish } from "../gameLook.js";
 import { chainTargetsStand } from "./postChain.js";
 import { askRenderPipeline } from "./pipelineAsk.js";
 import { POST_VERTEX_WGSL, lineOnlyWgsl, passLayout, writePass } from "./postWgsl.js";
@@ -39,9 +40,17 @@ export function lineOnTier(chained: boolean, finish: LookFinish): boolean {
   return !chained && finishDrawsLine(finish);
 }
 
-/** The pass's uniforms: the line's colour and strength, where it begins and is full, the projection's two depth terms (`depthTerms`: its elements 10 and 14), and how the line thins with distance. */
-export function lineOnlyUniforms(finish: LookFinish, depthTerms: readonly [number, number] = [0, 0], through = false): { finishLine: number[]; finishLineBand: number[]; depthTerms: number[]; finishLineFar: number[]; lineKept?: number[] } {
-  return { finishLine: finishLineUniform(finish), finishLineBand: finishLineBandUniform(finish), depthTerms: [depthTerms[0], depthTerms[1]], finishLineFar: finishLineFarUniform(finish), ...(through ? { lineKept: [0] } : {}) };
+/**
+ * The pass's uniforms: the line's colour and strength, where it begins and is full, the projection's two depth terms (`depthTerms`: its elements 10 and 14), and how the line thins with distance.
+ * `through` adds whether the frame broke; `water` (`LookFinish.lineWater`) the line under the water's (the wet line's level, whether it is on, the seconds) and the camera's eye and basis, the right and up axes each at the half view's tangent.
+ */
+export function lineOnlyUniforms(
+  finish: LookFinish, depthTerms: readonly [number, number] = [0, 0], through = false, water = false,
+): { finishLine: number[]; finishLineBand: number[]; depthTerms: number[]; finishLineFar: number[]; lineKept?: number[]; lineWater?: number[]; lineEye?: number[]; lineForward?: number[]; lineRight?: number[]; lineUp?: number[] } {
+  return {
+    finishLine: finishLineUniform(finish), finishLineBand: finishLineBandUniform(finish), depthTerms: [depthTerms[0], depthTerms[1]], finishLineFar: finishLineFarUniform(finish), ...(through ? { lineKept: [0] } : {}),
+    ...(water ? { lineWater: [0, 0, 0, 0], lineEye: [0, 0, 0], lineForward: [0, 0, 1], lineRight: [1, 0, 0], lineUp: [0, 1, 0] } : {}),
+  };
 }
 
 export type LiteLineOnly = {
@@ -51,6 +60,11 @@ export type LiteLineOnly = {
   readonly task: Task;
   /** The pipeline is in: wait for it before the scene is registered. */
   readonly ready: Promise<void>;
+  /**
+   * The line under the water (`LookFinish.lineWater`), from the next frame: the camera's view, the level of the body nearest the eye, whether
+   * the line is cut under it, and the seconds its waves run by. Nothing where the look does not ask for it.
+   */
+  setLineWater(view: PostView, level: number, on: boolean, seconds: number): void;
   dispose(): void;
 };
 
@@ -68,12 +82,13 @@ export function createLiteLineOnly(engine: EngineContext, scene: SceneContext, o
   // The scene's resolve: the canvas's format and the frame's size, kept while it stands, as the scene's samples are.
   const resolved = createRenderTarget({ lbl: "scene-resolved", format: engine.format, samples: 1, size: engine, keep: true });
   /** The pass's record, its depth terms written in place each frame: a frame makes no array. */
-  const record = lineOnlyUniforms(finish, [0, 0], through);
+  const water = finishDrawsLineWater(finish);
+  const record = lineOnlyUniforms(finish, [0, 0], through, water);
   const layout = passLayout(record);
   const data = new Float32Array(layout.bytes / 4);
   const buffer = device.createBuffer({ label: "line only", size: layout.bytes, usage: UNIFORM | COPY_DST });
   let sent = new Float32Array(data.length).fill(Number.NaN);
-  const module = device.createShaderModule({ label: "post line only", code: `${layout.struct}\n${POST_VERTEX_WGSL}\n${lineOnlyWgsl(options.sampleCount, through)}` });
+  const module = device.createShaderModule({ label: "post line only", code: `${layout.struct}\n${POST_VERTEX_WGSL}\n${lineOnlyWgsl(options.sampleCount, through, water)}` });
   let pipeline: GPURenderPipeline | null = null;
   const ready: Promise<void> = askRenderPipeline(device, {
     label: "post line only",
@@ -168,6 +183,27 @@ export function createLiteLineOnly(engine: EngineContext, scene: SceneContext, o
     resolved,
     task,
     ready,
+    setLineWater(view, level, on, seconds) {
+      if (!water) return;
+      const tanY = Math.tan(view.fov / 2);
+      const tanX = tanY * view.aspect;
+      const set = (out: number[] | undefined, v: { x: number; y: number; z: number }, scale = 1): void => {
+        if (out === undefined) return;
+        out[0] = v.x * scale;
+        out[1] = v.y * scale;
+        out[2] = v.z * scale;
+      };
+      set(record.lineEye, view.eye);
+      set(record.lineForward, view.forward);
+      set(record.lineRight, view.right, tanX);
+      set(record.lineUp, view.up, tanY);
+      const values = record.lineWater;
+      if (values === undefined) return;
+      values[0] = level;
+      values[1] = on ? 1 : 0;
+      // The waves' phase, kept small: a float of the seconds since the page began loses its fraction in a day.
+      values[2] = seconds % 3600;
+    },
     dispose() {
       if (disposed) return;
       disposed = true;

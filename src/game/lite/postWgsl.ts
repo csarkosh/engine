@@ -57,6 +57,9 @@ import finishLineThroughSource from "../shaders/post/finishLineThrough.wgsl?raw"
 import finishLineThroughCoreSource from "../shaders/post/finishLineThroughCore.wgsl?raw";
 import lineOnlyThroughSource from "../shaders/post/lineOnlyThrough.wgsl?raw";
 import lineOnlyFragmentSource from "../shaders/post/lineOnly.fragment.wgsl?raw";
+import lineWaterCoreSource from "../shaders/post/lineWaterCore.wgsl?raw";
+import finishLineWaterSource from "../shaders/post/finishLineWater.wgsl?raw";
+import lineOnlyWaterSource from "../shaders/post/lineOnlyWater.wgsl?raw";
 import lensFragmentSource from "../shaders/post/lens.fragment.wgsl?raw";
 import { fill, wgsl } from "../shaders/shaderText.js";
 
@@ -133,12 +136,20 @@ export function depthResolveWgsl(samples: number): string {
  * marks (`GameLook.finish.lineThrough`: the rule in `finishLineThroughCore.wgsl`, which the tier with no chain's pass runs too, and this pass's reads in `finishLineThrough.wgsl`): two textures more (bindings 6 and 7: the depth the first
  * half left and the scene's multisampled depth) and two uniforms more (`depthTerms`, `lineKept`). Without it the text is
  * what it always was. The tier with no chain has its own (`lineOnlyWgsl`).
+ *
+ * `water` (with `line`): the line goes only a little way under the water (`GameLook.finish.lineWater`: the rule in `lineWaterCore.wgsl`, a pixel's
+ * place in `finishLineWater.wgsl`), read from beside its place by the sway and kept by the share the rule gives; one uniform more (`lineWater`).
+ * Without it the text is what it was.
  */
-export function farSoftWgsl(line: boolean, through = false): string {
+export function farSoftWgsl(line: boolean, through = false, water = false): string {
   const seen = line && through;
+  const under = line && water;
+  const measure = seen ? "lineSeen" : "lineEdge";
   return fill(wgsl(farSoftFragmentSource), {
-    lineFunctions: line ? `\n${wgsl(finishLineSource)}${seen ? `\n${wgsl(finishLineThroughCoreSource)}\n${wgsl(finishLineThroughSource)}` : ""}` : "",
-    lineCall: seen ? "\n  col=finishLineThrough(vUV,col);" : line ? "\n  col=finishLine(vUV,col);" : "",
+    lineFunctions: line ? `\n${wgsl(finishLineSource)}${seen ? `\n${wgsl(finishLineThroughCoreSource)}\n${wgsl(finishLineThroughSource)}` : ""}${under ? `\n${wgsl(lineWaterCoreSource)}\n${wgsl(finishLineWaterSource)}` : ""}` : "",
+    lineCall: under
+      ? `\n  let lineW=lineUnder(vUV);\n  col=mix(col,col*u.finishLine.xyz,${measure}(vUV+lineW.xy*u.texel)*lineW.z*u.finishLine.w);`
+      : seen ? "\n  col=finishLineThrough(vUV,col);" : line ? "\n  col=finishLine(vUV,col);" : "",
   });
 }
 
@@ -150,12 +161,16 @@ export function farSoftWgsl(line: boolean, through = false): string {
  * `through`: the tier keeps the frame (`RenderSide.keepsFrame`) and the look draws the line on what shows through the surfaces the game marks
  * (`GameLook.finish.lineThrough`): the same rule as the chain's (`finishLineThroughCore.wgsl`) with this pass's reads (`lineOnlyThrough.wgsl`: the kept
  * depth as binding 3) and a `lineKept` uniform after the others. Without it the text is what it was.
+ *
+ * `water`: the line goes only a little way under the water (`GameLook.finish.lineWater`): the chain's rule (`lineWaterCore.wgsl`) with this pass's
+ * place of a pixel (`lineOnlyWater.wgsl`), and five uniforms more (`lineWater` and the camera's eye and basis). Without it the text is what it was.
  */
-export function lineOnlyWgsl(samples: number, through = false): string {
+export function lineOnlyWgsl(samples: number, through = false, water = false): string {
+  const measure = through ? "lineSeen" : "lineEdge";
   return fill(wgsl(lineOnlyFragmentSource), {
     samples,
-    lineThroughFunctions: through ? `\n${wgsl(finishLineThroughCoreSource)}\n${wgsl(lineOnlyThroughSource)}` : "",
-    lineMeasure: through ? "lineSeen(at)" : "lineEdge(at)",
+    lineThroughFunctions: `${through ? `\n${wgsl(finishLineThroughCoreSource)}\n${wgsl(lineOnlyThroughSource)}` : ""}${water ? `\n${wgsl(lineWaterCoreSource)}\n${wgsl(lineOnlyWaterSource)}` : ""}`,
+    lineMeasure: water ? `${measure}(lineSwayAt(at))*lineKeepAt(at)` : `${measure}(at)`,
   });
 }
 

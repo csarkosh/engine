@@ -1701,15 +1701,22 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     // No chain: the woods over the way's mist stand in a haze of its colour, in the air every material draws.
     // Where no chain grades the frame, the game adds its own to the air (Day Hike's haze over the way down).
     if (made.chain === null) side.haze(airValues);
+    // The camera the passes rebuild a pixel's ray from: the chain's and the line's of the tier with no chain.
+    postView.eye = pose;
+    postView.forward = { x: axes.fx, y: axes.fy, z: axes.fz };
+    postView.right = { x: axes.rx, y: axes.ry, z: axes.rz };
+    postView.up = { x: axes.ux, y: axes.uy, z: axes.uz };
+    postView.fov = fov;
+    postView.aspect = canvas.height > 0 ? canvas.width / canvas.height : 1;
+    // The line goes only a little way under the wet line's body, where the look asks (`LookFinish.lineWater`): not where the water is read through
+    // its surface, which hides the lines under it already, nor where there is no body.
+    const lineWaterOn = !waterThrough && wetLine.level > -1e5;
+    const lineSeconds = (clock() - madeAt) / 1000;
+    made.line?.setLineWater(postView, wetLine.level, lineWaterOn, lineSeconds);
     if (made.chain !== null) {
-      // The chain's frame: the camera its passes rebuild a pixel's ray from, the sun and the cloud its far softening
-      // marches, and the jitter's next step, before the projection is read for the frame's block.
-      postView.eye = pose;
-      postView.forward = { x: axes.fx, y: axes.fy, z: axes.fz };
-      postView.right = { x: axes.rx, y: axes.ry, z: axes.rz };
-      postView.up = { x: axes.ux, y: axes.uy, z: axes.uz };
-      postView.fov = fov;
-      postView.aspect = canvas.height > 0 ? canvas.width / canvas.height : 1;
+      // The chain's frame: the sun and the cloud its far softening marches, and the jitter's next step, before the projection is read for the
+      // frame's block.
+      made.chain.setLineWater(wetLine.level, lineWaterOn, lineSeconds);
       made.chain.frame(postView, airValues, cloudUniforms(cloud, cloudMarchSteps(cloud), chainCloud));
     }
     // The terrain's two materials carry the ground's colour and roughness under the weather: written again when it moves.

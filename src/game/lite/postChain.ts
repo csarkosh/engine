@@ -66,7 +66,7 @@ import {
 } from "@babylonjs/lite";
 import type { AtmosphereUniforms } from "../atmosphereParams.js";
 import { emptyCloudUniforms, type CloudUniforms } from "../cloudParams.js";
-import { ENGINE_LOOK, finishDrawsInGrade, finishDrawsLine, finishDrawsLineThrough, finishGradeUniform, finishLineBandUniform, finishLineFarUniform, finishLineUniform, lookGradeAt, type GameLook } from "../gameLook.js";
+import { ENGINE_LOOK, finishDrawsInGrade, finishDrawsLine, finishDrawsLineThrough, finishDrawsLineWater, finishGradeUniform, finishLineBandUniform, finishLineFarUniform, finishLineUniform, lookGradeAt, type GameLook } from "../gameLook.js";
 import { HALATION_BASE, gradeRecordUnder, type GradeRecord, type PaintPalette } from "../gradeParams.js";
 import { LENS, lensDropletMap } from "../lensParams.js";
 import { lightningPalette } from "../lightning.js";
@@ -105,13 +105,15 @@ const RENDER_ATTACHMENT = 0x10;
 type CloudSun = Pick<AtmosphereUniforms, "atmSunDir" | "atmSunColour">;
 
 /** The uniforms of every pass, each a record by name: the order is the buffer's. */
-function sections(features: PostFeatures, look: GameLook, lineThrough: boolean) {
+function sections(features: PostFeatures, look: GameLook, lineThrough: boolean, lineWater: boolean) {
   // The finish's uniforms are in a pass's record only where its code is in the pass: a look with none hands the passes what they always had.
   // The line on what shows through marked surfaces adds the depth's two terms and whether the frame broke (`finishLineThrough.wgsl`), after the others.
   const far = {
     ...emptyFarSoftUniforms(), atmSunDir: [0, 0, 0], atmSunColour: [0, 0, 0], ...emptyCloudUniforms(),
     ...(finishDrawsLine(look.finish) ? { finishLine: finishLineUniform(look.finish), finishLineBand: finishLineBandUniform(look.finish), finishLineFar: finishLineFarUniform(look.finish) } : {}),
     ...(lineThrough ? { depthTerms: [0, 0], lineKept: [0] } : {}),
+    // The line under the water (`GameLook.finish.lineWater`): the wet line's level, whether it is on, the seconds (`setLineWater`).
+    ...(lineWater ? { lineWater: [0, 0, 0, 0] } : {}),
   };
   const grade = { ...emptyGradeUniforms(), ...composeUniforms(2, 2), ...(finishDrawsInGrade(look.finish) ? { finishGrade: finishGradeUniform(look.finish) } : {}) };
   return {
@@ -178,6 +180,12 @@ export type LitePostChain = {
    * marches it this frame (`cloudUniforms`).
    */
   frame(view: PostView, air: CloudSun, cloud: CloudUniforms): void;
+  /**
+   * The line under the water (`GameLook.finish.lineWater`), from the next `frame`: the level of the body nearest the eye, whether the line is
+   * cut under it (not where the water is read through its surface, which hides the lines there already), and the seconds its waves run by.
+   * Nothing where the look does not ask for it.
+   */
+  setLineWater(level: number, on: boolean, seconds: number): void;
   readonly counts: PostChainCounts;
   /** The frame as the opaque draws left it, where the scene's pass is broken before the water (`keep`); null elsewhere. */
   readonly kept: RenderTaskBreak | null;
@@ -253,7 +261,8 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
   const lineThrough = kept !== null && finishDrawsLineThrough(look.finish, true);
 
   // The chain's one buffer, a part a pass.
-  const records: Sections = sections(features, look, lineThrough);
+  const lineWater = finishDrawsLineWater(look.finish);
+  const records: Sections = sections(features, look, lineThrough, lineWater);
   const names = Object.keys(records) as SectionName[];
   const layouts = new Map<SectionName, { layout: PassLayout; offset: number }>();
   let bytes = 0;
@@ -305,7 +314,7 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
   let pipelines: Pipelines | null = null;
   const ready: Promise<void> = Promise.all([
     ask("depth", depthResolveWgsl(MSAA_SAMPLES), POST_DEPTH_RESOLVE_FORMAT),
-    ask("farSoft", farSoftWgsl(finishDrawsLine(look.finish), lineThrough), POST_FORMAT),
+    ask("farSoft", farSoftWgsl(finishDrawsLine(look.finish), lineThrough, lineWater), POST_FORMAT),
     ask("taa", TAA_WGSL, POST_FORMAT),
     ask("taaSharpen", TAA_SHARPEN_WGSL, POST_FORMAT),
     ask("paint", PAINT_WGSL, POST_FORMAT),
@@ -576,6 +585,14 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
       ditherSeconds = seconds;
       lensStrength = lens;
       lensOn = features.lens && lensGate.step(lens, seconds);
+    },
+    setLineWater(level, on, seconds) {
+      if (!lineWater) return;
+      const values = (records.farSoft as unknown as { lineWater: number[] }).lineWater;
+      values[0] = level;
+      values[1] = on ? 1 : 0;
+      // The waves' phase, kept small: a float of the seconds since the page began loses its fraction in a day.
+      values[2] = seconds % 3600;
     },
     frame(view, air, cloud) {
       if (disposed) return;

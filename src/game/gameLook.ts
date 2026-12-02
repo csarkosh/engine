@@ -60,6 +60,14 @@ export type LookFinish = {
    * draws it in its own pass (`lite/lineOnly.ts`), by the same rule; where it keeps no frame it draws the line from the depth alone, as it always did.
    */
   readonly lineThrough?: boolean;
+  /**
+   * The line on what stands in the water goes only a little way under its surface (optional; where it is not said the line is drawn under the
+   * water as above it, as it always was). It takes effect on the tiers whose water is blended over what stands in it and writes no depth (all but
+   * the high tier, whose water is opaque over the frame kept behind it and hides the lines there already): below the level of the body nearest
+   * the eye (the wet line's, the sea or a lake), a line is kept less the deeper it lies, gone some 15 to 45 cm down by slow waves over the water,
+   * and is read from a pixel or so beside its place, swaying with the depth and the time, so what shows through the water is not drawn in ink.
+   */
+  readonly lineWater?: boolean;
   /** How far the picture's light is gathered into five soft bands, 0 to 1 (0: none). 0.25. */
   readonly bands: number;
 };
@@ -83,6 +91,11 @@ export function finishDrawsLine(finish: LookFinish): boolean {
 /** Whether the line is drawn on what shows through marked surfaces, in the far softening or the no-chain tier's line pass: the finish asks for it (`LookFinish.lineThrough`), draws a line, and the tier keeps the frame (`keeps`). */
 export function finishDrawsLineThrough(finish: LookFinish, keeps: boolean): boolean {
   return keeps && finish.lineThrough === true && finishDrawsLine(finish);
+}
+
+/** Whether the line goes only a little way under the water (`LookFinish.lineWater`): the finish asks for it and draws a line. */
+export function finishDrawsLineWater(finish: LookFinish): boolean {
+  return finish.lineWater === true && finishDrawsLine(finish);
 }
 
 /** Whether the grade lays the finish's bands, grain or edge over the picture. */
