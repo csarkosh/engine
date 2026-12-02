@@ -67,6 +67,7 @@ import mossHashSource from "../shaders/forest/mossHash.wgsl?raw";
 import collapseSource from "../shaders/forest/collapse.wgsl?raw";
 import foliageTintSource from "../shaders/forest/foliageTint.wgsl?raw";
 import foliageSource from "../shaders/forest/foliage.wgsl?raw";
+import foliageMarksSource from "../shaders/forest/foliageMarks.wgsl?raw";
 import fadeSource from "../shaders/forest/fade.wgsl?raw";
 import conformSource from "../shaders/forest/conform.wgsl?raw";
 import deadwoodSource from "../shaders/forest/deadwood.wgsl?raw";
@@ -145,6 +146,11 @@ export type Vegetation = {
   /** The frame's block (`frameBlock.ts`): given it, the wind, the eye and the frame's height are read from it, and
    * the material's own buffer holds only the look's numbers, which are written when it is made. */
   shared?: PluginUniformBlock;
+  /**
+   * The ground marks' field (`groundMarksTexture.ts`): where given, the foliage's vertices lie down in the marks the ground
+   * keeps, read in the vertex stage. The window's place comes from the frame's block, so it needs `shared`, and the foliage.
+   */
+  marks?: Texture2D;
 };
 
 /** A per-instance attribute's place in the interleaved plugin instance data: the float it starts at, or -1 where the material reads none. */
@@ -201,6 +207,9 @@ const MOSS_HASH = wgsl(mossHashSource);
 
 /** The vertex stage: one running world position, as Babylon's `worldPos` is, and the clip position from it at the end.
  * The varying `worldPos` keeps the place before any of it, as Babylon's `vPositionW` does. */
+/** The foliage's lying down in the ground's marks: how far a pressed and a torn cell bows a blade, and how far a pressed one lays it over. */
+const MARKS_DOWN = fill(wgsl(foliageMarksSource), { pressDown: "0.82", tornDown: "0.97", pressLay: "0.55" });
+
 function vertexCode(v: Vegetation): string {
   const tint = v.foliage !== null && v.foliage.profile.groundTint > 0;
   const blades = v.foliage !== null && v.foliage.profile.blades;
@@ -208,7 +217,7 @@ function vertexCode(v: Vegetation): string {
   // its blades is pulled to its root by its share of the tier's band and of the cell's strength, last, so a
   // collapsed blade's vertices coincide.
   const collapse = fill(wgsl(collapseSource), { bladeSoftOuter: f(1 + BLADE_SOFT), bladeSoft: f(BLADE_SOFT) });
-  const foliage = v.foliage === null ? "" : fill(wgsl(foliageSource), { clumpCell: f(FOLIAGE_CLUMP_CELL), edge: blades ? "1.0" : "1.0-smoothstep(material.foliageEdges.x,material.foliageEdges.y,fDist)", flutterOmega: f(WIND_OMEGA_FLUTTER), tilt: f(FOLIAGE_TILT), players: FOLIAGE_PLAYERS, bendRadius: f(FOLIAGE_BEND_R), bend: f(FOLIAGE_BEND), tinted: tint
+  const foliage = v.foliage === null ? "" : fill(wgsl(foliageSource), { clumpCell: f(FOLIAGE_CLUMP_CELL), edge: blades ? "1.0" : "1.0-smoothstep(material.foliageEdges.x,material.foliageEdges.y,fDist)", flutterOmega: f(WIND_OMEGA_FLUTTER), tilt: f(FOLIAGE_TILT), players: FOLIAGE_PLAYERS, bendRadius: f(FOLIAGE_BEND_R), bend: f(FOLIAGE_BEND), marksAt: v.marks === undefined ? "" : "let fAt=w.xz;", marks: v.marks === undefined ? "" : `${MARKS_DOWN}\n`, tinted: tint
     ? fill(wgsl(foliageTintSource), { sink: blades ? "" : `w.y-=${f(FOLIAGE_SINK)}*material.foliageHeight*smoothstep(material.foliageEdges.x,material.foliageEdges.y,fDist);` })
     : `out.vFoliage=vec4<f32>(0.0,0.0,0.0,1.0);`, collapse: blades ? collapse : "" });
   // The distance fade: the bands and the distance handed on, the instance widened about its origin.
@@ -285,6 +294,7 @@ export const DEADWOOD_FIELDS: readonly UniformField[] = uniformFields(emptyDeadw
 export function vegetationPlugin(v: Vegetation): MaterialPlugin {
   if (v.deadwood !== null && v.moss === null) throw new Error("the dead trees' dressing needs the moss map");
   if (v.light && v.foliage === null) throw new Error("the foliage's light needs the foliage");
+  if (v.marks !== undefined && (v.foliage === null || v.shared === undefined)) throw new Error("the ground marks lay the foliage down by the window the frame's block holds: they need the foliage and the block");
   if (v.ground !== undefined && v.foliage !== null) throw new Error("the ground's tint is a wall's, which wears no foliage: both read the instance's `foliage`");
   const layout = vegetationInstanceLayout(v);
   const tint = v.foliage !== null && v.foliage.profile.groundTint > 0;
@@ -331,6 +341,7 @@ export function vegetationPlugin(v: Vegetation): MaterialPlugin {
     defines: {
       foliage: v.foliage !== null, tint, blades, match: v.match, light: v.light, fade: v.fade, conform: v.conform,
       moss: v.moss !== null, deadwood: v.deadwood !== null, sky: v.sky, ground: v.ground ?? -1,
+      ...(v.marks !== undefined ? { marks: true } : {}),
     },
     getCustomCode: (stage) =>
       stage === "vertex"
@@ -381,14 +392,20 @@ export function vegetationPlugin(v: Vegetation): MaterialPlugin {
   if (attributes.length > 0) plugin.getInstanceAttributes = () => attributes;
   // A blade's root in its clump (x, z), its draw and its height: four floats a vertex, the mesh's plugin vertex data.
   if (blades) plugin.getVertexAttributes = () => [{ name: "blade", type: "vec4<f32>", format: "float32x4" as const, stride: BLADE_VERTEX_FLOATS * 4, offset: 0 }];
-  if (v.moss !== null) {
-    const moss = v.moss;
-    plugin.getSamplers = () => [{ texture: "mossSampler", sampler: "mossSamplerSampler" }];
+  const moss = v.moss;
+  const marks = v.marks;
+  if (moss !== null || marks !== undefined) {
+    plugin.getSamplers = () => [
+      ...(moss !== null ? [{ texture: "mossSampler", sampler: "mossSamplerSampler" }] : []),
+      ...(marks !== undefined ? [{ texture: "groundMarks", sampler: "groundMarksSmp", visibility: "vertex" as const }] : []),
+    ];
     plugin.bindTextures = (out) => {
-      out.push({ texture: moss });
+      if (moss !== null) out.push({ texture: moss });
+      if (marks !== undefined) out.push({ texture: marks });
     };
     plugin.getActiveTextures = (out) => {
-      out.push(moss);
+      if (moss !== null) out.push(moss);
+      if (marks !== undefined) out.push(marks);
     };
   }
   return plugin;

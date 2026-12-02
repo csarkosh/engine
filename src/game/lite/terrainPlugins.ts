@@ -36,6 +36,7 @@ import blendSource from "../shaders/terrain/blend.wgsl?raw";
 import roadSource from "../shaders/terrain/road.wgsl?raw";
 import featureSource from "../shaders/terrain/feature.wgsl?raw";
 import trailSource from "../shaders/terrain/trail.wgsl?raw";
+import marksSource from "../shaders/terrain/marks.wgsl?raw";
 import farLightSource from "../shaders/terrain/farLight.wgsl?raw";
 import sunSource from "../shaders/terrain/sun.wgsl?raw";
 import wetLightsSource from "../shaders/terrain/wetLights.wgsl?raw";
@@ -109,6 +110,9 @@ const FEATURE = wgsl(featureSource);
 // (2 + cell row), the segment row 0, the arc-length row 1; the best segment is kept as its column.
 const TRAIL = wgsl(trailSource);
 
+// The ground's marks, where a game keeps them (`groundMarks.ts`): after the trail's paint, before the far cover's light.
+const MARKS = wgsl(marksSource);
+
 // The far cover's light, then what the PBR shader does after the point: its
 // reflectivity block takes the material's roughness times terrainRough, and its geometry block reads the
 // normal the blend left (Lite read N for these before the point).
@@ -125,11 +129,13 @@ export type TerrainTextures = {
   grass: Texture2DArray; floor: Texture2DArray; rock: Texture2DArray; sand: Texture2DArray; pebble: Texture2DArray;
   normals: Texture2DArray; rah: Texture2DArray; asphalt: Texture2DArray;
   roadCenter: Texture2D; trailTable: Texture2D; featureTex: Texture2D;
+  /** The ground marks' field (`groundMarksTexture.ts`), read where `paints.marks`, as a twelfth texture; absent otherwise. */
+  marks?: Texture2D;
 };
 
 /** The textures in the order the plugin declares and binds them, by the name
  * the WGSL reads each under: the eight arrays, then the three tables. */
-export const TERRAIN_TEXTURE_ORDER: readonly (readonly [string, keyof TerrainTextures])[] = [
+export const TERRAIN_TEXTURE_ORDER: readonly (readonly [string, Exclude<keyof TerrainTextures, "marks">])[] = [
   ["terrainGrass", "grass"], ["terrainFloor", "floor"], ["terrainRock", "rock"], ["terrainSand", "sand"], ["terrainPebble", "pebble"],
   ["terrainNormals", "normals"], ["terrainRAH", "rah"], ["roadAsphalt", "asphalt"],
   ["roadCenter", "roadCenter"], ["trailTable", "trailTable"], ["featureTex", "featureTex"],
@@ -139,7 +145,10 @@ export const TERRAIN_ARRAY_TEXTURES = 8;
 
 /** Which of the paints a world has: a world with no road, no trail or no
  * made features leaves that paint's statements out, and its table is never read. */
-export type TerrainPaints = { road: boolean; trail: boolean; features: boolean };
+export type TerrainPaints = { road: boolean; trail: boolean; features: boolean; marks: boolean };
+
+/** The name the marks' texture is read under: the twelfth, declared with no sampler of its own (it is read through `terrainSmp`). */
+export const TERRAIN_MARKS_TEXTURE = "groundMarks";
 
 const VERTEX_FORMATS = ["float32", "float32x2", "float32x3", "float32x4"] as const;
 const VERTEX_TYPES = ["f32", "vec2<f32>", "vec3<f32>", "vec4<f32>"] as const;
@@ -157,15 +166,17 @@ const VERTEX_TYPES = ["f32", "vec2<f32>", "vec3<f32>", "vec4<f32>"] as const;
 export function terrainPlugin(
   values: TerrainMaterialUniforms, textures: TerrainTextures, farLow: boolean, paints: TerrainPaints, shared?: PluginUniformBlock, sand?: LookSand,
 ): MaterialPlugin {
+  const marks = paints.marks ? textures.marks : undefined;
+  if (paints.marks && marks === undefined) throw new Error("the terrain's ground marks are asked for and no texture of them is given");
   const defs = terrainDefs(sand);
   const mainBegin = terrainMainBegin(sand);
-  const before = terrainBlend(sand, farLow) + (paints.road ? ROAD : "") + (paints.features ? FEATURE : "") + (paints.trail ? TRAIL : "") + FAR_LIGHT;
+  const before = terrainBlend(sand, farLow) + (paints.road ? ROAD : "") + (paints.features ? FEATURE : "") + (paints.trail ? TRAIL : "") + (paints.marks ? MARKS : "") + FAR_LIGHT;
   const reads = (wgsl: string): string => (shared === undefined ? wgsl : frameReads(wgsl));
   const stride = TERRAIN_VERTEX_FLOATS * 4;
   return {
     name: "TerrainTexture",
     priority: 200,
-    defines: { farLow, road: paints.road, trail: paints.trail, features: paints.features },
+    defines: { farLow, road: paints.road, trail: paints.trail, features: paints.features, ...(paints.marks ? { marks: true } : {}) },
     getFragmentDirectives: () => wgsl(derivativeUniformitySource),
     getCustomCode: (stage) =>
       stage === "fragment"
@@ -186,20 +197,24 @@ export function terrainPlugin(
       })),
     getVaryings: () => TERRAIN_VERTEX_LAYOUT.map((part) => ({ name: part.varying, type: VERTEX_TYPES[part.floats - 1] as "f32" | "vec4<f32>" })),
     ...(shared === undefined ? { getUniforms: () => ({ ubo: [...TERRAIN_FIELDS] }) } : { getUniformBlocks: () => [shared] }),
-    getSamplers: () =>
-      TERRAIN_TEXTURE_ORDER.map(([name], i) => ({
+    getSamplers: () => [
+      ...TERRAIN_TEXTURE_ORDER.map(([name], i) => ({
         texture: name,
         ...(i === 0 ? { sampler: "terrainSmp" } : {}),
         ...(i < TERRAIN_ARRAY_TEXTURES ? { textureType: "texture_2d_array<f32>" as const } : { sampleType: "unfilterable-float" as const }),
       })),
+      ...(marks === undefined ? [] : [{ texture: TERRAIN_MARKS_TEXTURE }]),
+    ],
     writeUbo(data, offsets) {
       if (shared === undefined) writeUniforms(data, offsets, values);
     },
     bindTextures(out) {
       TERRAIN_TEXTURE_ORDER.forEach(([, key], i) => out.push(i === 0 ? { texture: textures[key] } : { texture: textures[key], sampler: false }));
+      if (marks !== undefined) out.push({ texture: marks, sampler: false });
     },
     getActiveTextures(out) {
       for (const [, key] of TERRAIN_TEXTURE_ORDER) out.push(textures[key]);
+      if (marks !== undefined) out.push(marks);
     },
   };
 }

@@ -1,4 +1,4 @@
-
+${marksAt}
   let fH=clamp(position.y/material.foliageHeight,0.0,1.0);
   let fH2=fH*fH;
   let fDist=distance(o,material.windEye.xz);
@@ -31,5 +31,5 @@
       w=vec3<f32>(w.x+fB.x,w.y,w.z+fB.y);
     }
   }
-  ${tinted}${collapse}
+${marks}  ${tinted}${collapse}
   out.vFoliageH=fH;out.vFoliageClump=fClump;out.vFoliageDist=fDist;

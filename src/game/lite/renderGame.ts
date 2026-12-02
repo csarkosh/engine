@@ -87,6 +87,15 @@ export type RenderMakeLate = RenderMakeMasked & {
    * kept: the medium and low tiers of a game that does not ask.
    */
   behind: WaterBehind | undefined;
+  /**
+   * Where a car's wheels pressed the grass or tore the earth: `stamp` lays a mark along the line from (x0, z0) to (x1, z1),
+   * `half` metres either side, `pressed` and `torn` from 0 to 1 (the ground draws darker and rutted there and the grass lies
+   * down in it, then the marks fade by themselves); `at` reads a place's. Undefined unless the game asks (`RenderSide.marksGround`).
+   */
+  marks: {
+    stamp(x0: number, z0: number, x1: number, z1: number, half: number, pressed: number, torn: number): void;
+    at(x: number, z: number): { pressed: number; torn: number };
+  } | undefined;
 };
 
 /** How far the horror look is turned, as a game last set it: the renderer reads these each frame. */
@@ -140,6 +149,12 @@ export type RenderSide<S, P> = {
    * renderer is made.
    */
   readonly keepsFrame?: boolean;
+  /**
+   * Whether the ground keeps the marks the game stamps (`RenderMakeLate.marks`): the terrain draws them and the grass blades and
+   * the grass clutter lie down in them. Read once, when the renderer is made; a game that does not ask has none of it, no
+   * texture, no shader text and no per-frame work.
+   */
+  readonly marksGround?: boolean;
   readonly wildlife: RenderWildlife<S>;
 
   // ---- making

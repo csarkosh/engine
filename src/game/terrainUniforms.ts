@@ -159,6 +159,10 @@ export type TerrainUniforms = {
   terrainSward: V4;
   /** (cover band, eye-distance fade band). */
   terrainSwardBand: V4;
+  /** (centre x, centre z, half the window in metres, turns of the field per metre) for the ground marks' window; zero where the game keeps none, whose snippet is never taken. */
+  marksInfo: V4;
+  /** One over the marks field's size in texels. */
+  marksTexel: V1;
 };
 
 /** What the uniforms are made from. */
@@ -180,6 +184,8 @@ export type TerrainUniformInputs = {
   road: RoadCentreTable | null;
   trail: TrailPaintTable | null;
   features: FeaturePaintTable | null;
+  /** The ground marks' window (`game/groundMarks.ts`), where the game keeps marks; absent or null, the fields are zero. */
+  marks?: { readonly x: number; readonly z: number; readonly half: number; readonly turns: number; readonly texel: number } | null;
 };
 
 /** A record of the right shape, every component zero, for `terrainUniforms` to fill. */
@@ -208,6 +214,8 @@ export function emptyTerrainUniforms(): TerrainUniforms {
     terrainTuft: [0, 0, 0],
     terrainSward: [0, 0, 0, 0],
     terrainSwardBand: [0, 0, 0, 0],
+    marksInfo: [0, 0, 0, 0],
+    marksTexel: [0],
   };
 }
 
@@ -255,6 +263,10 @@ export function terrainUniforms(inputs: TerrainUniformInputs, out: TerrainUnifor
   const floor = inputs.swardLook?.floor;
   set4(out.terrainSward, floor?.[0] ?? SWARD_FLOOR.r, floor?.[1] ?? SWARD_FLOOR.g, floor?.[2] ?? SWARD_FLOOR.b, inputs.sward ? (inputs.swardLook?.pull ?? SWARD_MAX) : 0);
   set4(out.terrainSwardBand, SWARD_COVER[0], SWARD_COVER[1], SWARD_FADE[0], SWARD_FADE[1]);
+  const marks = inputs.marks;
+  if (marks === undefined || marks === null) set4(out.marksInfo, 0, 0, 0, 0);
+  else set4(out.marksInfo, marks.x, marks.z, marks.half, marks.turns);
+  out.marksTexel[0] = marks?.texel ?? 0;
   return out;
 }
 

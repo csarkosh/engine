@@ -32,7 +32,7 @@ const DIGESTS = {
   sky: "a8e2eee566bb931fe95f11678222546e52e65a429d8179bf468f633bcb572b4a",
   mask: "6076da3467406d5375a46c2b209eea7d0c74da51f6e3b0dc3c833c73499e52b5",
   stage: "1d5a548b222ea89d5964070f55d31760f0332747227c03afa6d983c14b3d7009",
-  fields: "c09b223a5b7021cf210a76c526d0dfc2b1c7efa874373cdf646b90a52b2ce1d7",
+  fields: "c8d4ba6f5500f3a7392d8a2a2d6ec59ce11b26b81cfdf0b728977c0ff8fde80b",
 };
 
 /** A frame's block as the renderer lays it out (only its fields' names matter here): for a look that does not ask, and for one that does. */

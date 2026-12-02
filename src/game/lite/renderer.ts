@@ -459,6 +459,8 @@ import { STARE_LENS_REST, stareShadeUnder, type StareLens } from "../stareLens.j
 import { sunAltitudeDeg, whenSkyHeld } from "../skyWait.js";
 import { createSyncJobs, finish, jobClockOf, stepSlices, syncJobsRecord, type SyncJobsLast } from "../syncJobs.js";
 import { followRoadCentre, terrainTablesFor, type TerrainTables } from "../terrainTables.js";
+import { centreMarks, createGroundMarks, fadeMarks, GROUND_MARKS_FULL, GROUND_MARKS_LOW, marksAt, stampMarks, type GroundMarks } from "../groundMarks.js";
+import { createGroundMarksTexture, type GroundMarksTexture } from "./groundMarksTexture.js";
 import { terrainCoverFor, terrainSurfaceUnder, terrainUniforms, type TerrainUniformInputs } from "../terrainUniforms.js";
 import { createViewBob } from "../viewBob.js";
 import { createFloatView, type FloatView } from "../floatView.js";
@@ -678,6 +680,14 @@ export const LOAD_PIPELINE_ASKS_PER_FRAME = 4;
  * yet. It makes its own engine from its canvas: its options have no place
  * for one.
  */
+/** What a game is handed to leave and read the ground's marks with (`RenderMakeLate.marks`), over the renderer's field. */
+function marksStamper(field: GroundMarks): { stamp: (x0: number, z0: number, x1: number, z1: number, half: number, pressed: number, torn: number) => void; at: (x: number, z: number) => { pressed: number; torn: number } } {
+  return {
+    stamp: (x0, z0, x1, z1, half, pressed, torn) => stampMarks(field, x0, z0, x1, z1, half, pressed, torn),
+    at: (x, z) => marksAt(field, x, z),
+  };
+}
+
 export function createLiteRenderer<S extends RenderState<P>, P extends RenderPlayer, X>(
   canvas: HTMLCanvasElement, level: Level, forest: Forest | null, options: RendererOptions, game: RenderGame<S, P, X>,
 ): WorldRenderer<S> & X {
@@ -711,6 +721,8 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     road: tables.road, trail: tables.trail, features: tables.features,
   };
   const terrainValues = emptyTerrainMaterialUniforms();
+  // The ground's marks (`groundMarks.ts`), kept only where the game asks (`RenderSide.marksGround`): none of this exists otherwise.
+  let marksKept: { field: GroundMarks; texture: GroundMarksTexture; window: { x: number; z: number; half: number; turns: number; texel: number } } | null = null;
   const wetValues = emptyWetUniforms();
   // The wet look on the scenery's materials, a record a porosity cap: the cap is a material's own, and the rest of
   // the look is the frame's (`frameBlock.ts`), written from the terrain's record above.
@@ -1255,13 +1267,23 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
         return;
       }
       road = tableTexture(engine, tables.road);
+      // The field and its texture come before the terrain's materials, which read the texture.
+      if (side.marksGround === true) {
+        const { size, cell } = tier === "low" ? GROUND_MARKS_LOW : GROUND_MARKS_FULL;
+        const field = createGroundMarks(size, cell);
+        const texture = createGroundMarksTexture(engine, field, uploads);
+        const window = { x: 0, z: 0, half: (size * cell) / 2, turns: 1 / (size * cell), texel: 1 / size };
+        marksKept = { field, texture, window };
+        drawnWith.marks = window;
+      }
       const textures = {
         ...arrays,
         roadCenter: road.texture,
         trailTable: tableTexture(engine, tables.trail).texture,
         featureTex: tableTexture(engine, tables.features).texture,
+        ...(marksKept === null ? {} : { marks: marksKept.texture.texture }),
       };
-      const paints = { road: tables.road !== null, trail: tables.trail !== null, features: tables.features !== null };
+      const paints = { road: tables.road !== null, trail: tables.trail !== null, features: tables.features !== null, marks: marksKept !== null };
       const surface = terrainSurfaceUnder(light.weather);
       const material = (extra: MaterialPlugin[]): PbrMaterialProps => {
         const made = createPbrMaterial({
@@ -1348,6 +1370,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
         blades = createBladeMeshes(engine, scene, forest.seed, {
           quality: tier, eye: pose, frame: frameSize, air, shared, jobs, firstBuilds: options.firstBuilds,
           uploads,
+          ...(marksKept === null ? {} : { marks: marksKept.texture.texture }),
         });
       }
       // The ground clutter, which lands as its models do. The tiers that draw the blade field draw it over the
@@ -1364,6 +1387,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
         jobs,
         firstBuilds: options.firstBuilds,
         uploads,
+        ...(marksKept === null ? {} : { marks: marksKept.texture.texture }),
         clutterWork: options.clutterWork,
       });
       // The near field of dead leaves, twigs and small branches, on the same tiers as the blades beside it.
@@ -1399,6 +1423,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     if (!disposed) {
       side.late({
         engine, scene, shared, mask, air, wetAt, ahead: depthAheadPlugin, skinClock, behind: frameBehind,
+        marks: marksKept === null ? undefined : marksStamper(marksKept.field),
         hardCover: rainMap === null ? undefined : { add: (mesh, place) => rainMap.register(mesh, "hard", place), remove: (mesh) => rainMap.unregister(mesh) },
       });
     }
@@ -1529,6 +1554,8 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       held.stop();
       makes.stop();
       gpuTime?.dispose();
+      marksKept?.texture.dispose();
+      marksKept = null;
       stopLoop();
       disposal.abort();
       light.dispose();
@@ -1961,6 +1988,15 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       drawnWith.wetness = weather.wetness;
       drawnWith.rain = weather.rain;
       drawnWith.seconds = seconds;
+      // The ground's marks follow the eye, fade and go up to the GPU before the terrain's uniforms say where their window stands.
+      if (marksKept !== null) {
+        const { field, texture, window } = marksKept;
+        centreMarks(field, pose.x, pose.z);
+        fadeMarks(field, dt);
+        texture.upload();
+        window.x = (field.col0 + field.size / 2) * field.cell;
+        window.z = (field.row0 + field.size / 2) * field.cell;
+      }
       // The canopy over the lens, for whoever hears the drips by it: the forest's own, whatever is drawn.
       if (centre !== null) canopyRead?.over(pose.x, pose.z);
       waterLifeStepped = false;

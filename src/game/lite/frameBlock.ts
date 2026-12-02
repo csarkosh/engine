@@ -183,7 +183,7 @@ export const FRAME_PARTS: readonly UniformField[] = [
  */
 export const FRAME_MOVING_NAMES: readonly string[] = [
   "wetSwash", SEA_RINGS_NAME,
-  "windPlayers", "windEye", "fadeEye", "terrainEye",
+  "windPlayers", "windEye", "fadeEye", "terrainEye", "marksInfo", "marksTexel",
   ...FRAME_CLOCK_NAMES,
   ...FRAME_WIND_NAMES.filter((name) => name !== "windEye" && name !== "windPlayers"),
   ...Object.keys(emptyWaterFrameUniforms()),

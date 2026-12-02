@@ -29,7 +29,7 @@
  */
 import {
   createMeshFromData, createPbrMaterial, disposeMeshGpu, removeFromScene, setPbrMetallicReflectance,
-  type EngineContext, type MaterialPlugin, type PluginUniformBlock, type PbrMaterialProps, type SceneContext,
+  type EngineContext, type MaterialPlugin, type PluginUniformBlock, type PbrMaterialProps, type SceneContext, type Texture2D,
 } from "@babylonjs/lite";
 import { BLADE_ALBEDO, BLADE_CHARACTERS, bladeClumpGeometry, bladeCountFor, type BladeQuality } from "../bladeClump.js";
 import { BLADE_CHARACTER_COUNT, BLADE_REBUILD_CELL, BLADE_SIZE_COUNT, bladeTierBands } from "../bladeField.js";
@@ -78,6 +78,8 @@ export type BladeMeshOptions = {
   firstBuilds?: FirstBuilds;
   /** The renderer's record of its uploads, and its budget for the streamed ones (`frameUploads.ts`). */
   uploads?: FrameUploads;
+  /** The ground marks' texture (`groundMarksTexture.ts`), where the game keeps marks: the blades lie down in them. */
+  marks?: Texture2D;
 };
 
 /** The height of the tallest vertex of `positions` (xyz a vertex) over the clump's own ground. */
@@ -111,6 +113,7 @@ export function createBladeMeshes(engine: EngineContext, scene: SceneContext, se
     look.bladeEdges = bands[tier] as (typeof bands)[number];
     const vegetation: Vegetation = {
       eye: options.eye, frame: options.frame, shared: options.shared, foliage: look, match: true, light: true, fade: false, conform: false, moss: null, deadwood: null, sky: true,
+      ...(options.marks === undefined ? {} : { marks: options.marks }),
     };
     const material = createPbrMaterial({
       baseColorFactor: [BLADE_ALBEDO.r, BLADE_ALBEDO.g, BLADE_ALBEDO.b, 1], metallicFactor: 0, roughnessFactor: BLADE_ROUGHNESS,

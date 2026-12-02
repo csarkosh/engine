@@ -167,4 +167,18 @@ describe("the frame's uniform block on Babylon Lite", () => {
     expect(again.data).toEqual(plain.data);
     expect(() => writeFrameBlock(block().data, block().offsets, { ...values, palette })).toThrow(/gradePaint/);
   });
+
+  it("carries the ground marks' window like the terrain's other fields, laid among what a frame moves because the eye moves it", () => {
+    const made = block();
+    const values = frame();
+    terrainUniforms({ eye: { x: 12, y: 34, z: -56 }, wetness: 0.6, rain: 0.8, seconds: 12.5, sward: true, relief: true, road: null, trail: null, features: null, marks: { x: 10, z: -60, half: 51.2, turns: 1 / 102.4, texel: 1 / 1024 } }, values.terrain);
+    writeFrameBlock(made.data, made.offsets, values);
+    const at = (name: string): number => (made.offsets.get(name) as number) / 4;
+    expect(Array.from(made.data.subarray(at("marksInfo"), at("marksInfo") + 4))).toEqual([10, -60, 51.2, 1 / 102.4].map((v) => Math.fround(v)));
+    expect(made.data[at("marksTexel")]).toBe(Math.fround(1 / 1024));
+    // With the eye: after what seldom moves, so a moved window is part of the frame's run of moved words.
+    expect(at("marksInfo")).toBeGreaterThan(at("terrainSwardBand"));
+    expect(at("marksInfo")).toBeGreaterThan(at("wetSwash"));
+    expect(at("terrainEye")).toBeGreaterThan(at("wetSwash"));
+  });
 });

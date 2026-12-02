@@ -44,10 +44,10 @@
 import {
   createMeshFromData, createPbrMaterial, disposeMeshGpu, removeFromScene, setPbrAlphaCutoff,
   setPbrMetallicReflectance,
-  type EngineContext, type MaterialPlugin, type PluginUniformBlock, type Mesh, type PbrMaterialProps, type SceneContext,
+  type EngineContext, type MaterialPlugin, type PluginUniformBlock, type Mesh, type PbrMaterialProps, type SceneContext, type Texture2D,
 } from "@babylonjs/lite";
 import { activeTerrainVariant } from "../../sim/terrain.js";
-import { CLUTTER_CLASS_COUNT, CLUTTER_DRIFTLOG, CLUTTER_GRASS_CELL, CLUTTER_HIGHPLANT, CLUTTER_SHRUB, CLUTTER_WETPLANT } from "../../sim/clutter.js";
+import { CLUTTER_CLASS_COUNT, CLUTTER_DRIFTLOG, CLUTTER_FLOWER, CLUTTER_GRASS, CLUTTER_MEADOW, CLUTTER_GRASS_CELL, CLUTTER_HIGHPLANT, CLUTTER_SHRUB, CLUTTER_WETPLANT } from "../../sim/clutter.js";
 import { modelUrl } from "../assetUrls.js";
 import { clutterFadeEdges, coverWiden } from "../clutterField.js";
 import { createBeachMeshes, type BeachMeshes } from "./beachMeshes.js";
@@ -127,6 +127,8 @@ export type ClutterMeshOptions = {
   uploads?: FrameUploads;
   /** The page's client of the world's worker, which looks up the cells a crossing needs (`clutterWork.ts`); absent or failed, the page looks them up. The session owns it. */
   clutterWork?: ClutterWork | null;
+  /** The ground marks' texture (`groundMarksTexture.ts`), where the game keeps marks: the grass, meadow and flower classes, which the trail's trample lays down, lie down in them too. */
+  marks?: Texture2D;
 };
 
 /** One mesh's worth of geometry: a model's primitive, a cut of one, or a plant built in code. */
@@ -219,6 +221,7 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
       eye: options.eye, frame: options.frame, shared: options.shared, foliage: look, match: matched, light: look !== null, fade: dithers,
       ...(widen === null ? {} : { widen }),
       conform: false, moss: null, deadwood: null, sky: true,
+      ...(options.marks !== undefined && look !== null && (cls === CLUTTER_GRASS || cls === CLUTTER_MEADOW || cls === CLUTTER_FLOWER) ? { marks: options.marks } : {}),
     };
   }
 
