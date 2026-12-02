@@ -95,6 +95,16 @@ export type RenderMakeLate = RenderMakeMasked & {
   marks: {
     stamp(x0: number, z0: number, x1: number, z1: number, half: number, pressed: number, torn: number): void;
     at(x: number, z: number): { pressed: number; torn: number };
+    /**
+     * Sets pusher `index` (0 to `pushers` - 1; out of range is ignored): a circle of `radius` metres about (x, z) that bends the
+     * bushes, ferns, shrubs, grass and flowers' vertices away from its centre by up to `strength` metres at the top of a plant and
+     * presses them down, strongest at the centre. It stays as set until the game sets it again; a radius of 0 is none.
+     */
+    push(index: number, x: number, z: number, radius: number, strength: number): void;
+    /** Sets every pusher's radius to 0. */
+    pushNone(): void;
+    /** How many pushers there are (8). */
+    readonly pushers: number;
   } | undefined;
 };
 

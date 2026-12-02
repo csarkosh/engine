@@ -29,6 +29,8 @@ export const FOLIAGE_CANOPY_SKY = 0.4;
  * whose meshes receive cast shadows (`sunShadowed` of `foliageLook`). */
 export const FOLIAGE_CANOPY_SUN = 0.4;
 export const FOLIAGE_PLAYERS = 5;
+/** The bodies a game can have push foliage aside (`RenderMakeLate.marks.push`): (x, z, radius, strength) each, in world metres (`foliagePushers`). */
+export const FOLIAGE_PUSHERS = 8;
 /** XZ magnitude a parked (absent) player slot sits at. The bend reads only
  * `windPlayers[i].xz` (`lite/forestPlugins.ts`), so a slot parked below the
  * world at this origin's XZ would still be a live bender there — parking has

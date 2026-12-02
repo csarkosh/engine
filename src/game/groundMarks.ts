@@ -15,6 +15,8 @@
  * window gained, or a row the fading reached, and nothing when nothing happened. Pure: no Babylon, no page.
  */
 
+import { FOLIAGE_PUSHERS } from "./foliageUniforms.js";
+
 /** Bytes a cell: red is how pressed, green how torn; the other two are kept zero (the texture is RGBA). */
 export const MARK_BYTES = 4;
 /** Seconds a fully pressed cell takes to stand up again, and a fully torn one to heal. */
@@ -268,3 +270,32 @@ export function marksAt(m: GroundMarks, x: number, z: number, out: { pressed: nu
 /** The field's cells a side and its cell's size in metres, by quality tier: the low tier keeps half the cells at a coarser size, a quarter of the bytes. */
 export const GROUND_MARKS_LOW = { size: 512, cell: 0.125 } as const;
 export const GROUND_MARKS_FULL = { size: 1024, cell: 0.1 } as const;
+
+/**
+ * What a game is handed to leave and read the ground's marks with, and to push foliage aside (`RenderMakeLate.marks`), over the
+ * renderer's `field` and its `pushers`: `FOLIAGE_PUSHERS` of (x, z, radius, strength), which the renderer writes to the frame's
+ * block each frame. What the game set stays until it sets it again; an index out of range is ignored.
+ */
+export function marksHandle(field: GroundMarks, pushers: Float32Array): {
+  stamp(x0: number, z0: number, x1: number, z1: number, half: number, pressed: number, torn: number): void;
+  at(x: number, z: number): { pressed: number; torn: number };
+  push(index: number, x: number, z: number, radius: number, strength: number): void;
+  pushNone(): void;
+  readonly pushers: number;
+} {
+  return {
+    stamp: (x0, z0, x1, z1, half, pressed, torn) => stampMarks(field, x0, z0, x1, z1, half, pressed, torn),
+    at: (x, z) => marksAt(field, x, z),
+    push: (index, x, z, radius, strength) => {
+      if (!Number.isInteger(index) || index < 0 || index >= FOLIAGE_PUSHERS) return;
+      pushers[index * 4] = x;
+      pushers[index * 4 + 1] = z;
+      pushers[index * 4 + 2] = radius;
+      pushers[index * 4 + 3] = strength;
+    },
+    pushNone: () => {
+      for (let i = 0; i < FOLIAGE_PUSHERS; i++) pushers[i * 4 + 2] = 0;
+    },
+    pushers: FOLIAGE_PUSHERS,
+  };
+}

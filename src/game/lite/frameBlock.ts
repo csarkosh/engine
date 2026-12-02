@@ -82,7 +82,7 @@ import { emptyRainUniforms } from "../rainField.js";
 import { emptySplashUniforms } from "../splashField.js";
 import { emptySeaFrameUniforms, type SeaFrameUniforms } from "../seaUniforms.js";
 import { WATER_RING_COUNT } from "../water.js";
-import { FOLIAGE_PLAYERS, FOLIAGE_PROFILES, emptyFoliageUniforms, foliageLook, foliageUniforms } from "../foliageUniforms.js";
+import { FOLIAGE_PLAYERS, FOLIAGE_PUSHERS, FOLIAGE_PROFILES, emptyFoliageUniforms, foliageLook, foliageUniforms } from "../foliageUniforms.js";
 import { emptyTerrainUniforms, type TerrainUniforms } from "../terrainUniforms.js";
 import { emptyWaterFrameUniforms, type WaterFrameUniforms } from "../waterSurface.js";
 import { WET_SWASH_VECS, emptyWetUniforms, type WetUniforms } from "../wetSurface.js";
@@ -115,6 +115,9 @@ export const FRAME_CLOCK_NAMES = ["moteClock", "moteTravel", "rainDrift", "rainF
 /** The camera's projection, for a stage that lays a quad out in the view's space (the motes). */
 export const FRAME_PROJECTION_NAME = "frameProjection";
 
+/** The bodies a game pushes the foliage aside with: 8 of (x, z, radius, strength), as the players are laid (`FrameValues.pushers`). */
+export const FOLIAGE_PUSHERS_NAME = "foliagePushers";
+
 /** A table of floats laid out as Lite lays a plugin's array out: vec4s of bits, which the shader casts back. */
 const bits = (name: string, vecs: number): UniformField => ({ name, type: `array<vec4<u32>,${vecs}>` });
 
@@ -143,6 +146,7 @@ export const FRAME_PARTS: readonly UniformField[] = [
   bits("wetSwash", WET_SWASH_VECS),
   ...scalarFields(emptyFoliageUniforms(), ["windPlayers"]).filter((field) => (FRAME_WIND_NAMES as readonly string[]).includes(field.name)),
   bits("windPlayers", FOLIAGE_PLAYERS),
+  bits(FOLIAGE_PUSHERS_NAME, FOLIAGE_PUSHERS),
   { name: "fadeEye", type: "vec3<f32>" },
   { name: FADE_ROWS_NAME, type: "f32" },
   ...uniformFields(emptyTerrainUniforms()),
@@ -183,7 +187,7 @@ export const FRAME_PARTS: readonly UniformField[] = [
  */
 export const FRAME_MOVING_NAMES: readonly string[] = [
   "wetSwash", SEA_RINGS_NAME,
-  "windPlayers", "windEye", "fadeEye", "terrainEye", "marksInfo", "marksTexel",
+  "windPlayers", "windEye", "fadeEye", "terrainEye", "marksInfo", "marksTexel", FOLIAGE_PUSHERS_NAME,
   ...FRAME_CLOCK_NAMES,
   ...FRAME_WIND_NAMES.filter((name) => name !== "windEye" && name !== "windPlayers"),
   ...Object.keys(emptyWaterFrameUniforms()),
@@ -321,6 +325,8 @@ export type FrameValues = {
   clocks: readonly Readonly<Record<string, readonly number[]>>[];
   /** The camera's projection, sixteen floats as Lite hands a matrix; absent, the block's stands as it was. */
   projection?: ArrayLike<number>;
+  /** The pushers' 8 x (x, z, radius, strength) (`FOLIAGE_PUSHERS` of them, four floats each); absent, the block's stand as they were. */
+  pushers?: ArrayLike<number>;
   /** What moves the sea (`seaFrameUniforms`): zeros in a world with no sea. */
   sea: SeaFrameUniforms;
   /** The clock the shades' smoke rises on, seconds, folded; absent, 0. */
@@ -368,7 +374,7 @@ export function movedWords(bits: Uint32Array, sent: Uint32Array, range: { from: 
  * Writes a frame's values into `data`, the block's floats, at `offsets`:
  * the air, the wet look but its cap (the swash's table float for float),
  * the page's wind with the eye and the players (xyz each, a vec4 a player),
- * the fade's eye and rows, the wings' clock, the lakes' record, the sea's
+ * the pushers (four floats each), the fade's eye and rows, the wings' clock, the lakes' record, the sea's
  * (its rings' records float for float) and the terrain's.
  */
 export function writeFrameBlock(data: Float32Array, offsets: UniformOffsets, values: FrameValues): void {
@@ -389,6 +395,10 @@ export function writeFrameBlock(data: Float32Array, offsets: UniformOffsets, val
     data[players + i * 4] = wind.windPlayers[i * 3] as number;
     data[players + i * 4 + 1] = wind.windPlayers[i * 3 + 1] as number;
     data[players + i * 4 + 2] = wind.windPlayers[i * 3 + 2] as number;
+  }
+  if (values.pushers !== undefined) {
+    const pushers = offsetOf(offsets, FOLIAGE_PUSHERS_NAME);
+    for (let i = 0; i < FOLIAGE_PUSHERS * 4; i++) data[pushers + i] = values.pushers[i] as number;
   }
   const eye = offsetOf(offsets, "fadeEye");
   data[eye] = values.eye.x;

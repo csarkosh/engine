@@ -30,6 +30,6 @@ ${marksAt}
       let fB=(fD/max(fL,1.0e-3))*(${bend}*fH2*fWt*fWt);
       w=vec3<f32>(w.x+fB.x,w.y,w.z+fB.y);
     }
-  }
+${pushers}  }
 ${marks}  ${tinted}${collapse}
   out.vFoliageH=fH;out.vFoliageClump=fClump;out.vFoliageDist=fDist;

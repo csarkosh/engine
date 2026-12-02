@@ -181,4 +181,20 @@ describe("the frame's uniform block on Babylon Lite", () => {
     expect(at("marksInfo")).toBeGreaterThan(at("wetSwash"));
     expect(at("terrainEye")).toBeGreaterThan(at("wetSwash"));
   });
+
+  it("carries the pushers as eight vec4s of bits among what a frame moves, written float for float, and leaves them as they were where none are given", () => {
+    const made = block();
+    const values = frame();
+    expect(FRAME_FIELDS.find((field) => field.name === "foliagePushers")?.type).toBe("array<vec4<u32>,8>");
+    const at = (name: string): number => (made.offsets.get(name) as number) / 4;
+    expect(at("foliagePushers")).toBeGreaterThan(at("wetSwash"));
+    writeFrameBlock(made.data, made.offsets, values);
+    const untouched = Array.from(made.data.subarray(at("foliagePushers"), at("foliagePushers") + 32));
+    expect(untouched.every((v) => v === -99)).toBe(true);
+    const pushers = Float32Array.from({ length: 32 }, (_, i) => 0.25 * (i + 1));
+    writeFrameBlock(made.data, made.offsets, { ...values, pushers });
+    expect(Array.from(made.data.subarray(at("foliagePushers"), at("foliagePushers") + 32))).toEqual(Array.from(pushers));
+    // The next field is not touched by the last pusher's write.
+    expect(made.data[at("foliagePushers") + 32]).not.toBe(pushers[31]);
+  });
 });

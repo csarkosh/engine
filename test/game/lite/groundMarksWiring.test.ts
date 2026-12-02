@@ -1,8 +1,10 @@
 import type { MaterialPlugin, PluginUniformBlock, Texture2D } from "@babylonjs/lite";
 import { describe, expect, it, vi } from "vitest";
-import { createGroundMarks, centreMarks, stampMarks, takeDirty } from "../../../src/game/groundMarks.js";
-import { FOLIAGE_PROFILES, foliageLook } from "../../../src/game/foliageUniforms.js";
+import { createGroundMarks, centreMarks, marksHandle, stampMarks, takeDirty } from "../../../src/game/groundMarks.js";
+import { FOLIAGE_PROFILES, FOLIAGE_PUSHERS, foliageLook } from "../../../src/game/foliageUniforms.js";
 import { FRAME_BLOCK, FRAME_FIELDS, FRAME_MOVING_NAMES } from "../../../src/game/lite/frameBlock.js";
+import { CLUTTER_BUSH, CLUTTER_DRIFTLOG, CLUTTER_FERN, CLUTTER_FLOWER, CLUTTER_GRASS, CLUTTER_HIGHPLANT, CLUTTER_LITTER, CLUTTER_MEADOW, CLUTTER_REED, CLUTTER_SHRUB, CLUTTER_WETPLANT } from "../../../src/sim/clutter.js";
+import { takesGroundMarks } from "../../../src/game/clutterInstances.js";
 import { vegetationPlugin, type Vegetation } from "../../../src/game/lite/forestPlugins.js";
 import { TERRAIN_FIELDS, TERRAIN_TEXTURE_ORDER, emptyTerrainMaterialUniforms, terrainPlugin, type TerrainTextures } from "../../../src/game/lite/terrainPlugins.js";
 import { emptyTerrainUniforms, terrainUniforms } from "../../../src/game/terrainUniforms.js";
@@ -133,6 +135,27 @@ describe("the ground's marks in the foliage", () => {
     expect(active).toEqual([marks]);
   });
 
+  it("keeps the pushers out of the text where the game keeps no marks", () => {
+    expect(vertex(vegetationPlugin(vegetation({ shared: block() })))).not.toContain("foliagePushers");
+  });
+
+  it("pushes the foliage aside by the pushers, read from the frame's block after the players' loop and before the marks' snippet and the collapse", () => {
+    for (const profile of [FOLIAGE_PROFILES.BLADES, FOLIAGE_PROFILES.BUSH]) {
+      const text = vertex(vegetationPlugin(vegetation({ shared: block(), marks: fakeTexture(), foliage: foliageLook("bush_test_mat", profile, 0.4, { sunShadowed: true }) })));
+      expect(text).toContain(`bitcast<vec4<f32>>(${FRAME_BLOCK}.foliagePushers[i])`);
+      expect(text).not.toContain("material.foliagePushers");
+      expect(text).toContain(`i<${FOLIAGE_PUSHERS};`);
+      expect(text).toContain("fTop*0.55*k");
+      const players = text.indexOf("windPlayers");
+      const pushers = text.indexOf("foliagePushers");
+      expect(players).toBeGreaterThan(-1);
+      expect(pushers).toBeGreaterThan(players);
+      expect(text.indexOf("let fMr=")).toBeGreaterThan(pushers);
+      expect(text.indexOf("let fAt=w.xz;")).toBeLessThan(players);
+      expect(text.indexOf("vFoliageH")).toBeGreaterThan(pushers);
+    }
+  });
+
   it("throws where the marks are given without the frame's block or without the foliage", () => {
     expect(() => vegetationPlugin(vegetation({ marks: fakeTexture() }))).toThrow(/block/);
     expect(() => vegetationPlugin(vegetation({ marks: fakeTexture(), shared: block(), foliage: null, light: false }))).toThrow(/foliage/);
@@ -182,5 +205,46 @@ describe("the marks' texture", () => {
     expect(writes).toHaveLength(0);
     vi.doUnmock("@babylonjs/lite");
     vi.resetModules();
+  });
+});
+
+describe("the classes that take the ground's marks and the pushers", () => {
+  it("are the grass, meadow, flower, bush and understory classes, and not the reeds, the litter, the logs", () => {
+    for (const cls of [CLUTTER_GRASS, CLUTTER_MEADOW, CLUTTER_FLOWER, CLUTTER_BUSH, CLUTTER_FERN, CLUTTER_SHRUB, CLUTTER_WETPLANT, CLUTTER_HIGHPLANT]) expect(takesGroundMarks(cls)).toBe(true);
+    for (const cls of [CLUTTER_REED, CLUTTER_LITTER, CLUTTER_DRIFTLOG, 1, 2, 3, 4, 15, 99]) expect(takesGroundMarks(cls)).toBe(false);
+  });
+});
+
+describe("the pushers a game sets", () => {
+  const handle = (): { pushers: Float32Array; marks: ReturnType<typeof marksHandle> } => {
+    const pushers = new Float32Array(FOLIAGE_PUSHERS * 4);
+    return { pushers, marks: marksHandle(createGroundMarks(64, 0.25), pushers) };
+  };
+
+  it("are eight, written as (x, z, radius, strength) and kept until the game changes them", () => {
+    const { pushers, marks } = handle();
+    expect(marks.pushers).toBe(8);
+    marks.push(0, 1, 2, 3, 4);
+    marks.push(7, -5, 6, 1.5, 0.5);
+    expect(Array.from(pushers.subarray(0, 4))).toEqual([1, 2, 3, 4]);
+    expect(Array.from(pushers.subarray(28, 32))).toEqual([-5, 6, 1.5, 0.5]);
+    expect(pushers.subarray(4, 28).every((v) => v === 0)).toBe(true);
+  });
+
+  it("are carried to the frame's block as they were set, zeroed by pushNone, and untouched by an index out of range", () => {
+    const { pushers, marks } = handle();
+    const made = { data: new Float32Array(FOLIAGE_PUSHERS * 4) };
+    const written = (): number[] => {
+      made.data.set(pushers);
+      return Array.from(made.data);
+    };
+    marks.push(2, 10, 20, 2.5, 0.75);
+    const before = written();
+    for (const index of [-1, 8, 100, 1.5, Number.NaN]) marks.push(index, 9, 9, 9, 9);
+    expect(written()).toEqual(before);
+    marks.pushNone();
+    const none = written();
+    expect(none.filter((_, i) => i % 4 === 2).every((r) => r === 0)).toBe(true);
+    expect(Array.from(pushers.subarray(8, 10))).toEqual([10, 20]);
   });
 });

@@ -51,7 +51,7 @@ import { COVER_GREEN, FOLIAGE_ALBEDO_FLOOR } from "../coverAlbedoParams.js";
 import { DEADWOOD_CONTACT, DEADWOOD_CONTACT_BAND, DEADWOOD_LOG_DRAW, DEADWOOD_UP, deadwoodUniforms, emptyDeadwoodUniforms } from "../deadwoodParams.js";
 import { WIDEN_NONE, emptyFadeUniforms, fadeUniforms, type DistanceWiden } from "../distanceFade.js";
 import {
-  FOLIAGE_BEND, FOLIAGE_BEND_R, FOLIAGE_CANOPY_SKY, FOLIAGE_CLUMP_CELL, FOLIAGE_CLUMP_LUMA, FOLIAGE_PLAYERS, FOLIAGE_SINK, FOLIAGE_TILT,
+  FOLIAGE_BEND, FOLIAGE_BEND_R, FOLIAGE_CANOPY_SKY, FOLIAGE_CLUMP_CELL, FOLIAGE_CLUMP_LUMA, FOLIAGE_PLAYERS, FOLIAGE_PUSHERS, FOLIAGE_SINK, FOLIAGE_TILT,
   emptyFoliageUniforms, foliageUniforms, type FoliageLook, type FoliageUniforms,
 } from "../foliageUniforms.js";
 import { conformUniforms } from "../groundConform.js";
@@ -68,6 +68,7 @@ import collapseSource from "../shaders/forest/collapse.wgsl?raw";
 import foliageTintSource from "../shaders/forest/foliageTint.wgsl?raw";
 import foliageSource from "../shaders/forest/foliage.wgsl?raw";
 import foliageMarksSource from "../shaders/forest/foliageMarks.wgsl?raw";
+import foliagePushersSource from "../shaders/forest/foliagePushers.wgsl?raw";
 import fadeSource from "../shaders/forest/fade.wgsl?raw";
 import conformSource from "../shaders/forest/conform.wgsl?raw";
 import deadwoodSource from "../shaders/forest/deadwood.wgsl?raw";
@@ -210,6 +211,9 @@ const MOSS_HASH = wgsl(mossHashSource);
 /** The foliage's lying down in the ground's marks: how far a pressed and a torn cell bows a blade, and how far a pressed one lays it over. */
 const MARKS_DOWN = fill(wgsl(foliageMarksSource), { pressDown: "0.82", tornDown: "0.97", pressLay: "0.55" });
 
+/** The bodies a game has push the foliage aside (`foliagePushers`, the frame's block): how far a vertex presses down at a pusher's centre, as a share of its own height. */
+const PUSHERS_PUSH = fill(wgsl(foliagePushersSource), { pushers: FOLIAGE_PUSHERS, pusherDown: "0.55" });
+
 function vertexCode(v: Vegetation): string {
   const tint = v.foliage !== null && v.foliage.profile.groundTint > 0;
   const blades = v.foliage !== null && v.foliage.profile.blades;
@@ -217,7 +221,7 @@ function vertexCode(v: Vegetation): string {
   // its blades is pulled to its root by its share of the tier's band and of the cell's strength, last, so a
   // collapsed blade's vertices coincide.
   const collapse = fill(wgsl(collapseSource), { bladeSoftOuter: f(1 + BLADE_SOFT), bladeSoft: f(BLADE_SOFT) });
-  const foliage = v.foliage === null ? "" : fill(wgsl(foliageSource), { clumpCell: f(FOLIAGE_CLUMP_CELL), edge: blades ? "1.0" : "1.0-smoothstep(material.foliageEdges.x,material.foliageEdges.y,fDist)", flutterOmega: f(WIND_OMEGA_FLUTTER), tilt: f(FOLIAGE_TILT), players: FOLIAGE_PLAYERS, bendRadius: f(FOLIAGE_BEND_R), bend: f(FOLIAGE_BEND), marksAt: v.marks === undefined ? "" : "let fAt=w.xz;", marks: v.marks === undefined ? "" : `${MARKS_DOWN}\n`, tinted: tint
+  const foliage = v.foliage === null ? "" : fill(wgsl(foliageSource), { clumpCell: f(FOLIAGE_CLUMP_CELL), edge: blades ? "1.0" : "1.0-smoothstep(material.foliageEdges.x,material.foliageEdges.y,fDist)", flutterOmega: f(WIND_OMEGA_FLUTTER), tilt: f(FOLIAGE_TILT), players: FOLIAGE_PLAYERS, bendRadius: f(FOLIAGE_BEND_R), bend: f(FOLIAGE_BEND), marksAt: v.marks === undefined ? "" : "let fAt=w.xz;", pushers: v.marks === undefined ? "" : PUSHERS_PUSH, marks: v.marks === undefined ? "" : `${MARKS_DOWN}\n`, tinted: tint
     ? fill(wgsl(foliageTintSource), { sink: blades ? "" : `w.y-=${f(FOLIAGE_SINK)}*material.foliageHeight*smoothstep(material.foliageEdges.x,material.foliageEdges.y,fDist);` })
     : `out.vFoliage=vec4<f32>(0.0,0.0,0.0,1.0);`, collapse: blades ? collapse : "" });
   // The distance fade: the bands and the distance handed on, the instance widened about its origin.

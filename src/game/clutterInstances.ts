@@ -204,6 +204,17 @@ export const FOLIAGE_BY_CLASS: ReadonlyMap<number, FoliageProfile> = new Map<num
   [CLUTTER_HIGHPLANT, FOLIAGE_PROFILES.UNDERSTORY],
 ]);
 
+/**
+ * The classes that lie down in the ground's marks and are pushed aside by a game's pushers (`RenderMakeLate.marks`): the grass,
+ * meadow and flower, and the bushes and the understory (fern, shrub, wetplant, highplant), whose profiles bend. Reeds, duff and
+ * trees are not among them. Whether a class's material gets them still needs its foliage look.
+ */
+export function takesGroundMarks(cls: number): boolean {
+  const profile = FOLIAGE_BY_CLASS.get(cls);
+  return profile === FOLIAGE_PROFILES.GRASS || profile === FOLIAGE_PROFILES.MEADOW || profile === FOLIAGE_PROFILES.FLOWER
+    || profile === FOLIAGE_PROFILES.BUSH || profile === FOLIAGE_PROFILES.UNDERSTORY;
+}
+
 /** The weather's porosity cap per class (`wetSurface.ts`): the cards glaze,
  * stone darkens by half, driftwood and fungus soak. Litter is pebbles and
  * twigs under a metre across, taken as stone. Every class has an entry. */

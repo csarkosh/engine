@@ -420,7 +420,7 @@ import { createEngineWatch } from "../engineWatch.js";
 import { blendedEye, type EyePose } from "../eyeBlend.js";
 import { FACE_PATCH_Z_OFFSET, FACE_PATCH_Z_UNITS } from "../facePatches.js";
 import { featureTableFor } from "../featureTable.js";
-import { FOLIAGE_PLAYERS, FOLIAGE_PLAYER_PARKED, setFoliageWind } from "../foliageUniforms.js";
+import { FOLIAGE_PLAYERS, FOLIAGE_PLAYER_PARKED, FOLIAGE_PUSHERS, setFoliageWind } from "../foliageUniforms.js";
 import { createFrameFit } from "../frameSize.js";
 import { nearRadiusFor } from "../forestField.js";
 import { GAME_FOV, lensProjection } from "../gameLens.js";
@@ -459,7 +459,7 @@ import { STARE_LENS_REST, stareShadeUnder, type StareLens } from "../stareLens.j
 import { sunAltitudeDeg, whenSkyHeld } from "../skyWait.js";
 import { createSyncJobs, finish, jobClockOf, stepSlices, syncJobsRecord, type SyncJobsLast } from "../syncJobs.js";
 import { followRoadCentre, terrainTablesFor, type TerrainTables } from "../terrainTables.js";
-import { centreMarks, createGroundMarks, fadeMarks, GROUND_MARKS_FULL, GROUND_MARKS_LOW, marksAt, stampMarks, type GroundMarks } from "../groundMarks.js";
+import { centreMarks, createGroundMarks, fadeMarks, GROUND_MARKS_FULL, GROUND_MARKS_LOW, marksHandle, type GroundMarks } from "../groundMarks.js";
 import { createGroundMarksTexture, type GroundMarksTexture } from "./groundMarksTexture.js";
 import { terrainCoverFor, terrainSurfaceUnder, terrainUniforms, type TerrainUniformInputs } from "../terrainUniforms.js";
 import { createViewBob } from "../viewBob.js";
@@ -680,14 +680,6 @@ export const LOAD_PIPELINE_ASKS_PER_FRAME = 4;
  * yet. It makes its own engine from its canvas: its options have no place
  * for one.
  */
-/** What a game is handed to leave and read the ground's marks with (`RenderMakeLate.marks`), over the renderer's field. */
-function marksStamper(field: GroundMarks): { stamp: (x0: number, z0: number, x1: number, z1: number, half: number, pressed: number, torn: number) => void; at: (x: number, z: number) => { pressed: number; torn: number } } {
-  return {
-    stamp: (x0, z0, x1, z1, half, pressed, torn) => stampMarks(field, x0, z0, x1, z1, half, pressed, torn),
-    at: (x, z) => marksAt(field, x, z),
-  };
-}
-
 export function createLiteRenderer<S extends RenderState<P>, P extends RenderPlayer, X>(
   canvas: HTMLCanvasElement, level: Level, forest: Forest | null, options: RendererOptions, game: RenderGame<S, P, X>,
 ): WorldRenderer<S> & X {
@@ -792,10 +784,11 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   let cloudHold: number | null = null;
   let cloudDensity = 0;
   /** What the frame's block is written from: the records above, the eye and the frame's height. */
+  const pushers = new Float32Array(FOLIAGE_PUSHERS * 4);
   const frameValues: FrameValues = {
     air: airValues, wet: wetValues, terrain: terrainValues, eye: { x: 0, y: 0, z: 0 }, rows: canvas.height, wingTime: 0, water: emptyWaterFrameUniforms(),
     exposure: light.exposure, contrast: DISPLAY_CONTRAST, clocks: [],
-    sea: emptySeaFrameUniforms(),
+    sea: emptySeaFrameUniforms(), pushers,
   };
   /** The ground's colour and roughness the terrain's materials were last written with. */
   const groundWritten = { r: Number.NaN, g: Number.NaN, b: Number.NaN, roughness: Number.NaN };
@@ -1423,7 +1416,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     if (!disposed) {
       side.late({
         engine, scene, shared, mask, air, wetAt, ahead: depthAheadPlugin, skinClock, behind: frameBehind,
-        marks: marksKept === null ? undefined : marksStamper(marksKept.field),
+        marks: marksKept === null ? undefined : marksHandle(marksKept.field, pushers),
         hardCover: rainMap === null ? undefined : { add: (mesh, place) => rainMap.register(mesh, "hard", place), remove: (mesh) => rainMap.unregister(mesh) },
       });
     }
