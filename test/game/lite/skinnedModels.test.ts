@@ -26,8 +26,11 @@ describe("a skinned model's clip table", () => {
   });
 
   it("reaches the bake from the loader's options and nowhere else", () => {
-    expect(src).toContain("bakeVatMany(engine, meshes.map((mesh) => ({ mesh })), groups, tableOptions(options.clipLayout, options.clipBake));");
+    expect(src).toContain("bakeVatMany(engine, meshes.map((mesh) => ({ mesh })), groups, tableOptions(options.clipLayout, options.clipBake))");
     expect(src.split("bakeVatMany(").length).toBe(2);
+    expect(src).toContain("bakeVatSteps(engine, meshes.map((mesh) => ({ mesh })), groups, tableOptions(options.clipLayout, options.clipBake)), options.signal)");
+    expect(src.split("bakeVatSteps(").length).toBe(2);
+    expect(src).toContain("const baked = options.bakeTurns === undefined");
     expect(src).toContain("clipLayout?: VatLayout;");
   });
 });

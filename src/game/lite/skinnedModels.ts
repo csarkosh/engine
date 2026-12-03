@@ -41,7 +41,7 @@
  * (`elsewhere`) stays hidden whatever the bodies.
  */
 import {
-  acquireTexture, addToScene, attachVat, bakeVatMany, disposeMeshGpu, getContainerMeshes, getGpuDevice, loadGltf, releaseTexture, removeFromScene, setMeshVisible,
+  acquireTexture, addToScene, attachVat, bakeVatMany, bakeVatSteps, disposeMeshGpu, getContainerMeshes, getGpuDevice, loadGltf, releaseTexture, removeFromScene, setMeshVisible,
   setThinInstanceCount, setThinInstances,
   type AssetContainer, type EngineContext, type Mesh, type PbrMaterialProps, type SceneContext, type SceneNode, type Texture2D, type VatHandle,
   type LoadGltfOptions, type VatLayout, type VatTableOptions,
@@ -50,6 +50,7 @@ import { glbEmissive } from "../glbParts.js";
 import { CLIP_FLOATS, SKIN_CLOCK_FOLD, type BakedClip } from "../skinInstances.js";
 import type { FrameUploads } from "./frameUploads.js";
 import { fetchRetried } from "../fetchRetry.js";
+import type { BakeTurns } from "../bakeTurns.js";
 import { modelLoadTold } from "../loadReport.js";
 import { MATRIX_BYTES } from "./listMeshes.js";
 
@@ -204,6 +205,12 @@ export type SkinnedModelOptions = {
    */
   clipBake?(name: string): ClipBake | undefined;
   /**
+   * Turns to bake the clips in, shared by the models that land together (`createBakeTurns`): the bone matrices of primitives that share them are
+   * worked out once, and a few milliseconds of it are done a frame, so a model stands some frames later and no frame waits for its bake. Unset,
+   * the bake is done at once when the file is read, as it always has been. The table is the same either way.
+   */
+  bakeTurns?: BakeTurns;
+  /**
    * How the model's maps are loaded (`modelTextureOptions`). A map shared with another model is a texture each holds and
    * lets go of with its own model: this one holds each of its own and releases each once, as it did unshared. Unset, as it was.
    */
@@ -251,7 +258,12 @@ async function makeSkinnedModel(
     for (const mesh of meshes) disposeMeshGpu(mesh);
     throw new Error(`${url}: ${meshes.length} meshes and ${groups.length} clips, where a skinned model has both`);
   }
-  const baked = bakeVatMany(engine, meshes.map((mesh) => ({ mesh })), groups, tableOptions(options.clipLayout, options.clipBake));
+  const baked = options.bakeTurns === undefined
+    ? bakeVatMany(engine, meshes.map((mesh) => ({ mesh })), groups, tableOptions(options.clipLayout, options.clipBake))
+    : await options.bakeTurns.run(bakeVatSteps(engine, meshes.map((mesh) => ({ mesh })), groups, tableOptions(options.clipLayout, options.clipBake)), options.signal).catch((error: unknown) => {
+        for (const mesh of meshes) disposeMeshGpu(mesh);
+        throw error;
+      });
   const clips = new Map<string, BakedClip>();
   for (const [name, clip] of Object.entries(baked[0]?.clips ?? {})) {
     const group = groups.find((candidate) => candidate.name === name);
