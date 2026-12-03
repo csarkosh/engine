@@ -198,15 +198,25 @@ export type SkinnedModelOptions = {
    */
   clipLayout?: VatLayout;
   /**
+   * How a clip is baked, asked for each by its name: `fps`, the rows for a second of the file's clip (unset, 60), and `mixed`, whether a body
+   * stands between two rows and not on the nearest (`BakedClip.mixed`). A clip it says nothing of, and every clip where this is unset, is
+   * baked and read as it always has been; where it is set the model's shader is the one that can mix rows (`rowMix`).
+   */
+  clipBake?(name: string): ClipBake | undefined;
+  /**
    * How the model's maps are loaded (`modelTextureOptions`). A map shared with another model is a texture each holds and
    * lets go of with its own model: this one holds each of its own and releases each once, as it did unshared. Unset, as it was.
    */
   textures?: LoadGltfOptions;
 };
 
-/** What the bake is told of the table: nothing where the layout is unset, so the bake is the one it has always been. */
-export function tableOptions(layout: VatLayout | undefined): VatTableOptions | undefined {
-  return layout === undefined ? undefined : { layout };
+/** How one clip is baked (`SkinnedModelOptions.clipBake`). */
+export type ClipBake = { readonly fps?: number; readonly mixed?: boolean };
+
+/** What the bake is told of the table: nothing where the layout and the clips' bake are unset, so the bake is the one it has always been. */
+export function tableOptions(layout: VatLayout | undefined, clipBake?: (name: string) => ClipBake | undefined): VatTableOptions | undefined {
+  if (clipBake === undefined) return layout === undefined ? undefined : { layout };
+  return { ...(layout === undefined ? {} : { layout }), rowMix: true, frameRate: (name) => clipBake(name)?.fps };
 }
 
 /** The textures a loader's material reads. */
@@ -241,11 +251,11 @@ async function makeSkinnedModel(
     for (const mesh of meshes) disposeMeshGpu(mesh);
     throw new Error(`${url}: ${meshes.length} meshes and ${groups.length} clips, where a skinned model has both`);
   }
-  const baked = bakeVatMany(engine, meshes.map((mesh) => ({ mesh })), groups, tableOptions(options.clipLayout));
+  const baked = bakeVatMany(engine, meshes.map((mesh) => ({ mesh })), groups, tableOptions(options.clipLayout, options.clipBake));
   const clips = new Map<string, BakedClip>();
   for (const [name, clip] of Object.entries(baked[0]?.clips ?? {})) {
     const group = groups.find((candidate) => candidate.name === name);
-    clips.set(name, { fromRow: clip.fromRow, frames: clip.frameCount, fps: clip.fps, seconds: group?.duration ?? (clip.frameCount - 1) / clip.fps });
+    clips.set(name, { fromRow: clip.fromRow, frames: clip.frameCount, fps: clip.fps, seconds: group?.duration ?? (clip.frameCount - 1) / clip.fps, ...(options.clipBake?.(name)?.mixed === true ? { mixed: true } : {}) });
   }
 
   const capacity = options.capacity;

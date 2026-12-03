@@ -15,8 +15,18 @@ describe("a skinned model's clip table", () => {
     expect(tableOptions("matrix")).toEqual({ layout: "matrix" });
   });
 
+  it("is told each clip's rate and that rows can be mixed only where the game says how its clips are baked", () => {
+    const told = tableOptions("rigid", (name) => (name === "idle" ? { fps: 30, mixed: true } : undefined));
+    expect(told?.layout).toBe("rigid");
+    expect(told?.rowMix).toBe(true);
+    expect(told?.frameRate?.("idle")).toBe(30);
+    expect(told?.frameRate?.("walk")).toBeUndefined();
+    expect(tableOptions(undefined, () => undefined)?.layout).toBeUndefined();
+    expect(src).toContain("clipBake?(name: string): ClipBake | undefined;");
+  });
+
   it("reaches the bake from the loader's options and nowhere else", () => {
-    expect(src).toContain("bakeVatMany(engine, meshes.map((mesh) => ({ mesh })), groups, tableOptions(options.clipLayout));");
+    expect(src).toContain("bakeVatMany(engine, meshes.map((mesh) => ({ mesh })), groups, tableOptions(options.clipLayout, options.clipBake));");
     expect(src.split("bakeVatMany(").length).toBe(2);
     expect(src).toContain("clipLayout?: VatLayout;");
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLIP_DRIFT_FRAMES, CLIP_FLOATS, SKIN_CLOCK_FOLD, clipRow, writeBodyMatrix, writeClipParams, type BakedClip } from "../../src/game/skinInstances.js";
+import { CLIP_DRIFT_FRAMES, CLIP_FLOATS, SKIN_CLOCK_FOLD, blendShare, clipRow, clipRowPair, writeBodyMatrix, writeClipBlend, writeClipParams, type BakedClip } from "../../src/game/skinInstances.js";
 
 /** A clip of 83 rows at 60 a second from row 153: 82 frames and the first again. */
 const WALK: BakedClip = { fromRow: 153, frames: 83, fps: 60, seconds: 82 / 60 };
@@ -81,5 +81,83 @@ describe("a body's matrix", () => {
     expect(carry(0, 1, 0)[1]).toBeCloseTo(4 + 2, 5);
     expect([m[3], m[7], m[11], m[15]]).toEqual([0, 0, 0, 1]);
     expect([...out.subarray(0, 16)]).toEqual(new Array(16).fill(0));
+  });
+});
+
+describe("a clip whose rows are mixed", () => {
+  /** 48 rows of movement and the first again, at 30 a second. */
+  const FOLD: BakedClip = { fromRow: 100, frames: 49, fps: 30, seconds: 1.6, mixed: true };
+
+  it("stands where the clip's clock says between two rows, at any count of the shared clock, and goes from its last row to its first", () => {
+    const params = new Float32Array(CLIP_FLOATS);
+    for (const clock of [0, 3.5, SKIN_CLOCK_FOLD - 1]) {
+      params.fill(0);
+      writeClipParams(params, 0, FOLD, 0.41, 0.4, clock, true);
+      const at = clipRowPair(params, 0, clock);
+      expect(at.row).toBe(112);
+      expect(at.next).toBe(113);
+      expect(at.share).toBeCloseTo(0.3, 2);
+      params.fill(0);
+      writeClipParams(params, 0, FOLD, 47.5 / 30, 0.4, clock, true);
+      const end = clipRowPair(params, 0, clock);
+      expect(end.row).toBe(147);
+      expect(end.next).toBe(100);
+      expect(end.share).toBeCloseTo(0.5, 2);
+    }
+  });
+
+  it("moves without a jump: a small step of the clock is a small step of the place, through a whole loop", () => {
+    const params = new Float32Array(CLIP_FLOATS);
+    writeClipParams(params, 0, FOLD, 0, 1, 0, true);
+    let before = 0;
+    for (let i = 1; i < 320; i++) {
+      const { row, share } = clipRowPair(params, 0, i / 200);
+      const place = row - 100 + share;
+      expect(place - before).toBeCloseTo(0.15, 3);
+      before = place;
+    }
+  });
+
+  it("never reads a row of another clip, where the clip's length is no whole number of rows", () => {
+    const odd: BakedClip = { fromRow: 10, frames: 13, fps: 30, seconds: 0.41, mixed: true };
+    const params = new Float32Array(CLIP_FLOATS);
+    writeClipParams(params, 0, odd, 0, 1, 0, true);
+    for (let i = 0; i < 2000; i++) {
+      const { row, next, share } = clipRowPair(params, 0, i / 777);
+      expect(row).toBeGreaterThanOrEqual(10);
+      expect(Math.max(row, next)).toBeLessThanOrEqual(22);
+      expect(share).toBeGreaterThanOrEqual(0);
+      expect(share).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("held once it has run, stands on its last row and on nothing of its first", () => {
+    const params = new Float32Array(CLIP_FLOATS);
+    writeClipParams(params, 0, FOLD, 5, 1, 2, false);
+    expect(clipRowPair(params, 0, 90)).toEqual({ row: 148, next: 100, share: 0 });
+  });
+
+  it("says it is mixed in the second clip's share, below 0, and a clip that is not mixed writes what it always has", () => {
+    const params = new Float32Array(CLIP_FLOATS);
+    writeClipParams(params, 0, FOLD, 0, 1, 0, true);
+    expect(params[6]).toBe(-1);
+    writeClipParams(params, 0, WALK, 0, 1, 0, true);
+    expect(params[6]).toBe(0);
+    expect(blendShare(0.25, true)).toBe(-1.25);
+    expect(blendShare(0.25, false)).toBe(0.25);
+  });
+
+  it("has another clip mixed in at that clip's own rate, its rows mixed if either clip's are, and is as it was at a share of 0", () => {
+    const params = new Float32Array(CLIP_FLOATS);
+    writeClipParams(params, 0, WALK, 0, 1, 0, true);
+    writeClipBlend(params, 0, FOLD, 0.5, 0.4, false);
+    expect([...params.subarray(4)]).toEqual([100, 147, -1.5, 12]);
+    writeClipBlend(params, 0, FOLD, 0, 0.4, false);
+    expect(params[6]).toBe(0);
+    writeClipParams(params, 0, FOLD, 0, 0.4, 0, true);
+    writeClipBlend(params, 0, WALK, 1, 1, true);
+    expect(params[6]).toBe(-2);
+    writeClipBlend(params, 0, WALK, 0, 1, true);
+    expect(params[6]).toBe(-1);
   });
 });
