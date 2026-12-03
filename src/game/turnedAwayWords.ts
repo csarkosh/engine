@@ -18,6 +18,7 @@
  * page as edited 2026-10-02:
  * https://github.com/gpuweb/gpuweb/wiki/Implementation-Status
  */
+import { w } from "./words.js";
 import type { TurnedAwayReason } from "./loadCheck.js";
 
 /** Where a sentence names the game: what the game's own name is put in for (`named`). */
@@ -25,7 +26,8 @@ export const GAME = "{game}";
 
 /** A sentence of this file with the game's name in it, as the page shows it. */
 export function named(line: string, title: string): string {
-  return line.replaceAll(GAME, title);
+  // The sentence in the game's language (`words.ts`), then the name put in.
+  return w(line).replaceAll(GAME, title);
 }
 
 /** What is wrong, in one sentence, by reason, in a browser. */

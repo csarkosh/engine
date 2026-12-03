@@ -16,6 +16,7 @@ import {
   stripOverrides,
   type Route,
 } from "./game/router.js";
+import { w } from "./game/words.js";
 import { heapLimitFields, readHeap } from "./game/memoryRead.js";
 import { afterNextPaint } from "./game/paint.js";
 import { setLoadProgress } from "./game/loadReport.js";
@@ -614,7 +615,7 @@ export function startShell<
       // The row above still names the lobby; none after it does.
       telemetry.context({ lobby: null });
       detach();
-      if (reason === "host_gone") lobbyError = "The host left.";
+      if (reason === "host_gone") lobbyError = w("The host left.");
       paintRoster();
       // A follower's page is wherever the host last sent it; a lobby that ends
       // mid-game is handled by the game's own session-end path, but a lobby that
@@ -1307,7 +1308,7 @@ export function startShell<
         // tier builds on a fresh one in the first one's place.
         for (const left of container.querySelectorAll("canvas")) left.remove();
         const line = page.statusLine(container);
-        line.setStatus(START_FAILED_LINE);
+        line.setStatus(w(START_FAILED_LINE));
         running = { dispose: () => line.dispose() };
       },
     });

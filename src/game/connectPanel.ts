@@ -1,4 +1,5 @@
 import { gameIdentity, gameName } from "../identity.js";
+import { w, wf } from "./words.js";
 import type { SessionEnd } from "../net/client.js";
 
 const STYLE = `
@@ -33,8 +34,8 @@ const STYLE = `
 export function connectFailureMessage(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
   return message === "ice_failed"
-    ? "Could not connect. You or the host may be on a restrictive network."
-    : "Could not reach the host.";
+    ? w("Could not connect. You or the host may be on a restrictive network.")
+    : w("Could not reach the host.");
 }
 
 /**
@@ -50,9 +51,11 @@ export type ConnectFailure = { message: string; retry: RetryMode };
 /** Shown when the host turns this page away for running a different build. */
 export function stalePageMessage(): string {
   return (
-    `You and the host are running different versions of ${gameName(gameIdentity())}. ` +
-    "Reload this page to get the latest version, then join again. " +
-    "If that does not work, the host needs to reload too."
+    wf("You and the host are running different versions of {game}.", { game: gameName(gameIdentity()) }) +
+    " " +
+    w("Reload this page to get the latest version, then join again.") +
+    " " +
+    w("If that does not work, the host needs to reload too.")
   );
 }
 
@@ -76,7 +79,7 @@ export function sessionEndOutcome(end: SessionEnd): SessionEndOutcome {
       // this page there, or the landing page is the fallback.
       return { status: end.message };
     case "host_ended":
-      return { status: end.message.length > 0 ? end.message : "The host ended this session." };
+      return { status: end.message.length > 0 ? end.message : w("The host ended this session.") };
   }
 }
 
@@ -120,14 +123,14 @@ export function createConnectPanel(
 
   const retry = document.createElement("button");
   retry.type = "button";
-  retry.textContent = "Retry";
+  retry.textContent = w("Retry");
   retry.addEventListener("click", () =>
     runRetry(mode, { reconnect: options.onReconnect, reload: options.onReload }),
   );
 
   const offline = document.createElement("button");
   offline.type = "button";
-  offline.textContent = "Continue offline";
+  offline.textContent = w("Continue offline");
   offline.addEventListener("click", () => options.onOffline());
 
   panel.append(message, retry, offline);
@@ -139,7 +142,7 @@ export function createConnectPanel(
       mode = failure.retry;
       message.textContent = failure.message;
       // The button says what it will do: a reload drops this page's world.
-      retry.textContent = failure.retry === "reload" ? "Reload" : "Retry";
+      retry.textContent = failure.retry === "reload" ? w("Reload") : w("Retry");
       root.classList.add("open");
     },
     hide() {

@@ -7,6 +7,7 @@
  * decision is made here, where a test can reach it, and `turnedAway.ts`
  * only paints the result.
  */
+import { w } from "./words.js";
 import { gameName } from "../identity.js";
 import type { DesktopRelease, Platform } from "../net/desktopRelease.js";
 import type { HostOs } from "./gpuSignals.js";
@@ -116,7 +117,7 @@ export function turnedAwayModel(input: TurnedAwayInput): TurnedAwayView {
       browsers: null,
       app: null,
       detail: withShort(say(TURNED_AWAY_DETAIL_APP[input.reason]), input),
-      credits: TURNED_AWAY_CREDITS,
+      credits: w(TURNED_AWAY_CREDITS),
     };
   }
   const card = appWouldRun(input) && input.latest !== null && input.host !== "other" ? downloadCard(input.latest, input.host) : null;
@@ -126,10 +127,10 @@ export function turnedAwayModel(input: TurnedAwayInput): TurnedAwayView {
     headline: say(TURNED_AWAY_HEADLINE[input.reason]),
     // A phone or a tablet has no setting for graphics acceleration and no driver to update. A browser's advice names no game.
     advice: (input.device === "android" || input.device === "appleMobile" ? TURNED_AWAY_ADVICE_PHONE : TURNED_AWAY_ADVICE)[input.reason],
-    browsers: { intro: say(TURNED_AWAY_BROWSERS_INTRO), lines: TURNED_AWAY_BROWSERS[input.device] },
+    browsers: { intro: say(TURNED_AWAY_BROWSERS_INTRO), lines: TURNED_AWAY_BROWSERS[input.device].map((line) => w(line)) },
     app: card === null ? null : { intro: say(TURNED_AWAY_APP_INTRO), card },
     detail: withShort(say(TURNED_AWAY_DETAIL[input.reason]), input),
-    credits: TURNED_AWAY_CREDITS,
+    credits: w(TURNED_AWAY_CREDITS),
   };
 }
 

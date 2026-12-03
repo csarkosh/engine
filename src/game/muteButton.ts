@@ -19,6 +19,7 @@
  * browser games do; for a keyboard the button carries the key beside the
  * speaker, as the HUD's Pause button and lamp hint carry theirs (`hud.ts`).
  */
+import { w } from "./words.js";
 import { gameIdentity } from "../identity.js";
 import { aimedAtFormControl } from "./input.js";
 import { lineIcon } from "./icons.js";
@@ -79,7 +80,7 @@ export function isMuteKey(e: KeyPress): boolean {
 
 /** The button's label, which is its accessible name: what pressing it does. */
 export function muteLabel(muted: boolean): string {
-  return muted ? "Sound on" : "Sound off";
+  return muted ? w("Sound on") : w("Sound off");
 }
 
 const STYLE = `

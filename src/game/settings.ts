@@ -14,6 +14,7 @@
  * for what is the component's own: the label, the select and its list, and
  * the caption lines.
  */
+import { settingsExtra, w, wf } from "./words.js";
 import { gameIdentity } from "../identity.js";
 import type { QualityTier } from "./quality.js";
 import type { TierChoice } from "./tierChoice.js";
@@ -94,44 +95,44 @@ export function settingsModel(input: SettingsInput): SettingsView {
   const applying = input.applying === true;
   const lines: string[] = [];
   if (input.override !== null) {
-    lines.push(`The address sets ${TIER_NAMES[input.override]} (?tier=${input.override}), which overrides this setting.`);
+    lines.push(wf("The address sets {tier} (?tier={id}), which overrides this setting.", { tier: w(TIER_NAMES[input.override]), id: input.override }));
   }
   if (input.auto !== null) {
     lines.push(
       input.auto.probePending
-        ? `Auto tests this computer when your next ${gameIdentity().session} starts.`
-        : `Auto picks ${TIER_NAMES[input.auto.tier]} on this computer.`,
+        ? wf("Auto tests this computer when your next {session} starts.", { session: w(gameIdentity().session) })
+        : wf("Auto picks {tier} on this computer.", { tier: w(TIER_NAMES[input.auto.tier]) }),
     );
   }
-  if (input.notice !== undefined) lines.push(input.notice);
-  if (input.context === "pause" && input.running !== undefined) lines.push(`This ${gameIdentity().session} is using ${TIER_NAMES[input.running]}.`);
-  if (!input.stored) lines.push("This browser is not keeping settings, so this choice lasts until the page closes.");
-  if (input.context === "pause" && input.error !== undefined) lines.push(input.error);
+  if (input.notice !== undefined) lines.push(w(input.notice));
+  if (input.context === "pause" && input.running !== undefined) lines.push(wf("This {session} is using {tier}.", { session: w(gameIdentity().session), tier: w(TIER_NAMES[input.running]) }));
+  if (!input.stored) lines.push(w("This browser is not keeping settings, so this choice lasts until the page closes."));
+  if (input.context === "pause" && input.error !== undefined) lines.push(w(input.error));
 
-  const chosenLine = input.modes.modes.find((m) => m.id === (input.mode ?? input.modes.initial))?.line ?? "";
+  const chosenLine = w(input.modes.modes.find((m) => m.id === (input.mode ?? input.modes.initial))?.line ?? "");
   const view: SettingsView = {
-    heading: "Settings",
-    group: "Graphics",
+    heading: w("Settings"),
+    group: w("Graphics"),
     choices: TIER_CHOICES.map((choice) => ({
       choice,
-      label: LABELS[choice],
+      label: w(LABELS[choice]),
       selected: choice === input.choice,
       disabled: applying,
     })),
     lines,
     mode: {
-      group: "Mode",
-      choices: input.modes.modes.map((m) => ({ mode: m.id, label: m.label, selected: m.id === (input.mode ?? input.modes.initial), disabled: applying })),
-      lines: input.context === "pause" ? [chosenLine, input.modes.restarts] : [chosenLine],
+      group: w("Mode"),
+      choices: input.modes.modes.map((m) => ({ mode: m.id, label: w(m.label), selected: m.id === (input.mode ?? input.modes.initial), disabled: applying })),
+      lines: input.context === "pause" ? [chosenLine, w(input.modes.restarts)] : [chosenLine],
     },
-    back: { label: "Back", disabled: applying },
+    back: { label: w("Back"), disabled: applying },
   };
   const ceiling = input.auto?.ceiling;
-  if (input.choice !== "auto" && ceiling !== undefined && RANK[input.choice] > RANK[ceiling]) view.caution = ABOVE_RECOMMENDED;
+  if (input.choice !== "auto" && ceiling !== undefined && RANK[input.choice] > RANK[ceiling]) view.caution = w(ABOVE_RECOMMENDED);
   if (input.context === "pause") {
     const changes = input.selectionTier !== undefined && input.selectionTier !== input.running;
     view.apply = {
-      label: applying ? "Applying…" : "Apply",
+      label: applying ? w("Applying…") : w("Apply"),
       disabled: applying || input.override !== null || !changes,
     };
   }
@@ -364,12 +365,16 @@ export function renderSettings(
 
   paint(view);
   root.append(style, heading, group, select, caution, lines, modeGroup, modeSelect, modeLines, apply, back);
+  // What the game adds (its language, for one), before Back: kept, so the panel's disposal takes it out too.
+  const before = new Set(root.children);
+  settingsExtra()?.(root, back, view.apply === undefined ? "title" : "pause");
+  const added = [...root.children].filter((node) => !before.has(node));
 
   return {
     setView: paint,
     entry: (opener) => (opener === "keyboard" ? select : heading),
     dispose() {
-      for (const node of [style, heading, group, select, caution, lines, modeGroup, modeSelect, modeLines, apply, back]) node.remove();
+      for (const node of [style, heading, group, select, caution, lines, modeGroup, modeSelect, modeLines, apply, back, ...added]) node.remove();
     },
   };
 }

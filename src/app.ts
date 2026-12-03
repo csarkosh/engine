@@ -1,4 +1,5 @@
 import { parseLevel } from "./sim/level.js";
+import { w } from "./game/words.js";
 import { createForest } from "./sim/forest.js";
 import type { FreecamView } from "./game/rendererTypes.js";
 import { parseGpuTime } from "./game/gpuTimeReport.js";
@@ -1760,7 +1761,7 @@ function buildGame<
         // registers nothing outside itself: a throw from the old one's own
         // dispose leaves nothing to take back.
         console.error("quality: the renderer could not be rebuilt at any tier.", error);
-        swapError = "The graphics could not be restarted; returning to the title screen.";
+        swapError = w("The graphics could not be restarted; returning to the title screen.");
         options.onTierFallback({ attempted: target, built: null, source });
         endSession("The graphics could not be restarted.");
         throw error;

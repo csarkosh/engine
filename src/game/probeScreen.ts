@@ -4,6 +4,7 @@
  * and `textContent` only. And the page's idle frame rate, timed while nothing
  * is drawn under it.
  */
+import { w } from "./words.js";
 import { PROBE_IDLE_FRAMES, idleCadenceMs } from "./frameProbe.js";
 
 /** The one line the screen shows. */
@@ -33,7 +34,7 @@ export function showProbeScreen(container: HTMLElement, layer = 1): { dispose():
   root.className = "probe-screen";
   root.style.zIndex = String(layer);
   root.setAttribute("role", "status");
-  root.textContent = PROBE_SCREEN_LINE;
+  root.textContent = w(PROBE_SCREEN_LINE);
   container.append(style, root);
   return {
     dispose() {

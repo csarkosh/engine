@@ -1,4 +1,5 @@
 import { APPLY_SWAP_READY_MAX_MS } from "./rendererSwap.js";
+import { w } from "./words.js";
 import { listOpen, openerOf, renderSettings, type Opener, type SettingsView } from "./settings.js";
 import type { TierChoice } from "./tierChoice.js";
 
@@ -156,11 +157,11 @@ const STYLE = `
 /** The main page, as data: its title and its buttons, in order. */
 export function pauseMenuModel(): { title: string; buttons: { id: "resume" | "settings" | "exit"; label: string }[] } {
   return {
-    title: "Paused",
+    title: w("Paused"),
     buttons: [
-      { id: "resume", label: "Resume" },
-      { id: "settings", label: "Settings" },
-      { id: "exit", label: "Exit" },
+      { id: "resume", label: w("Resume") },
+      { id: "settings", label: w("Settings") },
+      { id: "exit", label: w("Exit") },
     ],
   };
 }
@@ -497,7 +498,7 @@ export function createPauseMenu(
       root.classList.remove("open");
     },
     setExiting() {
-      exit.textContent = "Leaving…";
+      exit.textContent = w("Leaving…");
       exit.disabled = true;
       resume.disabled = true;
       settingsButton.disabled = true;

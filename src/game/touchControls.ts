@@ -1,4 +1,5 @@
 import { lineIcon } from "./icons.js";
+import { w } from "./words.js";
 import { bindCanvas } from "./canvasBinding.js";
 import { MoveButton, NO_ACTIONS, type ActionBits } from "../sim/core.js";
 
@@ -470,12 +471,12 @@ export function createTouchLayer(
   const lamp = document.createElement("button");
   lamp.type = "button";
   lamp.className = "lamp";
-  lamp.setAttribute("aria-label", "Lamp");
+  lamp.setAttribute("aria-label", w("Lamp"));
   lamp.append(lineIcon("lamp"));
   const pause = document.createElement("button");
   pause.type = "button";
   pause.className = "pause";
-  pause.setAttribute("aria-label", "Pause");
+  pause.setAttribute("aria-label", w("Pause"));
   pause.append(lineIcon("pause"));
 
   root.append(stick, lamp, pause);

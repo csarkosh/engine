@@ -16,6 +16,7 @@ import type { RosterView } from "./rosterModel.js";
  * bar, and after long enough a Retry: a cold signaling instance can take
  * seconds to answer, and the panel used to spend all of it looking untouched.
  */
+import { w, wf } from "./words.js";
 const STYLE = `
   .roster {
     position: fixed; right: 0.75rem; bottom: 0.75rem; z-index: 20;
@@ -180,7 +181,7 @@ export function createRoster(handlers: {
   style.textContent = STYLE;
   const root = document.createElement("aside");
   root.className = "roster";
-  root.setAttribute("aria-label", "Party");
+  root.setAttribute("aria-label", w("Party"));
   document.body.append(style, root);
 
   let editing = false;
@@ -201,13 +202,13 @@ export function createRoster(handlers: {
     const head = document.createElement("div");
     head.className = "head";
     const count = document.createElement("span");
-    count.textContent = `Party ${view.count.members} / ${view.count.max}`;
+    count.textContent = wf("Party {members} / {max}", { members: view.count.members, max: view.count.max });
     head.append(count);
     if ("action" in view.invite) {
       const invite = document.createElement("button");
       invite.type = "button";
       invite.className = "create";
-      invite.textContent = "Invite";
+      invite.textContent = w("Invite");
       // Disabled the instant an attempt starts, well before the bar is worth
       // drawing: the guard in shell.ts would refuse a second attempt anyway,
       // and a button that still looks live while being ignored is the thing
@@ -238,11 +239,11 @@ export function createRoster(handlers: {
         const row = document.createElement("div");
         row.className = "stalled";
         const note = document.createElement("span");
-        note.textContent = "Still waiting…";
+        note.textContent = w("Still waiting…");
         const retry = document.createElement("button");
         retry.type = "button";
         retry.className = "retry";
-        retry.textContent = "Retry";
+        retry.textContent = w("Retry");
         retry.addEventListener("click", handlers.onRetry);
         row.append(note, retry);
         parts.push(row);
@@ -260,15 +261,15 @@ export function createRoster(handlers: {
       const copy = document.createElement("button");
       copy.type = "button";
       copy.className = "copy";
-      copy.textContent = "Copy";
+      copy.textContent = w("Copy");
       copy.addEventListener("click", () => {
         const url = field.value;
         const done = () => {
-          copy.textContent = "Copied";
+          copy.textContent = w("Copied");
           handlers.onInviteCopied?.();
           clearTimeout(copyReset);
           copyReset = setTimeout(() => {
-            copy.textContent = "Copy";
+            copy.textContent = w("Copy");
           }, 1200);
         };
         // Clipboard access needs a secure context and a gesture; this is the
@@ -286,7 +287,7 @@ export function createRoster(handlers: {
             const b = document.createElement("button");
             b.type = "button";
             b.className = "share";
-            b.textContent = "Share";
+            b.textContent = w("Share");
             b.addEventListener("click", () => {
               void navigator.share({ url: field.value }).catch(() => field.select());
             });
@@ -316,7 +317,7 @@ export function createRoster(handlers: {
         item.append(mark);
       }
       if (r.isSelf && view.editable) {
-        item.title = "Click to change your name";
+        item.title = w("Click to change your name");
         item.addEventListener("click", () => beginEdit(name, r.name));
       }
       list.append(item);
@@ -326,7 +327,7 @@ export function createRoster(handlers: {
     if (view.joining) {
       const note = document.createElement("p");
       note.className = "note";
-      note.textContent = "Joining…";
+      note.textContent = w("Joining…");
       parts.push(note);
     }
     if (view.error !== undefined) {

@@ -10,6 +10,7 @@
  * The fields are `Source`, `Author`, `Licence` and `URL`, and one more a work may carry:
  * `- **Modified:** no`, for a work the game ships as its author made it, byte for byte.
  */
+import { w } from "./words.js";
 export type CreditEntry = {
   id: string;
   source: string;
@@ -174,7 +175,7 @@ export function creditItem(e: CreditEntry): HTMLLIElement {
  * strings come from third parties' pages via the catalog. */
 export function renderCredits(root: HTMLElement, entries: CreditEntry[], onBack: () => void): void {
   const heading = document.createElement("h2");
-  heading.textContent = "Credits";
+  heading.textContent = w("Credits");
   const list = document.createElement("ul");
   list.className = "credits";
   // The list scrolls (max-height in landing.ts), and a scroll container that
@@ -184,7 +185,7 @@ export function renderCredits(root: HTMLElement, entries: CreditEntry[], onBack:
   for (const e of entries) list.append(creditItem(e));
   const back = document.createElement("button");
   back.type = "button";
-  back.textContent = "Back";
+  back.textContent = w("Back");
   back.addEventListener("click", onBack);
   root.append(heading, list, back);
 }
