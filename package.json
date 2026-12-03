@@ -1,6 +1,6 @@
 {
   "name": "@csarkosh/engine",
-  "version": "0.2.58",
+  "version": "0.2.59",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
@@ -47,7 +47,7 @@
     "pack": "npm pack"
   },
   "dependencies": {
-    "@babylonjs/lite": "github:csarkosh/babylon-lite#v1.39.3-dayhike.12"
+    "@babylonjs/lite": "github:csarkosh/babylon-lite#v1.39.3-dayhike.13"
   },
   "devDependencies": {
     "@babylonjs/ktx2decoder": "9.18.0",
