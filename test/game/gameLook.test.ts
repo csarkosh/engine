@@ -149,6 +149,24 @@ describe("a game's look over the engine's", () => {
     }
   });
 
+  it("measures the no-chain tier's line on each sample and averages it, so an edge's line slides as the scene's colour does", () => {
+    const text = lineOnlyWgsl(4);
+    // One sample's inverse distance, the sky's where it holds nothing.
+    expect(text).toContain("fn lineSampleInverse(at:vec2<i32>,i:i32)->f32{");
+    expect(text).toContain("return select(1.0/LINE_SKY,(d-u.depthTerms.x)/u.depthTerms.y,d>0.0);");
+    // The five taps are read from the same sample, the measure taken per sample, and the measures averaged.
+    const edge = text.slice(text.indexOf("fn lineEdge(at:vec2<i32>)->f32{"), text.indexOf("@fragment"));
+    expect(edge).toContain("for(var i:i32=0;i<4;i++){");
+    for (const tap of ["lineSampleInverse(at,i)", "lineSampleInverse(at-vec2<i32>(1,0),i)", "lineSampleInverse(at+vec2<i32>(1,0),i)", "lineSampleInverse(at-vec2<i32>(0,1),i)", "lineSampleInverse(at+vec2<i32>(0,1),i)"]) {
+      expect(edge).toContain(tap);
+    }
+    expect(edge).toContain("sum+=smoothstep(u.finishLineBand.x*reach.x,u.finishLineBand.y*reach.x,abs(second)/largest)*reach.y;");
+    expect(edge).toContain("return sum/4.0;");
+    // The measure never reads the samples' mean: that is the pixel's place for the line under the water alone.
+    expect(edge).not.toContain("lineInverse(");
+    expect(lineOnlyWgsl(4, false, true)).toContain("let inv=lineInverse(at);");
+  });
+
   it("makes no line pass for a look with no line: the renderer asks first", () => {
     const renderer = sourceText("game/lite/renderer.ts");
     expect(renderer).toContain("line = lineOnTier(chained, look.finish) ? createLiteLineOnly(");
@@ -172,7 +190,8 @@ describe("a game's look over the engine's", () => {
   it("builds the line-only pass's text as it was where the look does not draw the line through (the comment lines aside)", () => {
     const stripped = (text: string): string => text.split("\n").filter((l) => !l.startsWith("//")).join("\n");
     // The pass's text before the field, without its comment lines, by its hash: the text with the slots filled as an unset look fills them.
-    const was = "ca5d0243161a4ac767246857e753211699a5ad84ceb634707932a04ee80f4fc4";
+    // Moved once on purpose (2026-12-05): the line's measure is taken on each sample and averaged (`lineEdge`, the test above).
+    const was = "fb30d9ff26a99f5b9a26b4982ae97e076ca94c3694276adf7b990e67139b8254";
     expect(createHash("sha256").update(stripped(lineOnlyWgsl(4))).digest("hex")).toBe(was);
     expect(createHash("sha256").update(stripped(lineOnlyWgsl(4, false))).digest("hex")).toBe(was);
     expect(lineOnlyWgsl(4)).not.toContain("keptDepth");
