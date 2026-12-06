@@ -152,3 +152,176 @@ describe("the next session's world, made before Play", () => {
     await expect(second).resolves.toBeUndefined();
   });
 });
+
+/** Workers whose world and scene each end as the test says, and which record the worker each was started with. */
+function settled() {
+  const started: {
+    from: WorldMadeFrom;
+    worker: (() => Worker) | undefined;
+    scenes: QualityTier[];
+    disposed: number;
+    end(outcome: WorldPrepOutcome["why"]): void;
+    scene(made: PreparedScene | null): void;
+  }[] = [];
+  let minted = 0;
+  const ahead = createWorldAhead({
+    mint: () => `token-${++minted}`,
+    from: (token, search) => ({ seed: Number(token.split("-")[1]), variant: search.includes("montane") ? "montane" : "olympic" }),
+    start(from, worker) {
+      let end: (why: WorldPrepOutcome["why"]) => void = () => undefined;
+      let scene: (made: PreparedScene | null) => void = () => undefined;
+      const record = {
+        from,
+        worker,
+        scenes: [] as QualityTier[],
+        disposed: 0,
+        end: (why: WorldPrepOutcome["why"]) => end(why),
+        scene: (made: PreparedScene | null) => scene(made),
+      };
+      started.push(record);
+      const ready = new Promise<WorldPrepOutcome>((resolve) => {
+        end = (why) => resolve({ why } as WorldPrepOutcome);
+      });
+      const made = new Promise<PreparedScene | null>((resolve) => {
+        scene = resolve;
+      });
+      return {
+        ready,
+        scene(tier: QualityTier) {
+          record.scenes.push(tier);
+          return made;
+        },
+        handOver: () => null,
+        dispose() {
+          record.disposed++;
+        },
+      } satisfies WorldPrep;
+    },
+  });
+  return { ahead, started, minted: () => minted };
+}
+
+/** Lets the promises already settled run their callbacks. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 4; i++) await Promise.resolve();
+}
+
+const A_SCENE = { tier: "medium" } as PreparedScene;
+
+describe("the next session's world at the address the page is at, made while a session plays", () => {
+  it("makes the world for the address's own token, with the worker named, and hands it to the session started there", async () => {
+    const { ahead, started, minted } = settled();
+    const worker = (): Worker => ({}) as Worker;
+    ahead.warmFor("token-7", "", "medium", worker);
+    expect(minted()).toBe(0);
+    expect(started).toHaveLength(1);
+    expect(started[0]!.from).toEqual({ seed: 7, variant: "olympic" });
+    expect(started[0]!.worker).toBe(worker);
+    expect(started[0]!.scenes).toEqual(["medium"]);
+    started[0]!.end("cached");
+    started[0]!.scene(A_SCENE);
+    await settle();
+    const taken = ahead.take("token-7", { seed: 7, variant: "olympic" });
+    expect(taken?.first?.tier).toBe("medium");
+    await expect(taken!.first!.made).resolves.toBe(A_SCENE);
+    expect(started[0]!.disposed).toBe(0);
+    // Once: the next session at the address starts its own.
+    expect(ahead.take("token-7", { seed: 7, variant: "olympic" })).toBeNull();
+  });
+
+  it("starts the default worker where none is named, and makes the world alone where no tier is given", () => {
+    const { ahead, started } = settled();
+    ahead.warmFor("token-7", "", null);
+    expect(started[0]!.worker).toBeUndefined();
+    expect(started[0]!.scenes).toEqual([]);
+    expect(ahead.take("token-7", { seed: 7, variant: "olympic" })?.first).toBeNull();
+  });
+
+  it("does nothing when asked again with nothing changed, whatever worker is named; a new tier or query makes it again", () => {
+    const { ahead, started } = settled();
+    ahead.warmFor("token-7", "", "low");
+    ahead.warmFor("token-7", "", "low");
+    ahead.warmFor("token-7", "", "low", () => ({}) as Worker);
+    expect(started).toHaveLength(1);
+    ahead.warmFor("token-7", "", "high");
+    expect(started).toHaveLength(2);
+    expect(started[0]!.disposed).toBe(1);
+    ahead.warmFor("token-7", "?cmd=terrain montane", "high");
+    expect(started).toHaveLength(3);
+    expect(started[1]!.disposed).toBe(1);
+    expect(started[2]!.from).toEqual({ seed: 7, variant: "montane" });
+    // Never two at once: each was ended before the next was started.
+    expect(started.filter((made) => made.disposed === 0)).toHaveLength(1);
+  });
+
+  it("holds one world ahead at a time: another address's ends the first, and the landing page's ends the address's", () => {
+    const { ahead, started } = settled();
+    ahead.warm("", "medium");
+    ahead.warmFor("token-7", "", "medium");
+    expect(started[0]!.disposed).toBe(1);
+    ahead.warmFor("token-8", "", "medium");
+    expect(started[1]!.disposed).toBe(1);
+    // Back on the landing page: what was made for the address goes, and the next Play's world is made for a token of its own.
+    ahead.warm("", "medium");
+    expect(started[2]!.disposed).toBe(1);
+    expect(started).toHaveLength(4);
+    expect(started[3]!.from.seed).toBe(2);
+    expect(ahead.token()).toBe("token-2");
+  });
+
+  it("never hands an address's token to Play, nor keeps it once a session at another token starts", () => {
+    const { ahead, started } = settled();
+    ahead.warmFor("token-7", "", "medium");
+    expect(ahead.token()).toBe("token-1");
+    expect(ahead.take("token-1", { seed: 1, variant: "olympic" })).toBeNull();
+    expect(started[0]!.disposed).toBe(1);
+    expect(ahead.take("token-7", { seed: 7, variant: "olympic" })).toBeNull();
+  });
+
+  it("ends the address's world alone at endFor, and leaves the landing page's", () => {
+    const { ahead, started } = settled();
+    ahead.warm("", "medium");
+    ahead.endFor();
+    expect(started[0]!.disposed).toBe(0);
+    expect(ahead.token()).toBe("token-1");
+    ahead.warmFor("token-7", "", "medium");
+    ahead.endFor();
+    ahead.endFor();
+    expect(started[1]!.disposed).toBe(1);
+    expect(ahead.take("token-7", { seed: 7, variant: "olympic" })).toBeNull();
+  });
+
+  it("hands nothing where the address's world or its scene came to nothing, so the session starts its own worker", async () => {
+    for (const why of ["failed", "timeout", "no-worker"] as const) {
+      const { ahead, started } = settled();
+      ahead.warmFor("token-7", "", "medium");
+      started[0]!.end(why);
+      await settle();
+      expect(ahead.take("token-7", { seed: 7, variant: "olympic" }), why).toBeNull();
+      expect(started[0]!.disposed, why).toBe(1);
+    }
+    const { ahead, started } = settled();
+    ahead.warmFor("token-7", "", "medium");
+    started[0]!.end("done");
+    started[0]!.scene(null);
+    await settle();
+    expect(ahead.take("token-7", { seed: 7, variant: "olympic" })).toBeNull();
+    expect(started[0]!.disposed).toBe(1);
+  });
+
+  it("hands over a world still being made: the session waits for it as for the landing page's", () => {
+    const { ahead, started } = settled();
+    ahead.warmFor("token-7", "", "medium");
+    const taken = ahead.take("token-7", { seed: 7, variant: "olympic" });
+    expect(taken).not.toBeNull();
+    expect(started[0]!.disposed).toBe(0);
+  });
+
+  it("the landing page's world is handed over as before even where its worker failed", async () => {
+    const { ahead, started } = settled();
+    ahead.warm("", "medium");
+    started[0]!.end("failed");
+    await settle();
+    expect(ahead.take("token-1", { seed: 1, variant: "olympic" })?.prep).toBeDefined();
+  });
+});

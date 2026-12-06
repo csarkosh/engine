@@ -53,6 +53,17 @@ says among other things whether the build can reach a signaling server (`signali
 build given `VITE_SIGNALING_URL`). A game can be published before it has a server: a production build
 given no address shows no party box and joins no party, and its own landing page says what it will.
 
+A game whose session hands the page to another at the same address (it renders the address again: a cold
+open, then the drive in) can have that next session's world made while the first plays:
+`PageHost.nextWorld({ tier, worker? })` (`NextWorldAsk` in `src/game/pageGame.ts`) starts the world's worker for
+the address's own token, off the page's thread, and asks its first scene at `tier` (a tier, `"session"` for the
+tier the session is drawn at now, or null for the world alone); `worker` names the worker the next session's
+start would make, where it is not the one `PageGame.worldWorker` makes when called now. The game says when; the
+next start at that address finds the world made (`src/game/worldAhead.ts`). It returns false, and nothing is made,
+on the landing page, before a session of the page is up, for a follower or for a visitor who cannot play. One
+world is made ahead at a time, asking again with nothing changed does nothing, what was made goes when another
+token's session starts or the landing page is shown, and one that failed is not used: the session starts its own.
+
 Every player in a session knows every other's connection round trip to the host: the host sends each peer
 its measurements once a second (the `PartyRtt` wire event), and a session says them as `partyRtt()`, whole
 milliseconds by lobby peer id (the host's own is 0; a client's own is its own measurement). A party row

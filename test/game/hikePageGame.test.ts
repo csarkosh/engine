@@ -32,7 +32,7 @@ describe("the page's shell", () => {
     expect(shell).toContain("  const side = page.side({");
     expect(shell).toContain("      proto: page.protocol,");
     expect(shell.split("page.statusLine(container)").length - 1).toBe(3);
-    expect(shell).toContain("const startPrep = (from: WorldMadeFrom): WorldPrep => startWorldPrep(from, page.worldWorker);");
+    expect(shell).toContain("const startPrep = (from: WorldMadeFrom, worker: () => Worker = page.worldWorker): WorldPrep => startWorldPrep(from, worker);");
     expect(shell).toContain("const scene = page.scene({ canvas, container, tier }, parseSceneSearch(location.search), route.name);");
     expect(shell).toContain("const probe = liteProbeDeps(container, { level: page.game.level, renderer: page.game.renderer, state: page.probeState });");
     expect(shell).toMatch(/const handle = startGame\(onCanvas\.canvas, worldToken, \{[\s\S]*?\n {4}\}, page\.game\);/);
@@ -62,6 +62,14 @@ describe("the page's shell", () => {
     const host = sourceText("game/pageGame.ts");
     expect(host).toContain("  /** Whether this build can reach a signaling server: development, or a build given an address. */\n  readonly signaling: boolean;\n};");
     const fields = host.slice(host.indexOf("export type PageHost = {"), host.indexOf("\n};\n", host.indexOf("export type PageHost = {")));
-    expect(fields.match(/^ {2}readonly \w+/gm)).toHaveLength(18);
+    expect(fields.match(/^ {2}readonly \w+/gm)).toHaveLength(19);
+  });
+
+  it("the game's side may ask for the next session's world at the address it is at, and reads nothing more of the shell for it", () => {
+    const host = sourceText("game/pageGame.ts");
+    expect(host).toContain("  readonly nextWorld: (ask: NextWorldAsk) => boolean;\n");
+    expect(host).toContain('  tier: QualityTier | "session" | null;\n');
+    expect(host).toContain("  worker?: () => Worker;\n};");
+    expect(shell).toContain("    get nextWorld() { return nextWorld; },");
   });
 });

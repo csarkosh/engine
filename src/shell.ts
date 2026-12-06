@@ -77,7 +77,7 @@ import {
   type TierSource,
 } from "./game/tierChoice.js";
 import { createVeil } from "./game/veil.js";
-import type { Opening, PageGame, TurnedAway } from "./game/pageGame.js";
+import type { NextWorldAsk, Opening, PageGame, TurnedAway } from "./game/pageGame.js";
 import type { AmbientAudio } from "./game/ambientAudio.js";
 import type { RenderPlayer, RenderState } from "./game/lite/renderGame.js";
 import type { PageHud, PageRenderer, PageWorld } from "./game/sessionGame.js";
@@ -131,6 +131,7 @@ export function startShell<
     get autoSummary() { return autoSummary; },
     get lobby() { return lobby; },
     get launching() { return launching; },
+    get nextWorld() { return nextWorld; },
     get signaling() { return signalingOn; },
   });
   if (!found) throw new Error("#app not found");
@@ -363,8 +364,9 @@ export function startShell<
   // starts its session at that token and finds its world made. Not before the page has loaded (the
   // landing page's own files come first), not for a follower (the host's Play names their session)
   // and not for a visitor who cannot play.
-  /** The world's worker, started for a world (`worldPrep.ts`): the one place it is started. */
-  const startPrep = (from: WorldMadeFrom): WorldPrep => startWorldPrep(from, page.worldWorker);
+  /** The world's worker, started for a world (`worldPrep.ts`): the one place it is started. A session's ask for the next
+   * session's world (`nextWorld`) may name the worker that session's start would make, where it is not the page's now. */
+  const startPrep = (from: WorldMadeFrom, worker: () => Worker = page.worldWorker): WorldPrep => startWorldPrep(from, worker);
   const ahead = createWorldAhead({ mint: createLobbyId, from: worldInputs, start: startPrep });
   // The workers' scripts, fetched ahead of the workers at a high priority (`workerScripts.ts`): on the landing page
   // once it has loaded, and at a session's start for one reached by its address.
@@ -395,6 +397,22 @@ export function startShell<
       ),
     );
     void ahead.whenMade().then(codeAhead);
+  }
+
+  /**
+   * A session's ask for the world of the session the page will start next at its own address (`PageHost.nextWorld`):
+   * made for the address's token while the session plays (`worldAhead.ts`), and found by that start's `ahead.take`.
+   * The game says when; the shell only refuses where no session of this page is up at a session's address, for a
+   * follower (the host names its next session), and before the GPU's signals or under a verdict that is not "can".
+   */
+  function nextWorld(ask: NextWorldAsk): boolean {
+    const route = parseRoute(location.pathname);
+    if (route.kind !== "game" || game === null || side.landingUp()) return false;
+    if (signals === null || verdict === null || !verdict.play) return false;
+    if (lobby !== null && lobby.state.role === "client") return false;
+    const tier = ask.tier === "session" ? game.graphics().tier : ask.tier;
+    ahead.warmFor(route.token, location.search, tier, ask.worker);
+    return true;
   }
 
   /**
@@ -998,6 +1016,8 @@ export function startShell<
     // running on, and it would also drop and re-place the still behind them.
     if (isLandingRoute(route) && side.landingUp()) {
       side.showPanel(route);
+      // What a session asked to be made for its own address is no Play's (`nextWorld`).
+      ahead.endFor();
       pageRow();
       announcer.now();
       paintRoster();
@@ -1075,6 +1095,8 @@ export function startShell<
         // the case where there is nothing of ours to pop.
         back: () => leavePanel(browserExit),
       });
+      // What a session asked to be made for its own address is no Play's (`nextWorld`): the landing page warms its own.
+      ahead.endFor();
       announcer.now();
       paintRoster();
       warmWorld();

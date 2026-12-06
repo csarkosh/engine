@@ -21,6 +21,15 @@
  * followed, a link opened, an address edited) ends what was made ahead and
  * starts its own, as it always did. Nothing here is the worker's or the
  * shell's own: both are handed in, so the rule is tested with fakes.
+ *
+ * A session can also be followed by another at its own address: a game whose
+ * first session hands the page to a second (a cold open, then the drive in)
+ * renders the same address again. That world is made for the token the address
+ * already names (`warmFor`), while the first session plays, when the game asks
+ * for it: the landing page never mints that token, so Play is never handed it
+ * (`token`), and the landing page's own warm ends it and mints its own. Where
+ * what was made for the address failed (its worker, or its scene), `take` ends
+ * it and hands nothing, so the session starts its own worker as it would have.
  */
 import type { PreparedScene } from "./preparedScene.js";
 import type { QualityTier } from "./quality.js";
@@ -37,6 +46,16 @@ export type WorldTaken = {
 };
 
 export type WorldAhead = {
+  /**
+   * Makes the world of the session the page will start next at the address it is at now, whose token is `token`, at
+   * the address's query `search`, and asks its first scene at `tier` where one is given, of a worker made by `worker`
+   * where one is given (else the one `start` makes by default). Again with the same token, query and tier does nothing,
+   * whatever worker is named. What was held for any other token (the landing page's, or another address's) is ended
+   * first: one world is made ahead at a time.
+   */
+  warmFor(token: string, search: string, tier: QualityTier | null, worker?: () => Worker): void;
+  /** Ends what was made for an address's own token (`warmFor`), and keeps what the landing page made. */
+  endFor(): void;
   /**
    * Makes a world for the session the next Play starts, at the address's query `search`, and asks its first scene
    * at `tier` where one is given. Again with nothing changed does nothing. Where the tier or the query has changed,
@@ -65,15 +84,35 @@ export function createWorldAhead(deps: {
   mint(): string;
   /** What the world of the session at `token` is made from, at the address's query `search`. */
   from(token: string, search: string): WorldMadeFrom;
-  /** Starts the world's worker for it (`startWorldPrep`). */
-  start(from: WorldMadeFrom): WorldPrep;
+  /** Starts the world's worker for it (`startWorldPrep`), made by `worker` where one is given. */
+  start(from: WorldMadeFrom, worker?: () => Worker): WorldPrep;
 }): WorldAhead {
-  let held: { token: string; search: string; from: WorldMadeFrom; tier: QualityTier | null; taken: WorldTaken } | null = null;
+  /**
+   * What is being made, and for whom: `minted` where the token is this page's own, made for the landing page's next
+   * Play (`warm`); else it is an address's (`warmFor`), and `failed` turns true once its world or its scene has come
+   * to nothing.
+   */
+  let held: {
+    token: string; search: string; from: WorldMadeFrom; tier: QualityTier | null; taken: WorldTaken; minted: boolean; failed: boolean;
+  } | null = null;
 
-  function make(token: string, search: string, tier: QualityTier | null): void {
+  function make(token: string, search: string, tier: QualityTier | null, minted: boolean, worker?: () => Worker): void {
     const from = deps.from(token, search);
-    const prep = deps.start(from);
-    held = { token, search, from, tier, taken: { prep, first: tier === null ? null : { tier, made: prep.scene(tier) } } };
+    const prep = worker === undefined ? deps.start(from) : deps.start(from, worker);
+    const made = { token, search, from, tier, minted, failed: false, taken: { prep, first: tier === null ? null : { tier, made: prep.scene(tier) } } };
+    held = made;
+    if (minted) return;
+    // An address's world that comes to nothing is not handed over: the session starts its own worker (`take`).
+    void prep.ready.then((outcome) => {
+      if (outcome.why !== "done" && outcome.why !== "cached") made.failed = true;
+    }, () => {
+      made.failed = true;
+    });
+    void made.taken.first?.made.then((scene) => {
+      if (scene === null) made.failed = true;
+    }, () => {
+      made.failed = true;
+    });
   }
 
   function end(): void {
@@ -83,15 +122,24 @@ export function createWorldAhead(deps: {
 
   return {
     warm(search, tier) {
-      if (held !== null && held.search === search && held.tier === tier) return;
-      const token = held?.token ?? deps.mint();
+      if (held !== null && held.minted && held.search === search && held.tier === tier) return;
+      // What was made for an address is no Play's: the landing page's next session has a token of its own.
+      const token = held !== null && held.minted ? held.token : deps.mint();
       end();
-      make(token, search, tier);
+      make(token, search, tier, true);
     },
-    token: () => held?.token ?? deps.mint(),
+    warmFor(token, search, tier, worker) {
+      if (held !== null && !held.minted && held.token === token && held.search === search && held.tier === tier) return;
+      end();
+      make(token, search, tier, false, worker);
+    },
+    endFor() {
+      if (held !== null && !held.minted) end();
+    },
+    token: () => (held !== null && held.minted ? held.token : deps.mint()),
     take(token, from) {
       if (held === null) return null;
-      if (held.token !== token || held.from.seed !== from.seed || held.from.variant !== from.variant) {
+      if (held.token !== token || held.from.seed !== from.seed || held.from.variant !== from.variant || held.failed) {
         end();
         return null;
       }

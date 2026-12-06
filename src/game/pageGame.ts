@@ -94,6 +94,26 @@ export type Opening = {
 };
 
 /**
+ * A session's ask of the page's shell (`PageHost.nextWorld`): make, ahead and off the page's thread, the world of the
+ * session the page will start next at the address it is at now (the same token, seed and terrain), so that when that
+ * address is rendered again its start finds the world, and its first scene, already made (`worldAhead.ts`).
+ */
+export type NextWorldAsk = {
+  /**
+   * The tier to make the next session's first scene at: a tier; `"session"` for the tier the session playing now is
+   * drawn at; null for the world alone, with no scene. A start that comes to another tier makes its own scene, as when
+   * the landing page's guess was wrong.
+   */
+  tier: QualityTier | "session" | null;
+  /**
+   * The world's worker to make it with, where the next session's is not the one `PageGame.worldWorker` makes when
+   * called now: a game whose worker is told where its session starts (in its name, say) names the next session's
+   * start here. Absent, `PageGame.worldWorker` makes it.
+   */
+  worker?: () => Worker;
+};
+
+/**
  * What a game's own of the page reads of the page's shell: the shell's own,
  * handed over as they stand each time they are read, and none of them the
  * game's to write.
@@ -116,6 +136,14 @@ export type PageHost = {
   readonly autoSummary: () => AutoSummary | null;
   readonly lobby: Lobby | null;
   readonly launching: boolean;
+  /**
+   * Asks for the world of the session the page will start next at the address it is at now (`NextWorldAsk`). True
+   * where it is being made, or was already with nothing changed; false where the shell refuses: no session of this
+   * page is up at a session's address (the landing page, a session still starting), a follower (the host names the
+   * next session), a visitor who cannot play. One world is made ahead at a time; what was made goes when the page
+   * next starts a session at another token or shows the landing page, and where it failed the session starts its own.
+   */
+  readonly nextWorld: (ask: NextWorldAsk) => boolean;
   /** Whether this build can reach a signaling server: development, or a build given an address. */
   readonly signaling: boolean;
 };
