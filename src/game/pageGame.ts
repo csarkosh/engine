@@ -111,6 +111,12 @@ export type NextWorldAsk = {
    * start here. Absent, `PageGame.worldWorker` makes it.
    */
   worker?: () => Worker;
+  /**
+   * What tells this ask's `worker` from another's (the start it is told, say): an ask again with another key is a
+   * change, and the world is made again with the new worker; with the same key, tier and address it does nothing.
+   * Absent is one key of its own, so a game that names its worker should name its key too.
+   */
+  key?: string;
 };
 
 /**
@@ -142,8 +148,9 @@ export type PageHost = {
    * page is up at a session's address (the landing page, a session still starting), a follower (the host names the
    * next session), a visitor who cannot play. One world is made ahead at a time; what was made goes when the page
    * next starts a session at another token or shows the landing page, and where it failed the session starts its own.
+   * Null withdraws an ask: what was made for the address goes (true, whatever page is shown).
    */
-  readonly nextWorld: (ask: NextWorldAsk) => boolean;
+  readonly nextWorld: (ask: NextWorldAsk | null) => boolean;
   /** Whether this build can reach a signaling server: development, or a build given an address. */
   readonly signaling: boolean;
 };

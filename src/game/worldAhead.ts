@@ -30,6 +30,8 @@
  * (`token`), and the landing page's own warm ends it and mints its own. Where
  * what was made for the address failed (its worker, or its scene), `take` ends
  * it and hands nothing, so the session starts its own worker as it would have.
+ * The game can name its ask's worker by a key (where it starts, say), so that
+ * a corrected ask makes the world again, and can withdraw an ask (`endFor`).
  */
 import type { PreparedScene } from "./preparedScene.js";
 import type { QualityTier } from "./quality.js";
@@ -40,6 +42,8 @@ export type WorldMadeFrom = { seed: number; variant: string };
 
 /** A world made ahead, as the session it was made for takes it. */
 export type WorldTaken = {
+  /** Whom it was made for: the landing page's next Play (`warm`), or the session at an address it already named (`warmFor`). */
+  kind: "landing" | "address";
   prep: WorldPrep;
   /** The session's first scene: the tier it was asked at, and its promise; null where none was asked. */
   first: { tier: QualityTier; made: Promise<PreparedScene | null> } | null;
@@ -49,11 +53,11 @@ export type WorldAhead = {
   /**
    * Makes the world of the session the page will start next at the address it is at now, whose token is `token`, at
    * the address's query `search`, and asks its first scene at `tier` where one is given, of a worker made by `worker`
-   * where one is given (else the one `start` makes by default). Again with the same token, query and tier does nothing,
-   * whatever worker is named. What was held for any other token (the landing page's, or another address's) is ended
-   * first: one world is made ahead at a time.
+   * where one is given (else the one `start` makes by default), named by `key` (absent: none). Again with the same
+   * token, query, tier and key does nothing; a new key (a worker told another start) makes it again. What was held for
+   * any other token (the landing page's, or another address's) is ended first: one world is made ahead at a time.
    */
-  warmFor(token: string, search: string, tier: QualityTier | null, worker?: () => Worker): void;
+  warmFor(token: string, search: string, tier: QualityTier | null, worker?: () => Worker, key?: string): void;
   /** Ends what was made for an address's own token (`warmFor`), and keeps what the landing page made. */
   endFor(): void;
   /**
@@ -94,25 +98,27 @@ export function createWorldAhead(deps: {
    */
   let held: {
     token: string; search: string; from: WorldMadeFrom; tier: QualityTier | null; taken: WorldTaken; minted: boolean; failed: boolean;
+    /** The key the address's ask named its worker by; null for none, and for the landing page's. */
+    key: string | null;
   } | null = null;
 
-  function make(token: string, search: string, tier: QualityTier | null, minted: boolean, worker?: () => Worker): void {
+  function make(token: string, search: string, tier: QualityTier | null, minted: boolean, worker?: () => Worker, key: string | null = null): void {
     const from = deps.from(token, search);
     const prep = worker === undefined ? deps.start(from) : deps.start(from, worker);
-    const made = { token, search, from, tier, minted, failed: false, taken: { prep, first: tier === null ? null : { tier, made: prep.scene(tier) } } };
+    const kind = minted ? "landing" : "address";
+    const made: NonNullable<typeof held> = { token, search, from, tier, minted, key, failed: false, taken: { kind, prep, first: tier === null ? null : { tier, made: prep.scene(tier) } } };
     held = made;
+    const fail = (): void => {
+      made.failed = true;
+    };
     if (minted) return;
     // An address's world that comes to nothing is not handed over: the session starts its own worker (`take`).
     void prep.ready.then((outcome) => {
-      if (outcome.why !== "done" && outcome.why !== "cached") made.failed = true;
-    }, () => {
-      made.failed = true;
-    });
+      if (outcome.why !== "done" && outcome.why !== "cached") fail();
+    }, fail);
     void made.taken.first?.made.then((scene) => {
-      if (scene === null) made.failed = true;
-    }, () => {
-      made.failed = true;
-    });
+      if (scene === null) fail();
+    }, fail);
   }
 
   function end(): void {
@@ -128,10 +134,11 @@ export function createWorldAhead(deps: {
       end();
       make(token, search, tier, true);
     },
-    warmFor(token, search, tier, worker) {
-      if (held !== null && !held.minted && held.token === token && held.search === search && held.tier === tier) return;
+    warmFor(token, search, tier, worker, key) {
+      const named = key ?? null;
+      if (held !== null && !held.minted && held.token === token && held.search === search && held.tier === tier && held.key === named) return;
       end();
-      make(token, search, tier, false, worker);
+      make(token, search, tier, false, worker, named);
     },
     endFor() {
       if (held !== null && !held.minted) end();
@@ -150,4 +157,14 @@ export function createWorldAhead(deps: {
     whenMade: () => (held === null ? Promise.resolve() : held.taken.prep.ready.then(() => undefined, () => undefined)),
     dispose: end,
   };
+}
+
+/**
+ * The tier an address's ask makes the next session's first scene at: the tier asked; for `"session"`, the tier the next
+ * start would be given with no check (`ahead`, `tierAhead`, as the landing page's warm asks it), else, where that needs a
+ * check, the tier the session is drawn at now (`session`); null for none.
+ */
+export function askedTier(asked: QualityTier | "session" | null, ahead: () => QualityTier | null, session: () => QualityTier): QualityTier | null {
+  if (asked !== "session") return asked;
+  return ahead() ?? session();
 }

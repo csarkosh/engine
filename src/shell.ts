@@ -25,7 +25,7 @@ import { adapterName, gameHook, loadFeedFor, type LoadFeedSource } from "./game/
 import { createRouteAnnouncer } from "./game/routeAnnounce.js";
 import { worldInputs } from "./game/worldInputs.js";
 import { sceneLine, startWorldPrep, worldPrepLine, type WorldPrep, type WorldPrepOutcome } from "./game/worldPrep.js";
-import { createWorldAhead, type WorldMadeFrom } from "./game/worldAhead.js";
+import { askedTier, createWorldAhead, type WorldMadeFrom } from "./game/worldAhead.js";
 import type { PatchWork } from "./game/patchWork.js";
 import type { RingWork } from "./game/ringWork.js";
 import type { ClutterWork } from "./game/clutterWork.js";
@@ -375,6 +375,15 @@ export function startShell<
   // worker has done its work, never beside it. A few hundred files fetched and compiled at once took a second from a
   // world made on the same machine, and the world is what a start waits for first.
   const codeAhead = (): void => preloadCode(codeAheadUrls(document));
+  /** The tier a start at the address's query `search` would be given with no check (`tierAhead`), or null where it needs one. */
+  function tierAheadHere(read: GpuSignals, search: string): QualityTier | null {
+    return tierAhead(
+      read,
+      { search, choice: currentChoice(), engine: verdictEngineNow(), steps: probeSteps(read) },
+      { storage: pageStorage(), pixels: () => containerPixels(app), now: () => Date.now() },
+    );
+  }
+
   function warmWorld(): void {
     if (signals === null || verdict === null || !verdict.play || !side.landingUp()) return;
     // A follower's session is the host's to name: what was made ahead here is no one's.
@@ -388,14 +397,7 @@ export function startShell<
     }
     warmScripts();
     const search = location.search;
-    ahead.warm(
-      search,
-      tierAhead(
-        signals,
-        { search, choice: currentChoice(), engine: verdictEngineNow(), steps: probeSteps(signals) },
-        { storage: pageStorage(), pixels: () => containerPixels(app), now: () => Date.now() },
-      ),
-    );
+    ahead.warm(search, tierAheadHere(signals, search));
     void ahead.whenMade().then(codeAhead);
   }
 
@@ -405,13 +407,23 @@ export function startShell<
    * The game says when; the shell only refuses where no session of this page is up at a session's address, for a
    * follower (the host names its next session), and before the GPU's signals or under a verdict that is not "can".
    */
-  function nextWorld(ask: NextWorldAsk): boolean {
+  function nextWorld(ask: NextWorldAsk | null): boolean {
+    // Withdrawn: the next session at this address starts its own world, as it would have.
+    if (ask === null) {
+      ahead.endFor();
+      return true;
+    }
     const route = parseRoute(location.pathname);
     if (route.kind !== "game" || game === null || side.landingUp()) return false;
     if (signals === null || verdict === null || !verdict.play) return false;
     if (lobby !== null && lobby.state.role === "client") return false;
-    const tier = ask.tier === "session" ? game.graphics().tier : ask.tier;
-    ahead.warmFor(route.token, location.search, tier, ask.worker);
+    const read = signals;
+    const now = game;
+    const search = location.search;
+    // "session": the tier the next start would be given with no check, as the landing page's warm asks it (`tierAhead`);
+    // where that needs a check, the session's own now.
+    const tier = askedTier(ask.tier, () => tierAheadHere(read, search), () => now.graphics().tier);
+    ahead.warmFor(route.token, search, tier, ask.worker, ask.key);
     return true;
   }
 
@@ -1313,6 +1325,8 @@ export function startShell<
           scene: sampledFor === null ? "none" : "made",
           // Whether the world was made ahead of Play, while the landing page stood.
           ahead: early !== null,
+          // And for whom: the landing page's next Play, or a session at this address that asked (`nextWorld`).
+          aheadFor: early === null ? "none" : early.kind,
         });
         building = false;
         telemetry.mark("game");

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PreparedScene } from "../../src/game/preparedScene.js";
 import type { QualityTier } from "../../src/game/quality.js";
-import { createWorldAhead, type WorldMadeFrom } from "../../src/game/worldAhead.js";
+import { askedTier, createWorldAhead, type WorldMadeFrom } from "../../src/game/worldAhead.js";
 import type { WorldPrep, WorldPrepOutcome } from "../../src/game/worldPrep.js";
 
 /** Workers that record what they were started and asked for. */
@@ -317,11 +317,71 @@ describe("the next session's world at the address the page is at, made while a s
     expect(started[0]!.disposed).toBe(0);
   });
 
+  it("makes it again where a corrected ask names another worker by another key, and not where the key is the same", () => {
+    const { ahead, started } = settled();
+    const highway = (): Worker => ({}) as Worker;
+    const town = (): Worker => ({}) as Worker;
+    ahead.warmFor("token-7", "", "medium", highway, "start 10,900");
+    ahead.warmFor("token-7", "", "medium", () => ({}) as Worker, "start 10,900");
+    expect(started).toHaveLength(1);
+    // The town failed and the next session starts in the town: the game asks again with the town's worker.
+    ahead.warmFor("token-7", "", "medium", town, "town");
+    expect(started).toHaveLength(2);
+    expect(started[0]!.disposed).toBe(1);
+    expect(started[1]!.worker).toBe(town);
+    expect(started[1]!.scenes).toEqual(["medium"]);
+    // An ask with no key is a change from one with a key, and the same again does nothing.
+    ahead.warmFor("token-7", "", "medium");
+    ahead.warmFor("token-7", "", "medium");
+    expect(started).toHaveLength(3);
+    expect(started[2]!.worker).toBeUndefined();
+    expect(started.filter((made) => made.disposed === 0)).toHaveLength(1);
+    const taken = ahead.take("token-7", { seed: 7, variant: "olympic" });
+    expect(taken?.kind).toBe("address");
+  });
+
+  it("is withdrawn by the game: the next session at the address starts its own, and an ask after makes it again", () => {
+    const { ahead, started } = settled();
+    ahead.warmFor("token-7", "", "medium", undefined, "start 10,900");
+    ahead.endFor();
+    expect(started[0]!.disposed).toBe(1);
+    expect(ahead.take("token-7", { seed: 7, variant: "olympic" })).toBeNull();
+    ahead.warmFor("token-7", "", "medium", undefined, "start 10,900");
+    expect(started).toHaveLength(2);
+  });
+
+  it("says whom a world handed over was made for", () => {
+    const { ahead } = settled();
+    ahead.warm("", "medium");
+    expect(ahead.take("token-1", { seed: 1, variant: "olympic" })?.kind).toBe("landing");
+    ahead.warmFor("token-7", "", null);
+    expect(ahead.take("token-7", { seed: 7, variant: "olympic" })?.kind).toBe("address");
+  });
+
   it("the landing page's world is handed over as before even where its worker failed", async () => {
     const { ahead, started } = settled();
     ahead.warm("", "medium");
     started[0]!.end("failed");
     await settle();
     expect(ahead.take("token-1", { seed: 1, variant: "olympic" })?.prep).toBeDefined();
+  });
+});
+
+describe("the tier an address's ask makes the next session's first scene at", () => {
+  it("is the tier asked, or none", () => {
+    const never = (): never => {
+      throw new Error("not asked");
+    };
+    expect(askedTier("high", never, never)).toBe("high");
+    expect(askedTier(null, never, never)).toBeNull();
+  });
+
+  it("for the session's, is the tier the next start would be given with no check, not the one the session fell to", () => {
+    // The session fell back from high to low; the next start, with no check, comes to medium.
+    expect(askedTier("session", () => "medium", () => "low")).toBe("medium");
+  });
+
+  it("for the session's, is the session's own tier now where the next start's needs a check", () => {
+    expect(askedTier("session", () => null, () => "low")).toBe("low");
   });
 });

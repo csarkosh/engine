@@ -67,9 +67,10 @@ describe("the page's shell", () => {
 
   it("the game's side may ask for the next session's world at the address it is at, and reads nothing more of the shell for it", () => {
     const host = sourceText("game/pageGame.ts");
-    expect(host).toContain("  readonly nextWorld: (ask: NextWorldAsk) => boolean;\n");
+    expect(host).toContain("  readonly nextWorld: (ask: NextWorldAsk | null) => boolean;\n");
+    expect(host).toContain("  key?: string;\n};");
     expect(host).toContain('  tier: QualityTier | "session" | null;\n');
-    expect(host).toContain("  worker?: () => Worker;\n};");
+    expect(host).toContain("  worker?: () => Worker;\n");
     expect(shell).toContain("    get nextWorld() { return nextWorld; },");
   });
 });

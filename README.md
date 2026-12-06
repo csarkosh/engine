@@ -55,10 +55,12 @@ given no address shows no party box and joins no party, and its own landing page
 
 A game whose session hands the page to another at the same address (it renders the address again: a cold
 open, then the drive in) can have that next session's world made while the first plays:
-`PageHost.nextWorld({ tier, worker? })` (`NextWorldAsk` in `src/game/pageGame.ts`) starts the world's worker for
-the address's own token, off the page's thread, and asks its first scene at `tier` (a tier, `"session"` for the
-tier the session is drawn at now, or null for the world alone); `worker` names the worker the next session's
-start would make, where it is not the one `PageGame.worldWorker` makes when called now. The game says when; the
+`PageHost.nextWorld({ tier, worker?, key? })` (`NextWorldAsk` in `src/game/pageGame.ts`) starts the world's worker for
+the address's own token, off the page's thread, and asks its first scene at `tier` (a tier; `"session"` for the
+tier the next start would be given with no check, else the one the session is drawn at now; or null for the world
+alone); `worker` names the worker the next session's start would make, where it is not the one `PageGame.worldWorker`
+makes when called now, and `key` tells it from another (an ask again with another key makes it again);
+`nextWorld(null)` withdraws the ask. The game says when; the
 next start at that address finds the world made (`src/game/worldAhead.ts`). It returns false, and nothing is made,
 on the landing page, before a session of the page is up, for a follower or for a visitor who cannot play. One
 world is made ahead at a time, asking again with nothing changed does nothing, what was made goes when another
