@@ -1387,6 +1387,9 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
         ...(marksKept === null ? {} : { marks: marksKept.texture.texture }),
         clutterWork: options.clutterWork,
       });
+      // The scenery made ahead is the forest's and the clutter's now, until their first lists: the scene this renderer
+      // holds for its life lets go of it.
+      if (prepared !== null) delete prepared.scenery;
       // The near field of dead leaves, twigs and small branches, on the same tiers as the blades beside it.
       if (tier !== "low") {
         duff = createDuffMeshes(engine, scene, forest.seed, {

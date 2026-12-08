@@ -99,6 +99,9 @@ describe("the scenery made ahead, asked and taken", () => {
     const renderer = sourceText("game/lite/renderer.ts");
     expect(renderer).toContain("        ahead: fittingScenery(prepared, forest.seed)?.forest ?? null,");
     expect(renderer).toContain("        ahead: fittingScenery(prepared, forest.seed)?.clutter ?? null,");
+    // Not held past the forest's and the clutter's making by the scene the renderer keeps.
+    expect(renderer).toContain("      if (prepared !== null) delete prepared.scenery;");
+    expect(renderer.indexOf("delete prepared.scenery")).toBeGreaterThan(renderer.indexOf("fittingScenery(prepared, forest.seed)?.clutter"));
     const forest = sourceText("game/lite/forestMeshes.ts");
     expect(forest).toContain('if ((yield* collector.seedSlices(ahead)) > 0) readyMarks.used("forestBands");');
     const clutter = sourceText("game/lite/clutterMeshes.ts");
