@@ -442,7 +442,7 @@ import { sharedSeconds } from "../oceanWindSea.js";
 import { createPaletteFade, type PostView } from "../postFrame.js";
 import { shadeSmokeSeconds } from "../shadeMaskParams.js";
 import { postFeaturesFor } from "../postParams.js";
-import { fittingBed, fittingFeatureTable, fittingLake, fittingOcean, fittingRings, fittingWaterBump, fittingWaterRings } from "../preparedScene.js";
+import { fittingBed, fittingFeatureTable, fittingLake, fittingOcean, fittingRings, fittingScenery, fittingWaterBump, fittingWaterRings } from "../preparedScene.js";
 import { QUALITY, detectTier } from "../quality.js";
 import { rainLit, rainMilk, type RainLamp } from "../rainField.js";
 import { splashCoverMap } from "../rainParams.js";
@@ -1332,6 +1332,8 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       // The trees land as their models do: the frames go on meanwhile.
       trees = createForestMeshes(engine, scene, forest.seed, {
         tier,
+        // The cells round the start, made ahead with the world for this address (`preparedScenery.ts`).
+        ahead: fittingScenery(prepared, forest.seed)?.forest ?? null,
         nearRadius: nearRadiusFor(tier),
         eye: pose,
         frame: frameSize,
@@ -1371,6 +1373,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       // meadow's near cards and cut the grass class's cards to the view; low draws the cards alone, whole.
       clutter = createClutterMeshes(engine, scene, forest.seed, {
         tier,
+        ahead: fittingScenery(prepared, forest.seed)?.clutter ?? null,
         radiusScale: clutterReachFor(tier),
         nearBlades: tier !== "low",
         cull: tier !== "low",

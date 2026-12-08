@@ -62,7 +62,7 @@ export type WorldPrep = {
    * ready; null where there is none to be had. Asked once: a later call is
    * the first's promise, whatever its tier. Never rejects.
    */
-  scene(tier: QualityTier): Promise<PreparedScene | null>;
+  scene(tier: QualityTier, scenery?: boolean): Promise<PreparedScene | null>;
   /**
    * Gives up the live worker, once, to the session's rock faces: its listeners taken off, its time limit cleared,
    * and no reference to it kept, so `dispose` no longer ends it. Null where none is alive (none was started, it
@@ -224,7 +224,7 @@ export function startWorldPrep(
     return made;
   }
 
-  function scene(tier: QualityTier): Promise<PreparedScene | null> {
+  function scene(tier: QualityTier, scenery = false): Promise<PreparedScene | null> {
     if (asked !== null) return asked;
     sceneOut = true;
     asked = ready.then((outcome) => new Promise<PreparedScene | null>((done) => {
@@ -251,7 +251,7 @@ export function startWorldPrep(
       wanted = mine;
       timer = setTimeout(() => mine.settle(null), limit);
       try {
-        const request: WorldSceneRequest = { id: mine.id, kind: "scene", seed: input.seed, variant: input.variant, tier };
+        const request: WorldSceneRequest = { id: mine.id, kind: "scene", seed: input.seed, variant: input.variant, tier, ...(scenery ? { scenery: true as const } : {}) };
         worker.postMessage(request);
       } catch {
         mine.settle(null);

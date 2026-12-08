@@ -116,6 +116,7 @@ import {
 import { DRAW_ORDER, createDrawOrders } from "./drawOrder.js";
 import type { FrameUploads } from "./frameUploads.js";
 import { createImpostorBaker, type BakeMesh } from "./impostorBake.js";
+import type { ForestCellsAhead } from "../forestField.js";
 import { KEPT_FOR_NEXT } from "../keptForNext.js";
 import { readyMarksNow } from "../readyMarks.js";
 import type { ReflectionRegistry } from "./lakePanorama.js";
@@ -193,6 +194,8 @@ export type ForestMeshOptions = {
   reflections?: ReflectionRegistry;
   /** What a lake's mirror draws of the forest beside its billboards: the buckets of its trees' coarsest level, on their own materials (`lakeMirror.ts`). */
   mirrored?: ReflectionRegistry;
+  /** The cells round the session's start, made ahead off the page's thread (`preparedScenery.ts`): remembered before the first collect. */
+  ahead?: ForestCellsAhead | null;
 };
 
 /** One bucket: the meshes of a LOD (a tree's bark and crown are two), one instance list for all of them. */
@@ -279,6 +282,8 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
   const nearRadius = options.nearRadius ?? NEAR_RADIUS;
   const fades = forestFadeBands(nearRadius);
   const collector = createBandCollector(seed);
+  /** The cells made ahead, until the first rebuild remembers them. */
+  let cellsAhead = options.ahead ?? null;
   const loads = new AbortController();
   const materials: PbrMaterialProps[] = [];
   const buckets: Bucket[] = [];
@@ -817,6 +822,12 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
    */
   function* rebuild(x: number, z: number): Slices {
     // The bands are a function of the snapped origin alone: ones collected ahead for it are the ones this collect would make.
+    // The cells made ahead round the start, remembered before the first collect: it then samples none of them.
+    if (cellsAhead !== null) {
+      const ahead = cellsAhead;
+      cellsAhead = null;
+      if ((yield* collector.seedSlices(ahead)) > 0) readyMarks.used("forestBands");
+    }
     const origin = bandsOrigin(x, z);
     const early = prepared !== null && prepared.x === origin.x && prepared.z === origin.z ? prepared.bands : null;
     prepared = null;

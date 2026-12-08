@@ -55,6 +55,7 @@ import {
   CLUTTER_MODEL_IDS, CUT_CLASSES, DRIFTLOG_BLEACH, FAR_LOD, FOLIAGE_BY_CLASS, NEAR_LOD, takesGroundMarks, SHRUB_F0, SHRUB_ROUGHNESS, WET_CAP_BY_CLASS, clutterLodNames,
   clutterNearLodName, cutModel, seatDriftLogs,
 } from "../clutterInstances.js";
+import type { ClutterAhead } from "../preparedScenery.js";
 import { KEPT_FOR_NEXT } from "../keptForNext.js";
 import { readyMarksNow } from "../readyMarks.js";
 import { createClutterLists, type ClutterBucket, type ClutterLists } from "../clutterLists.js";
@@ -131,6 +132,8 @@ export type ClutterMeshOptions = {
   clutterWork?: ClutterWork | null;
   /** The ground marks' texture (`groundMarksTexture.ts`), where the game keeps marks: the grass, meadow, flower, bush and understory classes lie down in them, and take the game's pushers. */
   marks?: Texture2D;
+  /** The cells of every class's window round the session's start, made ahead off the page's thread (`preparedScenery.ts`): remembered before the first rebuild. */
+  ahead?: ClutterAhead | null;
 };
 
 /** One mesh's worth of geometry: a model's primitive, a cut of one, or a plant built in code. */
@@ -175,6 +178,8 @@ function geometryOf(part: ModelPart): Geometry {
 export function createClutterMeshes(engine: EngineContext, scene: SceneContext, seed: number, options: ClutterMeshOptions): ClutterMeshes {
   /** The session's record of what it found made ahead (`readyMarks.ts`). */
   const readyMarks = readyMarksNow();
+  /** The cells made ahead, until the first rebuild remembers them. */
+  let clutterAhead = options.ahead ?? null;
   const { radiusScale, nearBlades } = options;
   const loads = new AbortController();
   const materials: PbrMaterialProps[] = [];
@@ -373,6 +378,12 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
   function* rebuild(x: number, z: number): Slices {
     const made = lists;
     if (made === null) return;
+    // The cells made ahead round the start, remembered before the first rebuild: it then looks none of them up.
+    if (clutterAhead !== null) {
+      const ahead = clutterAhead;
+      clutterAhead = null;
+      if (yield* made.take(ahead.strips, ahead.answer, x, z)) readyMarks.used("clutter");
+    }
     yield* made.rebuild(x, z);
     // The lists are filled; the meshes go on drawing the last ones, and the cut waits, until the frame's upload
     // budget has room for these. Showing them is one step, whose cost the scheduler learns.

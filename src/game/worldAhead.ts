@@ -106,7 +106,7 @@ export function createWorldAhead(deps: {
     const from = deps.from(token, search);
     const prep = worker === undefined ? deps.start(from) : deps.start(from, worker);
     const kind = minted ? "landing" : "address";
-    const made: NonNullable<typeof held> = { token, search, from, tier, minted, key, failed: false, taken: { kind, prep, first: tier === null ? null : { tier, made: prep.scene(tier) } } };
+    const made: NonNullable<typeof held> = { token, search, from, tier, minted, key, failed: false, taken: { kind, prep, first: tier === null ? null : { tier, made: minted ? prep.scene(tier) : prep.scene(tier, true) } } };
     held = made;
     const fail = (): void => {
       made.failed = true;

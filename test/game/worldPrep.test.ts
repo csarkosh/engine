@@ -72,6 +72,19 @@ describe("startWorldPrep: the worker's life", () => {
     vi.unstubAllGlobals();
   });
 
+  it("asks the scenery round the start with the scene only where asked to", async () => {
+    const plain = make();
+    void plain.prep.scene("medium");
+    await plain.worldDone();
+    await flush();
+    expect(plain.last()).toEqual({ id: plain.last().id, kind: "scene", seed: input.seed, variant: input.variant, tier: "medium" });
+    const full = make();
+    void full.prep.scene("high", true);
+    await full.worldDone();
+    await flush();
+    expect(full.last()).toEqual({ id: full.last().id, kind: "scene", seed: input.seed, variant: input.variant, tier: "high", scenery: true });
+  });
+
   it("a worker that made the scene is not ended by the settle", async () => {
     const { worker, prep, worldDone, sceneMade } = make();
     await worldDone();

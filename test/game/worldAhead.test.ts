@@ -159,6 +159,7 @@ function settled() {
     from: WorldMadeFrom;
     worker: (() => Worker) | undefined;
     scenes: QualityTier[];
+    scenery: boolean[];
     disposed: number;
     end(outcome: WorldPrepOutcome["why"]): void;
     scene(made: PreparedScene | null): void;
@@ -174,6 +175,7 @@ function settled() {
         from,
         worker,
         scenes: [] as QualityTier[],
+        scenery: [] as boolean[],
         disposed: 0,
         end: (why: WorldPrepOutcome["why"]) => end(why),
         scene: (made: PreparedScene | null) => scene(made),
@@ -187,8 +189,9 @@ function settled() {
       });
       return {
         ready,
-        scene(tier: QualityTier) {
+        scene(tier: QualityTier, scenery?: boolean) {
           record.scenes.push(tier);
+          record.scenery.push(scenery === true);
           return made;
         },
         handOver: () => null,
@@ -348,6 +351,14 @@ describe("the next session's world at the address the page is at, made while a s
     expect(ahead.take("token-7", { seed: 7, variant: "olympic" })).toBeNull();
     ahead.warmFor("token-7", "", "medium", undefined, "start 10,900");
     expect(started).toHaveLength(2);
+  });
+
+  it("asks the scenery round the start with an address's scene, and not with the landing page's", () => {
+    const { ahead, started } = settled();
+    ahead.warm("", "medium");
+    ahead.warmFor("token-7", "", "high");
+    expect(started[0]!.scenery).toEqual([false]);
+    expect(started[1]!.scenery).toEqual([true]);
   });
 
   it("says whom a world handed over was made for", () => {

@@ -47,6 +47,7 @@ import {
 } from "./facePatches.js";
 import { createClutterServer } from "./clutterServe.js";
 import type { ClutterAnswer, WorldClutterRequest } from "./clutterWire.js";
+import { prepareScenery } from "./preparedScenery.js";
 import { prepareScene, sceneTransfer, type PreparedScene } from "./preparedScene.js";
 import type { QualityTier } from "./quality.js";
 import type { RingDrawn } from "./ringBuild.js";
@@ -60,7 +61,7 @@ export type WorldPrepRequest = {
   id: number; seed: number; variant: string; skip?: { prepared?: boolean; passHash?: boolean }; quiet?: true;
 };
 /** The hike's first scene at `tier`: told from the world's request by its `kind`. */
-export type WorldSceneRequest = { id: number; kind: "scene"; seed: number; variant: string; tier: QualityTier };
+export type WorldSceneRequest = { id: number; kind: "scene"; seed: number; variant: string; tier: QualityTier; scenery?: true };
 /** One cell of a set: where, at what spacing, and how it meets its neighbours (`facePatchGeometry`). */
 export type PatchCellAsk = { ci: number; cj: number; spacing: number; stitch: PatchStitch };
 /**
@@ -140,7 +141,9 @@ export function prepareSceneReply(
 ): boolean {
   const { id } = request;
   try {
-    const scene = prepareScene(request.seed, request.variant, request.tier, game.startOf);
+    const made = prepareScene(request.seed, request.variant, request.tier, game.startOf);
+    // The scenery round the start, where asked (a world made ahead for an address): in the same reply.
+    const scene = request.scenery === true ? { ...made, scenery: prepareScenery(request.seed, request.variant, request.tier, made.start) } : made;
     post({ id, kind: "scene", scene }, sceneTransfer(scene));
     post({ id, kind: "done" }, []);
     return true;
