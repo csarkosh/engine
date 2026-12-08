@@ -429,7 +429,8 @@ import { PAINT_PALETTES, gradeRecordUnder, sightUnder, type PaintPaletteName } f
 import { brushBoxes } from "../propBoxes.js";
 import { emptyMaterialGradeUniforms, emptyMaterialPaletteUniforms, lookPaletteNow, materialGradeUniforms, materialPaletteUniforms } from "../materialGrade.js";
 import { LAMP_ANGLE, LAMP_COLOUR, LAMP_EXPONENT, LAMP_RANGE, lampPlace, lampUnder, type LampState } from "../lampParams.js";
-import { ENGINE_LOOK, lookGradeAt, lookRain } from "../gameLook.js";
+import { AIR_LIGHT_FLOATS, AIR_LIGHTS_MOST, airLightCap, airLightScratch, keepAirLights, type AirLight } from "../airLights.js";
+import { ENGINE_LOOK, lookGradeAt, lookLightsAir, lookRain } from "../gameLook.js";
 import { createCalmFade } from "../lakeCalmFrame.js";
 import { createLakeChoice } from "../lakeChoice.js";
 import { createLensCanopy } from "../lensCanopy.js";
@@ -762,6 +763,13 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   const cloudSteps = forest !== null ? cloudStepsFor(postFeatures) : 0;
   /** The cloud as the chain marches it (`cloudUniforms`): the materials march none where there is a chain. */
   const chainCloud = emptyCloudUniforms();
+  /** The lights the game hangs in the air, as handed over (read each frame, not copied). */
+  let airLights: readonly AirLight[] | null = null;
+  /** How many the tier keeps where the look has `air`: none otherwise. */
+  const airCap = lookLightsAir(look.air) ? airLightCap(tier) : 0;
+  /** The kept lights as the chain reads them, packed in place a frame. */
+  const airRows = new Float32Array(AIR_LIGHTS_MOST * AIR_LIGHT_FLOATS);
+  const airScratch = airLightScratch();
   /** The camera as the chain's passes rebuild a pixel's ray from it, filled in place a frame. */
   const postView: PostView = { eye: { x: 0, y: 0, z: 0 }, forward: { x: 0, y: 0, z: 1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 }, fov: lens.fov, aspect: 1 };
   /** The rain on the lens, smoothed (`lensParams.ts`). */
@@ -1737,6 +1745,9 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       // The chain's frame: the sun and the cloud its far softening marches, and the jitter's next step, before the projection is read for the
       // frame's block.
       made.chain.setLineWater(wetLine.level, lineWaterOn, lineSeconds);
+      // A null list keeps none, so the chain lets go of the lights it had; with no cap the chain is not asked at all.
+      const kept = airCap > 0 && airLights !== null ? keepAirLights(airLights, postView.eye, postView.forward, airCap, airRows, airScratch) : 0;
+      if (airCap > 0) made.chain.setAirLights(airRows, kept);
       made.chain.frame(postView, airValues, cloudUniforms(cloud, cloudMarchSteps(cloud), chainCloud));
     }
     // The terrain's two materials carry the ground's colour and roughness under the weather: written again when it moves.
@@ -2386,6 +2397,9 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     setMist(density) {
       cloudHold = density === null ? null : Math.max(0, Math.min(1, density));
       return cloudHold ?? cloudDensity;
+    },
+    setAirLights(lights) {
+      airLights = lights;
     },
     wind() {
       return wind;
