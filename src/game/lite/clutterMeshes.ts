@@ -55,6 +55,9 @@ import {
   CLUTTER_MODEL_IDS, CUT_CLASSES, DRIFTLOG_BLEACH, FAR_LOD, FOLIAGE_BY_CLASS, NEAR_LOD, takesGroundMarks, SHRUB_F0, SHRUB_ROUGHNESS, WET_CAP_BY_CLASS, clutterLodNames,
   clutterNearLodName, cutModel, seatDriftLogs,
 } from "../clutterInstances.js";
+import type { ClutterAhead } from "../preparedScenery.js";
+import { KEPT_FOR_NEXT } from "../keptForNext.js";
+import { readyMarksNow } from "../readyMarks.js";
 import { createClutterLists, type ClutterBucket, type ClutterLists } from "../clutterLists.js";
 import type { FirstBuilds } from "../firstBuilds.js";
 import { FOLIAGE_CARD_CONTRAST, coverAlbedoTint } from "../coverAlbedoParams.js";
@@ -93,6 +96,12 @@ export type ClutterMeshes = {
   waiting(): number;
   /** Resolves once the models have landed and the first lists are drawn, or cannot be: a failure is said and costs the clutter alone. */
   readonly ready: Promise<void>;
+  /**
+   * Resolves once the first lists round the eye have been handed to their meshes, the culled ones cut to the view, so
+   * the next frame drawn draws them; at once where none can be: the models failed, a rebuild threw, or the clutter
+   * was let go of.
+   */
+  readonly firstListed: Promise<void>;
   /** What is drawn now: the buckets' meshes with an instance, and their instances. */
   drawn(): { meshes: number; instances: number };
   /** What the jobs that asked the worker spent and what the lists looked up themselves; null before the lists exist. */
@@ -129,6 +138,11 @@ export type ClutterMeshOptions = {
   clutterWork?: ClutterWork | null;
   /** The ground marks' texture (`groundMarksTexture.ts`), where the game keeps marks: the grass, meadow, flower, bush and understory classes lie down in them, and take the game's pushers. */
   marks?: Texture2D;
+  /**
+   * The cells of every class's window round the session's start, on their way from the world made ahead
+   * (`preparedScenery.ts`): remembered before the first rebuild where they are in by then; else not used.
+   */
+  ahead?: Promise<ClutterAhead | null> | null;
 };
 
 /** One mesh's worth of geometry: a model's primitive, a cut of one, or a plant built in code. */
@@ -140,6 +154,15 @@ type Geometry = {
   tangents?: Float32Array;
   colors?: Float32Array;
 };
+
+/** The bytes of two levels' geometry. */
+function geometryBytes(levels: readonly (readonly Geometry[])[]): number {
+  let total = 0;
+  for (const level of levels) {
+    for (const g of level) total += g.positions.byteLength + g.normals.byteLength + g.indices.byteLength + (g.uvs?.byteLength ?? 0) + (g.tangents?.byteLength ?? 0) + (g.colors?.byteLength ?? 0);
+  }
+  return total;
+}
 
 /** A row of a class: the material its two levels share, and each level's geometry. */
 type Row = { material: PbrMaterialProps; vegetation: Vegetation | null; levels: [Geometry[], Geometry[]] };
@@ -162,6 +185,21 @@ function geometryOf(part: ModelPart): Geometry {
 }
 
 export function createClutterMeshes(engine: EngineContext, scene: SceneContext, seed: number, options: ClutterMeshOptions): ClutterMeshes {
+  /** The session's record of what it found made ahead (`readyMarks.ts`). */
+  const readyMarks = readyMarksNow();
+  /** The first lists handed to the meshes (`firstListed`): told once the first rebuild's lists are shown and cut, or there are none. */
+  let listed: () => void = () => undefined;
+  const firstListed = new Promise<void>((resolve) => {
+    listed = resolve;
+  });
+  /** A rebuild's lists are shown and the culled ones wait for their cut. */
+  let cutOwed = false;
+  /** The cells made ahead, once they are in and until the first rebuild takes them; none come after it. */
+  let clutterAhead: ClutterAhead | null = null;
+  let firstRebuild = true;
+  void options.ahead?.then((made) => {
+    if (firstRebuild && !disposed) clutterAhead = made;
+  }, () => undefined);
   const { radiusScale, nearBlades } = options;
   const loads = new AbortController();
   const materials: PbrMaterialProps[] = [];
@@ -275,6 +313,15 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
       // lists would change shape the moment its level swaps. A cut is unwelded, so it carries no tangent.
       const index = cutModel(cls, variant);
       for (let cut = 0; cut < ROCK_CUTS; cut++) {
+        // The cut a session before made of this model, kept for this one (`keptForNext.ts`): a cut is of the model's
+        // own vertices, the levels named, and the cut's number alone.
+        const key = `${id}|${cls}|${variant}|${cut}|${nearName}|${farName}|${near === far ? "far" : "near"}`;
+        const kept = KEPT_FOR_NEXT.get<[Geometry[], Geometry[]]>("rockCut", options.tier, key);
+        if (kept !== undefined) {
+          readyMarks.used("rockCuts");
+          rows.push({ material: made, vegetation, levels: kept });
+          continue;
+        }
         // Each cut in a task of its own: the page draws and answers between them.
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
         if (disposed) return rows;
@@ -283,7 +330,10 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
           const relief = rockRelief({ positions: part.positions, normals: part.normals, uvs: part.uvs, indices: part.indices }, planes, index, cut);
           return { positions: relief.positions, normals: relief.normals, indices: relief.indices, colors: relief.colors, ...(relief.uvs === null ? {} : { uvs: relief.uvs }) };
         };
-        rows.push({ material: made, vegetation, levels: [near.map(cutOf), far.map(cutOf)] });
+        const levels: [Geometry[], Geometry[]] = [near.map(cutOf), far.map(cutOf)];
+        // Kept for the next session, where the game asked: a cut's arrays are read and never written after this.
+        KEPT_FOR_NEXT.put("rockCut", options.tier, key, levels, geometryBytes(levels));
+        rows.push({ material: made, vegetation, levels });
       }
     }
     return rows;
@@ -348,6 +398,13 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
   function* rebuild(x: number, z: number): Slices {
     const made = lists;
     if (made === null) return;
+    // The cells made ahead round the start, remembered before the first rebuild: it then looks none of them up.
+    if (firstRebuild) {
+      firstRebuild = false;
+      const ahead = clutterAhead;
+      clutterAhead = null;
+      if (ahead !== null && (yield* made.take(ahead.strips, ahead.answer, x, z))) readyMarks.used("clutter");
+    }
     yield* made.rebuild(x, z);
     // The lists are filled; the meshes go on drawing the last ones, and the cut waits, until the frame's upload
     // budget has room for these. Showing them is one step, whose cost the scheduler learns.
@@ -368,6 +425,8 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
     if (disposed) return;
     // A culled bucket goes on drawing its last cut until the next one.
     for (const bucket of made.all) if (!bucket.list.culled) show(bucket);
+    // The first lists are in once the culled ones have had their cut too (`cull`, the next frame's).
+    cutOwed = true;
   }
   /** Jobs that waited at least a frame, the milliseconds they waited, and answers the lists refused. */
   let waits = 0;
@@ -430,6 +489,9 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
     origin: cellOrigin(CLUTTER_GRASS_CELL),
     rebuild,
     ...(options.clutterWork == null ? {} : { scheduled }),
+    // A rebuild that threw shows nothing and owes no cut: whoever waits for the first lists is not held, and the throw
+    // costs the ground cover alone, the session's start on time.
+    thrown: () => listed(),
     ahead: (x, z, hx, hz, speed) => {
       const work = liveWork();
       return work === null ? (lists?.prefetch(x, z, hx, hz) ?? null) : askedAhead(work, x, z, hx, hz, speed);
@@ -491,6 +553,8 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
 
   const ready = load().catch((error: unknown) => {
     waiting = 0;
+    // No lists will come: whoever waits for the first is not held.
+    listed();
     // A missing or broken asset costs the ground cover, never the hike; a dispose mid-load ends here too, and says nothing.
     if (!disposed) console.error("the ground clutter could not be made; none is drawn", error);
   });
@@ -506,11 +570,16 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
     cull(pose) {
       if (disposed || lists === null || holding) return;
       lists.cut(pose, show);
+      if (cutOwed) {
+        cutOwed = false;
+        listed();
+      }
     },
     waiting() {
       return Math.max(0, waiting);
     },
     ready,
+    firstListed,
     drawn() {
       const onBeach = beach?.drawn() ?? { meshes: 0, instances: 0 };
       let shown = onBeach.meshes;
@@ -530,6 +599,7 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
     dispose() {
       if (disposed) return;
       disposed = true;
+      listed();
       options.clutterWork?.reset();
       rebuilds.dispose();
       beach?.dispose();

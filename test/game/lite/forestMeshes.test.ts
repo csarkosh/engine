@@ -39,4 +39,36 @@ describe("the billboards' cards joining the scene on Babylon Lite", () => {
   it("count the bakes still to settle as `baking()`, which is 0 once every one has settled", () => {
     expect(source).toContain("    baking() {\n      return Math.max(0, baking);\n    },");
   });
+
+  it("are made from the pictures a session before kept, where there are some, with no bake, in the same step as the rest", () => {
+    const kept = bake.slice(bake.indexOf("if (kept !== undefined) {"), bake.indexOf("      return;\n    }") + 20);
+    expect(kept).toContain("landedCards.push({ board, slot, albedo: kept.albedo, normal: kept.normal });");
+    expect(kept).toContain("baking--;\n      if (baking === 0 && adopted) dressLanded();\n      return;");
+    expect(kept).not.toContain("baker.");
+    // Looked for before anything of the bake is made, and kept only once its fields are made.
+    expect(bake.indexOf("KEPT_FOR_NEXT.get")).toBeLessThan(bake.indexOf("impostorBakeFrame("));
+    expect(bake.indexOf("KEPT_FOR_NEXT.put")).toBeGreaterThan(bake.indexOf("fieldMaker.fields("));
+  });
+
+  it("say their first lists are handed over at the first rebuild's hand-over, or at once where none can come", () => {
+    expect(source).toContain("    for (const show of shows) show();\n    listed();");
+    // A load that failed, an abandon and a dispose let go of whoever waits.
+    expect(source).toContain("    waiting = 0;\n    // No lists will come: whoever waits for the first is not held.\n    listed();");
+    expect(source).toContain("      abandoned = true;\n      listed();");
+    expect(source).toContain("      disposed = true;\n      listed();");
+    // A rebuild that threw lets go of them too (`RebuildOptions.thrown`, its behaviour in rebuildJobs.test.ts).
+    expect(source).toContain("    thrown: () => listed(),\n");
+  });
 });
+
+describe("the ground clutter's first lists", () => {
+  const source = sourceText("game/lite/clutterMeshes.ts");
+  it("are told handed over once a rebuild's lists are shown and the culled ones have had their cut, or at once where none can come", () => {
+    expect(source).toContain("    for (const bucket of made.all) if (!bucket.list.culled) show(bucket);\n    // The first lists are in once the culled ones have had their cut too (`cull`, the next frame's).\n    cutOwed = true;");
+    expect(source).toContain("      lists.cut(pose, show);\n      if (cutOwed) {\n        cutOwed = false;\n        listed();\n      }");
+    expect(source).toContain("    waiting = 0;\n    // No lists will come: whoever waits for the first is not held.\n    listed();");
+    expect(source).toContain("      disposed = true;\n      listed();");
+    expect(source).toContain("    thrown: () => listed(),\n");
+  });
+});
+

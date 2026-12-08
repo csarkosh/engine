@@ -14,7 +14,7 @@ describe("the seed and the terrain a hike's world is made from", () => {
   it("is what the page starts the world's worker with, which the start waits for and a start left ends", () => {
     const main = sourceText("shell.ts").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
     expect(main.match(/\bstartWorldPrep\(/g)).toEqual(["startWorldPrep("]);
-    expect(main).toContain("const startPrep = (from: WorldMadeFrom): WorldPrep => startWorldPrep(from, page.worldWorker);");
+    expect(main).toContain("const startPrep = (from: WorldMadeFrom, worker: () => Worker = page.worldWorker): WorldPrep => startWorldPrep(from, worker);");
     // The session takes the world made for it ahead of Play, where one was, and else starts the worker itself:
     // either way from the one rule's reading of its address.
     expect(main).toContain("const madeFrom = worldInputs(route.token, location.search);\n    const early = ahead.take(route.token, madeFrom);\n    const prep = early?.prep ?? startPrep(madeFrom);");
@@ -69,6 +69,6 @@ describe("the seed and the terrain a hike's world is made from", () => {
   });
 
   it("is handed the way to start the world's worker by the page: the engine's half", () => {
-    expect(sourceText("shell.ts")).toContain("const startPrep = (from: WorldMadeFrom): WorldPrep => startWorldPrep(from, page.worldWorker);");
+    expect(sourceText("shell.ts")).toContain("const startPrep = (from: WorldMadeFrom, worker: () => Worker = page.worldWorker): WorldPrep => startWorldPrep(from, worker);");
   });
 });

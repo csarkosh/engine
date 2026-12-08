@@ -296,7 +296,7 @@ describe("layer boundaries", () => {
     // (Its sixth use: the tier a start would be given with no check, read ahead of Play for the next session's
     // first scene, `tierAhead`.)
     expect([...main.matchAll(/\bverdictEngineNow\(\)/g)].length).toBe(6);
-    expect(main).toContain("        { search, choice: currentChoice(), engine: verdictEngineNow(), steps: probeSteps(signals) },");
+    expect(main).toContain("      { search, choice: currentChoice(), engine: verdictEngineNow(), steps: probeSteps(read) },");
     expect(main).toContain('    return liteProbeSteps(read.adapterStatus !== "none");');
     expect(main).toContain("engine: verdictEngineNow(), steps: probeSteps(read) }, {");
     expect(main).toContain("engine: verdictEngineNow(), stepSettles: probeSteps(signals).settle });");
@@ -603,7 +603,7 @@ describe("layer boundaries", () => {
     // The world's worker is started in one place (`startPrep`). A route starts it only past that wait: for
     // the session's world where none was made ahead, and for a scene of another tier than the one made ahead.
     expect([...main.matchAll(/\bstartWorldPrep\(/g)].length).toBe(1);
-    expect(main).toContain("  const startPrep = (from: WorldMadeFrom): WorldPrep => startWorldPrep(from, page.worldWorker);");
+    expect(main).toContain("  const startPrep = (from: WorldMadeFrom, worker: () => Worker = page.worldWorker): WorldPrep => startWorldPrep(from, worker);");
     const routeStarts = [...body.matchAll(/\bstartPrep\(/g)].map((m) => m.index);
     expect(routeStarts).toHaveLength(2);
     for (const at of routeStarts) expect(at).toBeGreaterThan(wait);
@@ -619,6 +619,26 @@ describe("layer boundaries", () => {
     // A follower's hike is the host's to name: nothing is made ahead for one, and what was made goes.
     expect(warm).toContain('    if (lobby !== null && lobby.state.role === "client") {\n      ahead.dispose();\n      return;\n    }');
     expect(main).toContain("    if (next.play) return;\n    ahead.dispose();");
+    // A session's ask for the next session's world at its own address (`nextWorld`): never on the landing page or
+    // before a session of the page is up, never for a follower, never before the signals are in or under a verdict
+    // that is not "can"; made for the address's own token, and ended when the landing page is shown.
+    const next = main.slice(main.indexOf("  function nextWorld(ask: NextWorldAsk | null): boolean {"), main.indexOf("\n  }\n", main.indexOf("  function nextWorld(ask: NextWorldAsk | null): boolean {")));
+    expect(next).toContain('    if (route.kind !== "game" || game === null || side.landingUp()) return false;\n    if (signals === null || verdict === null || !verdict.play) return false;\n    if (lobby !== null && lobby.state.role === "client") return false;');
+    expect(next).toContain("    ahead.warmFor(route.token, search, tier, ask.worker, ask.key);");
+    expect([...main.matchAll(/\bahead\.warmFor\(/g)].length).toBe(1);
+    // Withdrawn by a null ask, whatever page is shown; and ended when the landing page is shown.
+    const withdrawn = next.indexOf("    if (ask === null) {\n      ahead.endFor();\n      KEPT_FOR_NEXT.keep(false);\n      return true;\n    }");
+    expect(withdrawn).toBeGreaterThan(0);
+    expect(withdrawn).toBeLessThan(next.indexOf("parseRoute("));
+    expect([...main.matchAll(/\bahead\.endFor\(\);/g)].length).toBe(3);
+    // "session" is the tier the next start would be given with no check, by the same reading as the landing page's warm,
+    // and the session's own only where that needs a check.
+    expect(next).toContain("    const tier = askedTier(ask.tier, () => tierAheadHere(read, search), () => now.graphics().tier);");
+    expect(main).toContain("    ahead.warm(search, tierAheadHere(signals, search));");
+    expect([...main.matchAll(/\btierAhead\(/g)].length).toBe(1);
+    // The load row says whom a world made ahead was made for.
+    expect(main).toContain("          ahead: early !== null,\n");
+    expect(main).toContain('          aheadFor: early === null ? "none" : early.kind,\n');
     // No canvas is made under a verdict of "cannot", for a route or for a hike that was running when it came.
     expect(main).toContain("    if (verdict !== null && !verdict.play) throw new Error(");
     // An invitation is joined once the signals are in, and not by a visitor turned away; one who is leaves a

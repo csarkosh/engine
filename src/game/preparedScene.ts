@@ -11,6 +11,7 @@
  *
  * Babylon-free, as everything it imports is: it runs in a worker.
  */
+import type { PreparedScenery } from "./preparedScenery.js";
 import { activeTerrainVariant, activeTerrainVariantName, setActiveTerrainVariant, type LakeSource } from "../sim/terrain.js";
 import { BED_GRID, bakeBed, bedOriginFor, createBedGrid, type BedGrid } from "./bedHeight.js";
 import { BASE_SPACING_BY_TIER, RING_COUNT, createRingSamples, ringSpacing, snapOrigin, type RingSamples } from "./clipmap.js";
@@ -71,6 +72,11 @@ export type PreparedScene = {
   ocean: OceanField | null;
   /** In the terrain's own order. */
   lakes: PreparedLake[];
+  /**
+   * The scenery round the start (`preparedScenery.ts`), on its way from the worker that made the scene, where it was
+   * asked (a world made ahead for an address): the page's own, put on the scene as it is taken, never on the wire.
+   */
+  sceneryAhead?: Promise<PreparedScenery | null>;
 };
 
 /** The swell components a tier's sea draws: `createOcean`'s own rule. */
@@ -152,6 +158,11 @@ export function sceneTransfer(scene: PreparedScene): ArrayBuffer[] {
   };
   walk(scene);
   return [...buffers];
+}
+
+/** The scenery round the start a scene carries (`preparedScenery.ts`), where it was made for this world; else null. */
+export function fittingScenery(scene: PreparedScene | null | undefined, seed: number): Promise<PreparedScenery | null> | null {
+  return sceneOf(scene, seed)?.sceneryAhead ?? null;
 }
 
 /** `scene` when it was sampled for this world: `seed` on the terrain that is active now. Else null. */

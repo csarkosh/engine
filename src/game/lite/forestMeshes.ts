@@ -116,6 +116,9 @@ import {
 import { DRAW_ORDER, createDrawOrders } from "./drawOrder.js";
 import type { FrameUploads } from "./frameUploads.js";
 import { createImpostorBaker, type BakeMesh } from "./impostorBake.js";
+import type { ForestCellsAhead } from "../forestField.js";
+import { KEPT_FOR_NEXT } from "../keptForNext.js";
+import { readyMarksNow } from "../readyMarks.js";
 import type { ReflectionRegistry } from "./lakePanorama.js";
 import { KEPT_INSTANCES, MATRIX_BYTES, listBytes, sameFloats, writeListData } from "./listMeshes.js";
 import { createRebuilds } from "./rebuildJobs.js";
@@ -155,6 +158,12 @@ export type ForestMeshes = {
   /** Resolves once the models have landed, the first lists are drawn and every billboard's bake has settled, baked or
    * given up, or cannot be: a failure is said and costs the trees alone. */
   readonly ready: Promise<void>;
+  /**
+   * Resolves once the first lists round the camera have been handed to their meshes (the near trees, the dead wood
+   * and what grows on it, and the cards whose bakes are in), so the next frame drawn draws them; at once where none
+   * can be: the models failed, a rebuild threw, or the forest was abandoned or let go of.
+   */
+  readonly firstListed: Promise<void>;
   /** What is drawn now: the buckets' meshes with an instance, and their instances. */
   drawn(): { meshes: number; instances: number };
   /** Every billboard's bake as it stands, in the order the billboards are made: the giants' sets, the saplings, the
@@ -191,6 +200,11 @@ export type ForestMeshOptions = {
   reflections?: ReflectionRegistry;
   /** What a lake's mirror draws of the forest beside its billboards: the buckets of its trees' coarsest level, on their own materials (`lakeMirror.ts`). */
   mirrored?: ReflectionRegistry;
+  /**
+   * The cells round the session's start, on their way from the world made ahead (`preparedScenery.ts`): remembered
+   * before the first collect where they are in by then and agree with the page's own sampling; else not used.
+   */
+  ahead?: Promise<ForestCellsAhead | null> | null;
 };
 
 /** One bucket: the meshes of a LOD (a tree's bark and crown are two), one instance list for all of them. */
@@ -268,10 +282,26 @@ export function cardGeometry(quad: ImpostorQuad): { positions: Float32Array; nor
   };
 }
 
+/** A billboard's two pictures as its card is made from them: the colour with the distance field in its alpha, and the normals. */
+type BakedPictures = { albedo: Uint8Array; normal: Uint8Array };
+
 export function createForestMeshes(engine: EngineContext, scene: SceneContext, seed: number, options: ForestMeshOptions): ForestMeshes {
+  /** The session's record of what it found made ahead (`readyMarks.ts`). */
+  const readyMarks = readyMarksNow();
   const nearRadius = options.nearRadius ?? NEAR_RADIUS;
   const fades = forestFadeBands(nearRadius);
   const collector = createBandCollector(seed);
+  /** The first lists handed to the meshes (`firstListed`): told once, by the first rebuild's hand-over or by there being none. */
+  let listed: () => void = () => undefined;
+  const firstListed = new Promise<void>((resolve) => {
+    listed = resolve;
+  });
+  /** The cells made ahead, once they are in and until the first rebuild takes them; none come after it. */
+  let cellsAhead: ForestCellsAhead | null = null;
+  let firstCollect = true;
+  void options.ahead?.then((made) => {
+    if (firstCollect && !disposed) cellsAhead = made;
+  }, () => undefined);
   const loads = new AbortController();
   const materials: PbrMaterialProps[] = [];
   const buckets: Bucket[] = [];
@@ -616,6 +646,17 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
    */
   async function bakeBillboard(board: Billboard, slot: number, box: { min: Vec3; max: Vec3 }, pose: Float32Array, meshes: () => BakeMesh[]): Promise<void> {
     const name = board.bake.name;
+    // The pictures a session before made of this billboard, kept for this one (`keptForNext.ts`): its card is made
+    // from them, and nothing is baked. A billboard's name is its model, its bark set and its pose; the tier, its level.
+    const kept = KEPT_FOR_NEXT.get<BakedPictures>("impostor", options.tier, name);
+    if (kept !== undefined) {
+      board.bake.ms = 0;
+      landedCards.push({ board, slot, albedo: kept.albedo, normal: kept.normal });
+      readyMarks.used("impostors");
+      baking--;
+      if (baking === 0 && adopted) dressLanded();
+      return;
+    }
     const fail = (): void => {
       if (disposed || abandoned) return;
       board.bake.state = "failed";
@@ -654,6 +695,8 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
       // The bake's own time is to here: its card waits for the other bakes.
       board.bake.ms = performance.now() - board.startedAt;
       landedCards.push({ board, slot, albedo: fields.albedo, normal: fields.normal });
+      // Kept for the next session, where the game asked: the arrays are read and never written after this.
+      KEPT_FOR_NEXT.put("impostor", options.tier, name, { albedo: fields.albedo, normal: fields.normal } satisfies BakedPictures, fields.albedo.byteLength + fields.normal.byteLength);
     } catch (error) {
       if (!disposed && !abandoned) console.error(`forest impostor bake failed: ${name}`, error);
       fail();
@@ -797,6 +840,17 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
    */
   function* rebuild(x: number, z: number): Slices {
     // The bands are a function of the snapped origin alone: ones collected ahead for it are the ones this collect would make.
+    // The cells made ahead round the start, remembered before the first collect, which then samples none of them:
+    // only where a few of them, sampled again here, are what the page finds, to the bit; else none of them is.
+    if (firstCollect) {
+      firstCollect = false;
+      const ahead = cellsAhead;
+      cellsAhead = null;
+      if (ahead !== null) {
+        if (!collector.agrees(ahead)) readyMarks.used("forestBandsRejected");
+        else if ((yield* collector.seedSlices(ahead)) > 0) readyMarks.used("forestBands");
+      }
+    }
     const origin = bandsOrigin(x, z);
     const early = prepared !== null && prepared.x === origin.x && prepared.z === origin.z ? prepared.bands : null;
     prepared = null;
@@ -869,6 +923,7 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
     if (disposed) return;
     far = lists;
     for (const show of shows) show();
+    listed();
     // A billboard whose bake landed while the lists were made has none among them: it takes its own now.
     for (let slot = 0; slot < billboards.length; slot++) if (!filled.has(slot)) fillBillboard(slot);
   }
@@ -893,6 +948,9 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
       out[1] = origin.z;
     },
     rebuild,
+    // A rebuild that threw hands nothing over: whoever waits for the first lists is not held, and the throw costs the
+    // trees alone, the session's start on time.
+    thrown: () => listed(),
     ahead: prepare,
     jobs: options.jobs,
     firstBuilds: options.firstBuilds,
@@ -958,6 +1016,8 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
 
   const landed = load().catch((error: unknown) => {
     waiting = 0;
+    // No lists will come: whoever waits for the first is not held.
+    listed();
     // A missing or broken asset costs the trees, never the hike; a dispose mid-load ends here too, and says nothing.
     if (!disposed && !abandoned) console.error("the forest's trees could not be made; none is drawn", error);
   });
@@ -981,6 +1041,7 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
       return Math.max(0, baking);
     },
     ready,
+    firstListed,
     drawn() {
       let meshes = 0;
       let instances = 0;
@@ -996,6 +1057,7 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
     },
     abandon() {
       abandoned = true;
+      listed();
       loads.abort();
       baker.dispose();
       fieldMaker.dispose();
@@ -1003,6 +1065,7 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
     dispose() {
       if (disposed) return;
       disposed = true;
+      listed();
       rebuilds.dispose();
       prepared = null;
       loads.abort();

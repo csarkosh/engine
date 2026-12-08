@@ -47,6 +47,7 @@ import {
 } from "./facePatches.js";
 import { createClutterServer } from "./clutterServe.js";
 import type { ClutterAnswer, WorldClutterRequest } from "./clutterWire.js";
+import { createSceneryServer, type PreparedScenery, type WorldSceneryRequest, type WorldSceneryStop } from "./preparedScenery.js";
 import { prepareScene, sceneTransfer, type PreparedScene } from "./preparedScene.js";
 import type { QualityTier } from "./quality.js";
 import type { RingDrawn } from "./ringBuild.js";
@@ -78,6 +79,7 @@ export type WorldPrepReply =
   | { id: number; kind: "ring"; set: number; level: number; drawn: RingDrawn; ring: RingSent; ms: number }
   | { id: number; kind: "ringsDone"; set: number; ms: number }
   | ({ id: number; kind: "clutterCells" } & ClutterAnswer)
+  | { id: number; kind: "scenery"; scenery: PreparedScenery }
   | { id: number; kind: "done" }
   | { id: number; kind: "failed"; message: string };
 
@@ -270,6 +272,8 @@ export function serveWorldWork(game: WorldWorkGame): void {
     const rings = createRingServer(post, () => made);
     const clutter = createClutterServer(post, () => made);
     const order = createWorkOrder(rings, clutter, patches);
+    // The scenery round a start, made ahead (`preparedScenery.ts`): served only when nothing else is asked.
+    const scenery = createSceneryServer(post, () => made);
     const turn = new MessageChannel();
     let asked = false;
     const next = (): void => {
@@ -279,10 +283,19 @@ export function serveWorldWork(game: WorldWorkGame): void {
     };
     turn.port1.onmessage = (): void => {
       asked = false;
-      if (order.step()) next();
+      if (order.step() || scenery.step()) next();
     };
-    self.onmessage = (event: MessageEvent<WorldPrepRequest | WorldSceneRequest | WorldPatchesRequest | WorldRingsRequest | WorldClutterRequest>): void => {
+    self.onmessage = (event: MessageEvent<WorldPrepRequest | WorldSceneRequest | WorldPatchesRequest | WorldRingsRequest | WorldClutterRequest | WorldSceneryRequest | WorldSceneryStop>): void => {
       const request = event.data;
+      if ("kind" in request && request.kind === "scenery") {
+        scenery.ask(request);
+        next();
+        return;
+      }
+      if ("kind" in request && request.kind === "sceneryStop") {
+        scenery.stop(request.id);
+        return;
+      }
       if ("kind" in request && request.kind === "patches") {
         patches.ask(request);
         next();

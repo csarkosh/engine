@@ -23,6 +23,11 @@
  */
 import { textureUrl } from "./assetUrls.js";
 import { fetchedOrAhead } from "./filesAhead.js";
+import { createGroundDecoder, type GroundDecoder } from "./groundDecode.js";
+import { decodeImagePixels, flipRowsY } from "./groundPixels.js";
+import { readyMarksNow } from "./readyMarks.js";
+
+export { flipRowsY };
 
 export const GROUND_LAYERS = 6;
 export const GROUND_MAP_SIZE = 512;
@@ -71,20 +76,6 @@ export function interleaveLayers(layers: readonly Uint8ClampedArray[], size: num
   return out;
 }
 
-/** Reverse RGBA row order in place-equivalent fashion (row 0 <-> row
- * `size - 1`, etc.). Pure and Node-testable, unlike the decode around it —
- * see `decodeGroundLayer`'s comment for why this exists instead of an
- * `invertY` flag on the GPU texture. */
-export function flipRowsY(data: Uint8ClampedArray, size: number): Uint8ClampedArray {
-  const rowBytes = size * 4;
-  const out = new Uint8ClampedArray(data.length);
-  for (let row = 0; row < size; row++) {
-    const src = row * rowBytes;
-    out.set(data.subarray(src, src + rowBytes), (size - 1 - row) * rowBytes);
-  }
-  return out;
-}
-
 /** Browser decode: bytes → RGBA at `size`, no colour management — these are
  * data. Flips rows on the CPU (`flipRowsY`) rather than asking the GPU
  * texture to invert Y: the array texture is made with no flip, so the
@@ -97,11 +88,13 @@ export async function decodeGroundLayer(url: string, size: number, signal?: Abor
   // The decode itself cannot be stopped once begun; this is the last point
   // before it where a teardown still saves the work.
   signal?.throwIfAborted();
-  const bitmap = await createImageBitmap(blob, { colorSpaceConversion: "none", premultiplyAlpha: "none" });
-  const canvas = new OffscreenCanvas(size, size);
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (ctx === null) throw new Error("no 2d context");
-  ctx.drawImage(bitmap, 0, 0, size, size);
-  bitmap.close();
-  return flipRowsY(ctx.getImageData(0, 0, size, size).data, size);
+  // Off the page's thread where a worker can be had (`groundDecode.ts`), here otherwise: the same pixels either way.
+  return pageGroundDecoder().decode(blob, size, () => readyMarksNow().used("groundWorker"));
+}
+
+/** The page's one decoder of ground images, made at the first: its worker serves every session's images. */
+let decoder: GroundDecoder | null = null;
+function pageGroundDecoder(): GroundDecoder {
+  decoder ??= createGroundDecoder({ here: decodeImagePixels });
+  return decoder;
 }

@@ -94,6 +94,32 @@ export type Opening = {
 };
 
 /**
+ * A session's ask of the page's shell (`PageHost.nextWorld`): make, ahead and off the page's thread, the world of the
+ * session the page will start next at the address it is at now (the same token, seed and terrain), so that when that
+ * address is rendered again its start finds the world, and its first scene, already made (`worldAhead.ts`).
+ */
+export type NextWorldAsk = {
+  /**
+   * The tier to make the next session's first scene at: a tier; `"session"` for the tier the session playing now is
+   * drawn at; null for the world alone, with no scene. A start that comes to another tier makes its own scene, as when
+   * the landing page's guess was wrong.
+   */
+  tier: QualityTier | "session" | null;
+  /**
+   * The world's worker to make it with, where the next session's is not the one `PageGame.worldWorker` makes when
+   * called now: a game whose worker is told where its session starts (in its name, say) names the next session's
+   * start here. Absent, `PageGame.worldWorker` makes it.
+   */
+  worker?: () => Worker;
+  /**
+   * What tells this ask's `worker` from another's (the start it is told, say): an ask again with another key is a
+   * change, and the world is made again with the new worker; with the same key, tier and address it does nothing.
+   * Absent is one key of its own, so a game that names its worker should name its key too.
+   */
+  key?: string;
+};
+
+/**
  * What a game's own of the page reads of the page's shell: the shell's own,
  * handed over as they stand each time they are read, and none of them the
  * game's to write.
@@ -116,6 +142,25 @@ export type PageHost = {
   readonly autoSummary: () => AutoSummary | null;
   readonly lobby: Lobby | null;
   readonly launching: boolean;
+  /**
+   * Asks for the world of the session the page will start next at the address it is at now (`NextWorldAsk`). True
+   * where it is being made, or was already with nothing changed; false where the shell refuses: no session of this
+   * page is up at a session's address (the landing page, a session still starting), a follower (the host names the
+   * next session), a visitor who cannot play. One world is made ahead at a time; what was made goes when the page
+   * next starts a session at another token or shows the landing page, and where it failed the session starts its own.
+   * Null withdraws an ask: what was made for the address goes (true, whatever page is shown).
+   */
+  readonly nextWorld: (ask: NextWorldAsk | null) => boolean;
+  /**
+   * Keeps, for the next session at this address, what this session makes that the next would make again the same
+   * way: the far trees' billboard pictures and the rocks' cuts (`keptForNext.ts`), the CPU's copy, about 20 MiB. True
+   * where it is kept; false where the shell refuses: no session's address, a touch device, a visitor who cannot play.
+   * Nothing is kept on the low tier. Off (false) lets go of what is held. A session that starts stops the keeping (ask
+   * again in it for the one after), and what was held goes once it is ready, unless it asked; the landing page, a
+   * withdrawn `nextWorld` and a visitor turned away let it go too. Ask as the session starts: what it made before is
+   * not kept.
+   */
+  readonly keepForNext: (on: boolean) => boolean;
   /** Whether this build can reach a signaling server: development, or a build given an address. */
   readonly signaling: boolean;
 };

@@ -414,8 +414,9 @@ import {
 } from "../cloudParams.js";
 import type { EngineHandle } from "../engineHandle.js";
 import { createDeviceHeld, type HeldDevice } from "../deviceHeld.js";
-import { createDeviceMakes, type MakesDevice } from "../deviceMakes.js";
-import { createDrawnFrames, whenDrawnSettled } from "../drawnSettle.js";
+import { createDeviceMakes, type Makes, type MakesDevice } from "../deviceMakes.js";
+import { createDrawnFrames, whenDrawnSettled, whenListedDrawn } from "../drawnSettle.js";
+import { readyMarksNow, settleWaitOf } from "../readyMarks.js";
 import { createEngineWatch } from "../engineWatch.js";
 import { blendedEye, type EyePose } from "../eyeBlend.js";
 import { FACE_PATCH_Z_OFFSET, FACE_PATCH_Z_UNITS } from "../facePatches.js";
@@ -442,7 +443,7 @@ import { sharedSeconds } from "../oceanWindSea.js";
 import { createPaletteFade, type PostView } from "../postFrame.js";
 import { shadeSmokeSeconds } from "../shadeMaskParams.js";
 import { postFeaturesFor } from "../postParams.js";
-import { fittingBed, fittingFeatureTable, fittingLake, fittingOcean, fittingRings, fittingWaterBump, fittingWaterRings } from "../preparedScene.js";
+import { fittingBed, fittingFeatureTable, fittingLake, fittingOcean, fittingRings, fittingScenery, fittingWaterBump, fittingWaterRings } from "../preparedScene.js";
 import { QUALITY, detectTier } from "../quality.js";
 import { rainLit, rainMilk, type RainLamp } from "../rainField.js";
 import { splashCoverMap } from "../rainParams.js";
@@ -1340,6 +1341,8 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       // The trees land as their models do: the frames go on meanwhile.
       trees = createForestMeshes(engine, scene, forest.seed, {
         tier,
+        // The cells round the start, made ahead with the world for this address (`preparedScenery.ts`).
+        ahead: fittingScenery(prepared, forest.seed)?.then((made) => made?.forest ?? null) ?? null,
         nearRadius: nearRadiusFor(tier),
         eye: pose,
         frame: frameSize,
@@ -1379,6 +1382,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       // meadow's near cards and cut the grass class's cards to the view; low draws the cards alone, whole.
       clutter = createClutterMeshes(engine, scene, forest.seed, {
         tier,
+        ahead: fittingScenery(prepared, forest.seed)?.then((made) => made?.clutter ?? null) ?? null,
         radiusScale: clutterReachFor(tier),
         nearBlades: tier !== "low",
         cull: tier !== "low",
@@ -1392,6 +1396,9 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
         ...(marksKept === null ? {} : { marks: marksKept.texture.texture }),
         clutterWork: options.clutterWork,
       });
+      // The scenery made ahead is the forest's and the clutter's now, until their first lists: the scene this renderer
+      // holds for its life lets go of it.
+      if (prepared !== null) delete prepared.sceneryAhead;
       // The near field of dead leaves, twigs and small branches, on the same tiers as the blades beside it.
       if (tier !== "low") {
         duff = createDuffMeshes(engine, scene, forest.seed, {
@@ -1804,10 +1811,43 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
 
   /** The forest's first lists drawn, once the renderer stands; at once where it cannot, or in a world with no forest. */
   const forestReady: Promise<void> = made.then(() => standing?.forest?.ready);
-  /** Everything that lands as its models do, drawn: the forest, the ground clutter and the cliffs; then a frame drawn whole, no pipeline compiling. */
+  /** The session's record of its wait for the world (`readyMarks.ts`): each step below marked the first time it comes. */
+  const readyMarks = readyMarksNow();
+  /** `step`, marked as `name` once it has come (a step that fails is not marked). */
+  const marked = <T>(step: Promise<T> | T | undefined, name: "forestReady" | "clutterReady" | "cliffsReady" | "sideReady"): Promise<T | undefined> =>
+    Promise.resolve(step).then((value) => {
+      readyMarks.mark(name);
+      return value;
+    });
+  /** The device's count as the settling last looked: what a frame since then asked for. */
+  let settleSeen: Makes = { ...makes.total };
+  const settleLooked = (asked: boolean, compiling: number): void => {
+    const now = { ...makes.total };
+    readyMarks.settleTry(settleWaitOf(settleSeen, now, asked, compiling));
+    settleSeen = now;
+  };
+  /**
+   * `listed` (a shell's first lists handed to its meshes, `firstListed`), and then a frame drawn after it, marked as
+   * `name`: the lists round the start are on the GPU and in a picture. At once where there is no such shell.
+   */
+  const firstDrawn = (listed: Promise<void> | undefined, name: "forestDrawn" | "clutterDrawn"): Promise<void> =>
+    whenListedDrawn(drawnFrames, listed).then(() => readyMarks.mark(name));
+  /**
+   * Everything that lands as its models do, drawn: the forest, the ground clutter and the cliffs, and the forest's and
+   * the clutter's first lists round the start in a frame drawn (a session shown before them had no trees and no bushes
+   * for its first half second); then a frame drawn whole, no pipeline compiling.
+   */
   const sceneryReady: Promise<void> = made
-    .then(() => Promise.all([standing?.forest?.ready, standing?.clutter?.ready, standing?.cliffs?.ready, side.ready()]))
-    .then(() => (standing === null ? undefined : whenDrawnSettled(drawnFrames, () => makes.pending, whenPbrPipelinesIdle)));
+    .then(() => Promise.all([
+      marked(standing?.forest?.ready, "forestReady"), marked(standing?.clutter?.ready, "clutterReady"), marked(standing?.cliffs?.ready, "cliffsReady"), marked(side.ready(), "sideReady"),
+      firstDrawn(standing?.forest?.firstListed, "forestDrawn"), firstDrawn(standing?.clutter?.firstListed, "clutterDrawn"),
+    ]))
+    .then(() => {
+      readyMarks.mark("sceneryReady");
+      if (standing === null) return undefined;
+      settleSeen = { ...makes.total };
+      return whenDrawnSettled(drawnFrames, () => makes.pending, whenPbrPipelinesIdle, settleLooked).then(() => readyMarks.mark("drawnSettled"));
+    });
 
   const renderer: WorldRenderer<S> & { gpuFaults: FaultSource } = {
     ...absent,
@@ -1874,6 +1914,11 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     },
     sync(state, localId, alpha, frame = { dt: 0, sprinting: false }) {
       if (disposed) return;
+      // Under a cover with no film playing (a card, a black) no one sees a frame the streamed world's hand-overs crowd:
+      // this frame's share up to the cover's larger budget, so the first lists do not wait a frame each. Decided here,
+      // before any hand-over of the frame, by the cover showing now; `uploads.close()` ends it with the frame, so no
+      // frame of a film or of play has it (`frameUploads.ts`).
+      uploads.widen(frame.still === true);
       const now = clock();
       const seconds = now / 1000;
       /** The frame's duration on the renderer's clock, seconds. */

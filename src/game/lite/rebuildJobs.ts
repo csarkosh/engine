@@ -40,6 +40,12 @@ export type RebuildOptions = {
    * vector (0, 0 only before the view's first move: it keeps its last move through a stop) and `speed` the view's, in m/s, as `crossingSpeed` reads it when the crossing is judged.
    */
   scheduled?(x: number, z: number, headingX: number, headingZ: number, speed: number): Slices;
+  /**
+   * Told when a rebuild throws (`rebuild` or `scheduled`), before the error goes on: it shows nothing, so a shell lets
+   * go of whoever waits for what it would have shown (`firstListed`). Not told of a rebuild ended unfinished (a new
+   * place's took its place, or the shell was let go of): that one is followed by another, or by the shell's dispose.
+   */
+  thrown?(): void;
   /** Idle work for the place the shell looks ahead to (for most shells the next crossing) from (x, z) on the heading (a unit vector) at the speed last read; absent or null, none. */
   ahead?(x: number, z: number, headingX: number, headingZ: number, speed: number): Slices | null;
   /** The renderer's scheduler; absent, every crossing builds at once. */
@@ -78,13 +84,23 @@ export function createRebuilds(options: RebuildOptions): Rebuilds {
   }
   const unitHeading: Heading = { x: 0, z: 0 };
 
+  /** `slices`, with `thrown` told where they throw; a `return` (the rebuild ended unfinished) passes through untold. */
+  function* told(slices: Slices): Slices {
+    try {
+      yield* slices;
+    } catch (error) {
+      options.thrown?.();
+      throw error;
+    }
+  }
+
   function* rebuild(x: number, z: number): Slices {
-    yield* options.rebuild(x, z);
+    yield* told(options.rebuild(x, z));
     aimed = false;
   }
 
   function* scheduledRebuild(x: number, z: number, hx: number, hz: number, at: number): Slices {
-    yield* (options.scheduled as NonNullable<RebuildOptions["scheduled"]>)(x, z, hx, hz, at);
+    yield* told((options.scheduled as NonNullable<RebuildOptions["scheduled"]>)(x, z, hx, hz, at));
     aimed = false;
   }
 

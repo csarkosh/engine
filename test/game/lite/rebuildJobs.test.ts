@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { createDrawnFrames, whenListedDrawn } from "../../../src/game/drawnSettle.js";
 import { createFirstBuilds } from "../../../src/game/firstBuilds.js";
 import { cellOrigin, createRebuilds, type Rebuilds } from "../../../src/game/lite/rebuildJobs.js";
 import { SYNC_LATE_FRAMES_MAX, createSyncJobs, type Slices, type SyncJobs } from "../../../src/game/syncJobs.js";
+import { whenWorldIn } from "../../../src/game/worldWait.js";
 
 const CELL = 3;
 
@@ -489,5 +491,106 @@ describe("a shell's heading and speed", () => {
     for (const c of scheduled) expect(c.speed).toBeCloseTo(3, 0);
     expect(ahead.length).toBeGreaterThan(0);
     for (const a of ahead) expect(Math.hypot(a.hx, a.hz)).toBeCloseTo(1, 9);
+  });
+});
+
+describe("a shell's rebuild that throws", () => {
+  const turn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+  /**
+   * A shell's stand-in with a first-lists promise as the forest's and the clutter's keep (`firstListed`): told at its
+   * rebuild's hand-over, or by `thrown`. Its rebuild at `breaks` throws in its second slice, before any hand-over.
+   */
+  function listingShell(options: { jobs?: SyncJobs; firstBuilds?: ReturnType<typeof createFirstBuilds>; breaks: (x: number) => boolean }) {
+    let listed: () => void = () => undefined;
+    const firstListed = new Promise<void>((resolve) => (listed = resolve));
+    let told = 0;
+    const shown: number[] = [];
+    const rebuilds = createRebuilds({
+      name: "stand-in",
+      cell: CELL,
+      origin: cellOrigin(CELL),
+      *rebuild(x): Slices {
+        yield;
+        if (options.breaks(x)) throw new Error("a bad instance");
+        yield;
+        shown.push(x);
+        listed();
+      },
+      thrown() {
+        told++;
+        listed();
+      },
+      jobs: options.jobs,
+      firstBuilds: options.firstBuilds,
+    });
+    return { rebuilds, firstListed, shown, told: () => told };
+  }
+
+  it("lets a session's ready come at the next frame drawn under the film's loader, not at the wait's bound", async () => {
+    const { jobs } = scheduler();
+    const turns: (() => void)[] = [];
+    const firstBuilds = createFirstBuilds({ now: () => 0, later: (run) => void turns.push(run) });
+    const s = listingShell({ jobs, firstBuilds, breaks: () => true });
+    const frames = createDrawnFrames();
+    // The renderer's wait as it stands at the start: the first lists in a frame drawn, bounded by a minute.
+    let ready = false;
+    void whenWorldIn(whenListedDrawn(frames, s.firstListed), 60_000).then(() => {
+      ready = true;
+    });
+    // A still car: one first build, no later crossing.
+    expect(s.rebuilds.update(0.5, 0.5)).toBe("now");
+    expect(turns).toHaveLength(1);
+    // The loader's turn steps it, and it throws: the loader drops it and the error goes on to the page.
+    expect(() => (turns.shift() as () => void)()).toThrow("a bad instance");
+    expect(s.told()).toBe(1);
+    expect(s.shown).toEqual([]);
+    expect(s.rebuilds.pending()).toBe(false);
+    await turn();
+    expect(ready).toBe(false);
+    // The next frame drawn lets the start go: the trees are lost, the start is on time.
+    frames.drawn(false);
+    await turn();
+    expect(ready).toBe(true);
+  });
+
+  it("lets it go where the first build runs whole in the call, and where a job throws in the frame's share", async () => {
+    const { jobs, frame } = scheduler();
+    const atOnce = listingShell({ jobs, breaks: () => true });
+    expect(() => atOnce.rebuilds.update(0.5, 0.5)).toThrow("a bad instance");
+    expect(atOnce.told()).toBe(1);
+    let listed = false;
+    void atOnce.firstListed.then(() => (listed = true));
+    await turn();
+    expect(listed).toBe(true);
+    // A crossing at a walk whose job throws in the frame's share is told too.
+    const walking = listingShell({ jobs, breaks: (x) => x >= 3 });
+    walking.rebuilds.update(2.9, 0);
+    frame();
+    walking.rebuilds.update(2.95, 0);
+    frame();
+    expect(walking.rebuilds.update(3.0, 0)).toBe("later");
+    expect(walking.told()).toBe(0);
+    expect(() => frame()).toThrow("a bad instance");
+    expect(walking.told()).toBe(1);
+  });
+
+  it("is not told of a first build ended unfinished by a new place's: that one's hand-over lists", async () => {
+    const turns: (() => void)[] = [];
+    // A slice a turn: the first build is begun, not finished, when the new place comes.
+    const firstBuilds = createFirstBuilds({ now: () => 0, later: (run) => void turns.push(run), sliceMs: 0 });
+    const s = listingShell({ firstBuilds, breaks: () => false });
+    let listed = false;
+    void s.firstListed.then(() => (listed = true));
+    s.rebuilds.update(0.5, 0.5);
+    (turns.shift() as () => void)();
+    expect(s.rebuilds.update(20, 0.5)).toBe("now");
+    await turn();
+    expect(s.told()).toBe(0);
+    expect(listed).toBe(false);
+    firstBuilds.close();
+    expect(s.shown).toEqual([20]);
+    await turn();
+    expect(listed).toBe(true);
   });
 });

@@ -25,7 +25,8 @@ import { adapterName, gameHook, loadFeedFor, type LoadFeedSource } from "./game/
 import { createRouteAnnouncer } from "./game/routeAnnounce.js";
 import { worldInputs } from "./game/worldInputs.js";
 import { sceneLine, startWorldPrep, worldPrepLine, type WorldPrep, type WorldPrepOutcome } from "./game/worldPrep.js";
-import { createWorldAhead, type WorldMadeFrom } from "./game/worldAhead.js";
+import { askedTier, createWorldAhead, type WorldMadeFrom } from "./game/worldAhead.js";
+import { KEPT_FOR_NEXT, keepRefused } from "./game/keptForNext.js";
 import type { PatchWork } from "./game/patchWork.js";
 import type { RingWork } from "./game/ringWork.js";
 import type { ClutterWork } from "./game/clutterWork.js";
@@ -77,7 +78,7 @@ import {
   type TierSource,
 } from "./game/tierChoice.js";
 import { createVeil } from "./game/veil.js";
-import type { Opening, PageGame, TurnedAway } from "./game/pageGame.js";
+import type { NextWorldAsk, Opening, PageGame, TurnedAway } from "./game/pageGame.js";
 import type { AmbientAudio } from "./game/ambientAudio.js";
 import type { RenderPlayer, RenderState } from "./game/lite/renderGame.js";
 import type { PageHud, PageRenderer, PageWorld } from "./game/sessionGame.js";
@@ -131,6 +132,8 @@ export function startShell<
     get autoSummary() { return autoSummary; },
     get lobby() { return lobby; },
     get launching() { return launching; },
+    get nextWorld() { return nextWorld; },
+    get keepForNext() { return keepForNext; },
     get signaling() { return signalingOn; },
   });
   if (!found) throw new Error("#app not found");
@@ -322,6 +325,7 @@ export function startShell<
     verdict = next;
     if (next.play) return;
     ahead.dispose();
+    KEPT_FOR_NEXT.keep(false);
     // (Nothing of a session is made for a visitor who cannot play: what was made ahead of Play is ended.)
     if (!turnedAwayTold) {
       turnedAwayTold = true;
@@ -363,8 +367,9 @@ export function startShell<
   // starts its session at that token and finds its world made. Not before the page has loaded (the
   // landing page's own files come first), not for a follower (the host's Play names their session)
   // and not for a visitor who cannot play.
-  /** The world's worker, started for a world (`worldPrep.ts`): the one place it is started. */
-  const startPrep = (from: WorldMadeFrom): WorldPrep => startWorldPrep(from, page.worldWorker);
+  /** The world's worker, started for a world (`worldPrep.ts`): the one place it is started. A session's ask for the next
+   * session's world (`nextWorld`) may name the worker that session's start would make, where it is not the page's now. */
+  const startPrep = (from: WorldMadeFrom, worker: () => Worker = page.worldWorker): WorldPrep => startWorldPrep(from, worker);
   const ahead = createWorldAhead({ mint: createLobbyId, from: worldInputs, start: startPrep });
   // The workers' scripts, fetched ahead of the workers at a high priority (`workerScripts.ts`): on the landing page
   // once it has loaded, and at a session's start for one reached by its address.
@@ -373,6 +378,15 @@ export function startShell<
   // worker has done its work, never beside it. A few hundred files fetched and compiled at once took a second from a
   // world made on the same machine, and the world is what a start waits for first.
   const codeAhead = (): void => preloadCode(codeAheadUrls(document));
+  /** The tier a start at the address's query `search` would be given with no check (`tierAhead`), or null where it needs one. */
+  function tierAheadHere(read: GpuSignals, search: string): QualityTier | null {
+    return tierAhead(
+      read,
+      { search, choice: currentChoice(), engine: verdictEngineNow(), steps: probeSteps(read) },
+      { storage: pageStorage(), pixels: () => containerPixels(app), now: () => Date.now() },
+    );
+  }
+
   function warmWorld(): void {
     if (signals === null || verdict === null || !verdict.play || !side.landingUp()) return;
     // A follower's session is the host's to name: what was made ahead here is no one's.
@@ -386,15 +400,58 @@ export function startShell<
     }
     warmScripts();
     const search = location.search;
-    ahead.warm(
-      search,
-      tierAhead(
-        signals,
-        { search, choice: currentChoice(), engine: verdictEngineNow(), steps: probeSteps(signals) },
-        { storage: pageStorage(), pixels: () => containerPixels(app), now: () => Date.now() },
-      ),
-    );
+    ahead.warm(search, tierAheadHere(signals, search));
     void ahead.whenMade().then(codeAhead);
+  }
+
+  /**
+   * A session's ask to keep what it makes for the next session at its address (`PageHost.keepForNext`,
+   * `keptForNext.ts`). Off is always taken, and lets go of what is held. On is refused off a session's address, on a
+   * touch device (as a game keeps its own heavier things), for a follower and under a verdict that is not "can".
+   */
+  /** The number of the session started last (`KEPT_FOR_NEXT.sessionStarts`), which its launch hands its ready. */
+  let keptSession = 0;
+  function keepForNext(on: boolean): boolean {
+    if (!on) {
+      KEPT_FOR_NEXT.keep(false);
+      return true;
+    }
+    const refused = keepRefused({
+      sessionAddress: parseRoute(location.pathname).kind === "game" && !side.landingUp(),
+      touch,
+      canPlay: verdict !== null && verdict.play,
+      follower: lobby !== null && lobby.state.role === "client",
+    });
+    if (refused) return false;
+    KEPT_FOR_NEXT.keep(true);
+    return true;
+  }
+
+  /**
+   * A session's ask for the world of the session the page will start next at its own address (`PageHost.nextWorld`):
+   * made for the address's token while the session plays (`worldAhead.ts`), and found by that start's `ahead.take`.
+   * The game says when; the shell only refuses where no session of this page is up at a session's address, for a
+   * follower (the host names its next session), and before the GPU's signals or under a verdict that is not "can".
+   */
+  function nextWorld(ask: NextWorldAsk | null): boolean {
+    // Withdrawn: the next session at this address starts its own world, as it would have.
+    if (ask === null) {
+      ahead.endFor();
+      KEPT_FOR_NEXT.keep(false);
+      return true;
+    }
+    const route = parseRoute(location.pathname);
+    if (route.kind !== "game" || game === null || side.landingUp()) return false;
+    if (signals === null || verdict === null || !verdict.play) return false;
+    if (lobby !== null && lobby.state.role === "client") return false;
+    const read = signals;
+    const now = game;
+    const search = location.search;
+    // "session": the tier the next start would be given with no check, as the landing page's warm asks it (`tierAhead`);
+    // where that needs a check, the session's own now.
+    const tier = askedTier(ask.tier, () => tierAheadHere(read, search), () => now.graphics().tier);
+    ahead.warmFor(route.token, search, tier, ask.worker, ask.key);
+    return true;
   }
 
   /**
@@ -998,6 +1055,9 @@ export function startShell<
     // running on, and it would also drop and re-place the still behind them.
     if (isLandingRoute(route) && side.landingUp()) {
       side.showPanel(route);
+      // What a session asked to be made for its own address is no Play's (`nextWorld`), nor what it kept (`keepForNext`).
+      ahead.endFor();
+      KEPT_FOR_NEXT.keep(false);
       pageRow();
       announcer.now();
       paintRoster();
@@ -1075,6 +1135,10 @@ export function startShell<
         // the case where there is nothing of ours to pop.
         back: () => leavePanel(browserExit),
       });
+      // What a session asked to be made for its own address is no Play's (`nextWorld`): the landing page warms its own.
+      // Nor what it kept for the next (`keepForNext`).
+      ahead.endFor();
+      KEPT_FOR_NEXT.keep(false);
       announcer.now();
       paintRoster();
       warmWorld();
@@ -1091,6 +1155,9 @@ export function startShell<
     // its renderer, before building its own. A throw anywhere in the chain
     // leaves a line rather than a blank page.
     const cancelled = (): boolean => token !== renderToken;
+    // A session starts: what is made from here is kept for the one after only if it asks again (`keepForNext`); what a
+    // session before kept is this one's to read until it is ready.
+    keptSession = KEPT_FOR_NEXT.sessionStarts();
     // The intro Play started, over the session from here: its bar is the one the
     // loads report to, and the download waits for its buffer (`before`). A
     // follower is brought here by the host's Play, with no click of its own,
@@ -1291,6 +1358,8 @@ export function startShell<
           scene: sampledFor === null ? "none" : "made",
           // Whether the world was made ahead of Play, while the landing page stood.
           ahead: early !== null,
+          // And for whom: the landing page's next Play, or a session at this address that asked (`nextWorld`).
+          aheadFor: early === null ? "none" : early.kind,
         });
         building = false;
         telemetry.mark("game");
@@ -1407,6 +1476,11 @@ export function startShell<
     );
     // Ready or failed, whatever of the files asked for ahead no one took is no one's now.
     void handle.ready.then(() => pageFilesAhead.drop(), () => pageFilesAhead.drop());
+    // And what a session before kept for this one, unless this one asked to keep for the next (`keepForNext`): only by
+    // this session's being ready, or a later one's, never by the late ready of the session that kept it.
+    const keptFor = keptSession;
+    const letKeptGo = (): void => KEPT_FOR_NEXT.sessionReady(keptFor);
+    void handle.ready.then(letKeptGo, letKeptGo);
     // Under an opening the session is covered until its cut (`Opening.launched`).
     opening?.launched(handle);
     announcer.afterPaint();

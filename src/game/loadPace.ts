@@ -110,6 +110,12 @@ export type LoadPace = {
   level(): number;
   drawEveryMs(): number;
   asksPerDraw(): number;
+  /**
+   * Whether the film is read now as not playing (paused, ended, failed, or a cover that stands for none, as a card
+   * or a black does): nothing on the screen moves that a frame of the load could cost. False where it plays and where
+   * nothing is read of it, which is never known to be still.
+   */
+  still(): boolean;
   course(): PaceCourse;
 };
 
@@ -187,6 +193,7 @@ export function createLoadPace(film: FilmFramesProbe): LoadPace {
     level: () => level,
     drawEveryMs: () => drawEveryMs(level),
     asksPerDraw: () => asksPerDraw(level),
+    still: () => film()?.playing === false,
     course: () => ({ ...course, level }),
   };
 }

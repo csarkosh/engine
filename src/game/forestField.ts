@@ -497,9 +497,110 @@ export type BandCollector = {
   collect(camX: number, camZ: number, nearRadius?: number): ForestBands;
   /** `collect` as slices for a job (`syncJobs.ts`), returning the same bands. */
   collectSlices(camX: number, camZ: number, nearRadius?: number): Slices<ForestBands>;
+  /**
+   * Remembers the cells made ahead (`forestCellsAt`, by the world's worker) as they hold, in slices: a cell already
+   * remembered is left as it is. Returns how many were remembered. A collect near where they were made then samples
+   * nothing it holds, and the bands are what they would be without (the cells are `treeInCell`'s, to the bit).
+   */
+  seedSlices(ahead: ForestCellsAhead): Slices<number>;
+  /** Whether cells made ahead are what this collector's own sampling finds (`cellsAgree`): checked before they are remembered. */
+  agrees(ahead: ForestCellsAhead): boolean;
   /** Cached cell count — exposed so tests can pin the eviction bound. */
   readonly size: number;
+  /** Cells the collector sampled itself (`treeInCell`) since it was made. */
+  readonly sampled: number;
 };
+
+/** Numbers a tree takes in `ForestCellsAhead.trees`, in this order: `x, z, groundH, groundDx, groundDz, species, scale, cohort, hash, variant`. */
+export const TREE_WIRE_VALUES = 10;
+
+/**
+ * The cells a collect at a place samples, with what each holds: `cells` two ints a cell (`cx, cz`), `has` 1 where the
+ * cell holds a tree, and `trees` the trees of those cells in the cells' order, `TREE_WIRE_VALUES` numbers each. Made
+ * off the page's thread for the place a session starts (`preparedScenery.ts`), and remembered by its collector.
+ */
+export type ForestCellsAhead = { cells: Int32Array; has: Uint8Array; trees: Float64Array };
+
+/**
+ * The cells a collect at (camX, camZ) with `nearRadius` samples, each as `sample` finds it: the collect's own walk,
+ * so they are exactly the cells it reads. `sample` is `treeInCell` of the world's seed; a test hands its own.
+ */
+export function forestCellsWith(sample: (cx: number, cz: number) => TreeInstance | null, camX: number, camZ: number, nearRadius: number): ForestCellsAhead {
+  return finish(forestCellsSlices(sample, camX, camZ, nearRadius));
+}
+
+/** `forestCellsWith` as slices: the collect's own walk, a slice at a time (the world's worker steps it between its other work). */
+export function* forestCellsSlices(sample: (cx: number, cz: number) => TreeInstance | null, camX: number, camZ: number, nearRadius: number): Slices<ForestCellsAhead> {
+  const cells: number[] = [];
+  const has: number[] = [];
+  const trees: number[] = [];
+  const seen = new Set<number>();
+  yield* collectBandsSlices(camX, camZ, nearRadius, (cx, cz) => {
+    const tree = sample(cx, cz);
+    const key = (cx + CELL_KEY_HALF) * CELL_KEY_SPAN + (cz + CELL_KEY_HALF);
+    if (!seen.has(key)) {
+      seen.add(key);
+      cells.push(cx, cz);
+      has.push(tree === null ? 0 : 1);
+      if (tree !== null) trees.push(tree.x, tree.z, tree.groundH, tree.groundDx, tree.groundDz, tree.species, tree.scale, tree.cohort, tree.hash, tree.variant);
+    }
+    return tree;
+  });
+  return { cells: Int32Array.from(cells), has: Uint8Array.from(has), trees: Float64Array.from(trees) };
+}
+
+/** The tree of the `i`th cell of `ahead` (`at` is its place among the trees), or null for an empty cell. */
+function treeOfCell(ahead: ForestCellsAhead, i: number, at: number): TreeInstance | null {
+  if (ahead.has[i] !== 1) return null;
+  const v = at * TREE_WIRE_VALUES;
+  const t = ahead.trees;
+  return {
+    x: t[v] as number, z: t[v + 1] as number, groundH: t[v + 2] as number, groundDx: t[v + 3] as number, groundDz: t[v + 4] as number,
+    species: t[v + 5] as number, scale: t[v + 6] as number, cohort: t[v + 7] as number, hash: t[v + 8] as number, variant: t[v + 9] as number,
+  };
+}
+
+/** Whether two trees, or two empty cells, are the same to the bit. */
+function sameTree(a: TreeInstance | null, b: TreeInstance | null): boolean {
+  if (a === null || b === null) return a === b;
+  return Object.is(a.x, b.x) && Object.is(a.z, b.z) && Object.is(a.groundH, b.groundH) && Object.is(a.groundDx, b.groundDx) &&
+    Object.is(a.groundDz, b.groundDz) && a.species === b.species && Object.is(a.scale, b.scale) && a.cohort === b.cohort &&
+    Object.is(a.hash, b.hash) && a.variant === b.variant;
+}
+
+/** How many of the cells made ahead the page samples again before it trusts them (`cellsAgree`). */
+export const CELLS_CHECKED = 32;
+
+/**
+ * Whether the cells made ahead are what the page's own `sample` finds: `count` cells, spread evenly over them, sampled
+ * again here and compared to the bit, and the arrays' lengths consistent. Cells made on another thread are trusted
+ * only where this holds; where it does not, none of them is.
+ */
+export function cellsAgree(ahead: ForestCellsAhead, sample: (cx: number, cz: number) => TreeInstance | null, count = CELLS_CHECKED): boolean {
+  const cells = ahead.has.length;
+  if (ahead.cells.length !== cells * 2) return false;
+  let trees = 0;
+  for (let i = 0; i < cells; i++) trees += ahead.has[i] === 1 ? 1 : 0;
+  if (ahead.trees.length !== trees * TREE_WIRE_VALUES) return false;
+  if (cells === 0) return true;
+  const step = Math.max(1, Math.floor(cells / count));
+  let at = 0;
+  for (let i = 0; i < cells; i++) {
+    const tree = treeOfCell(ahead, i, at);
+    if (ahead.has[i] === 1) at++;
+    if (i % step !== 0) continue;
+    if (!sameTree(tree, sample(ahead.cells[i * 2] as number, ahead.cells[i * 2 + 1] as number))) return false;
+  }
+  return true;
+}
+
+/** `forestCellsWith` for the world of `seed` (its terrain active). */
+export function forestCellsAt(seed: number, camX: number, camZ: number, nearRadius: number): ForestCellsAhead {
+  return forestCellsWith((cx, cz) => treeInCell(seed, cx, cz), camX, camZ, nearRadius);
+}
+
+/** Cells a slice of `seedSlices` remembers before it yields. */
+const SEED_SLICE = 4096;
 
 /**
  * Stateful, memoizing counterpart to `collectBands` — the hot path the
@@ -511,14 +612,16 @@ export type BandCollector = {
  * Memory stays bounded by sweeping cells beyond IMPOSTOR_RADIUS +
  * COLLECTOR_EVICT_MARGIN whenever the cache outgrows COLLECTOR_SWEEP_SIZE.
  */
-export function createBandCollector(seed: number): BandCollector {
+export function createBandCollector(seed: number, sample: (cx: number, cz: number) => TreeInstance | null = (cx, cz) => treeInCell(seed, cx, cz)): BandCollector {
   const cache = new Map<number, TreeInstance | null>();
   const fresh = { count: 0 };
+  let sampled = 0;
   const lookup = (cx: number, cz: number): TreeInstance | null => {
     const key = (cx + CELL_KEY_HALF) * CELL_KEY_SPAN + (cz + CELL_KEY_HALF);
     let t = cache.get(key);
     if (t === undefined) {
-      t = treeInCell(seed, cx, cz);
+      t = sample(cx, cz);
+      sampled++;
       cache.set(key, t);
       fresh.count++;
     }
@@ -544,13 +647,38 @@ export function createBandCollector(seed: number): BandCollector {
     }
     return bands;
   }
+  function* seedSlices(ahead: ForestCellsAhead): Slices<number> {
+    const { cells, has, trees } = ahead;
+    const count = Math.min(has.length, Math.floor(cells.length / 2));
+    let at = 0;
+    let put = 0;
+    for (let i = 0; i < count; i++) {
+      const cx = cells[i * 2] as number;
+      const cz = cells[i * 2 + 1] as number;
+      if (has[i] === 1 && (at + 1) * TREE_WIRE_VALUES > trees.length) break;
+      const tree = treeOfCell(ahead, i, at);
+      if (has[i] === 1) at++;
+      const key = (cx + CELL_KEY_HALF) * CELL_KEY_SPAN + (cz + CELL_KEY_HALF);
+      if (!cache.has(key)) {
+        cache.set(key, tree);
+        put++;
+      }
+      if ((i + 1) % SEED_SLICE === 0) yield;
+    }
+    return put;
+  }
   return {
     collectSlices,
+    agrees: (ahead: ForestCellsAhead): boolean => cellsAgree(ahead, sample),
     collect(camX: number, camZ: number, nearRadius: number = NEAR_RADIUS): ForestBands {
       return finish(collectSlices(camX, camZ, nearRadius));
     },
+    seedSlices,
     get size(): number {
       return cache.size;
+    },
+    get sampled(): number {
+      return sampled;
     },
   };
 }
