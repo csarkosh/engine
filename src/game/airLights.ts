@@ -49,7 +49,7 @@ export function airLightScratch(): AirLightScratch {
  * Packs the lights that matter most from `eye` into `out` (AIR_LIGHTS_MOST *
  * AIR_LIGHT_FLOATS floats) and returns how many. A light's score is its
  * strength times its brightest colour channel over its squared distance plus
- * its squared size, a quarter of that behind the eye. The lights kept fade in
+ * its squared size, scaled by where it lies to the eye's look (the whole of it straight ahead, a quarter straight behind, the cosine between). The lights kept fade in
  * by how far their score is above the first one left out, so a light never
  * pops in or out as the camera moves. A light with a non-finite field, or no
  * strength, is never kept. Rows past the returned count are left as they were.
@@ -74,9 +74,16 @@ export function keepAirLights(
     const dy = l.y - eye.y;
     const dz = l.z - eye.z;
     const radius = l.radius > AIR_LIGHT_RADIUS_LEAST ? l.radius : AIR_LIGHT_RADIUS_LEAST;
-    const bright = l.r > l.g ? (l.r > l.b ? l.r : l.b) : (l.g > l.b ? l.g : l.b);
-    let s = (l.strength * bright) / (dx * dx + dy * dy + dz * dz + radius * radius);
-    if (forward.x * dx + forward.y * dy + forward.z * dz < 0) s *= AIR_LIGHT_BEHIND;
+    const r = l.r > 0 ? l.r : 0;
+    const g = l.g > 0 ? l.g : 0;
+    const b = l.b > 0 ? l.b : 0;
+    const bright = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    const d2 = dx * dx + dy * dy + dz * dz;
+    let s = (l.strength * bright) / (d2 + radius * radius);
+    // A light's share by the angle between the way the eye looks and the way to it: all of it straight ahead, AIR_LIGHT_BEHIND of it straight
+    // behind, and between by the cosine, so no light jumps as the eye turns.
+    const cos = d2 > 0 ? (forward.x * dx + forward.y * dy + forward.z * dz) / Math.sqrt(d2) : 1;
+    s *= AIR_LIGHT_BEHIND + (1 - AIR_LIGHT_BEHIND) * (0.5 + 0.5 * cos);
     if (!(s > 0) || !Number.isFinite(s)) continue;
     if (count === slots && s <= score[slots - 1]!) continue;
     let j = count < slots ? count : slots - 1;
@@ -95,16 +102,17 @@ export function keepAirLights(
     const l = lights[index[k]!]!;
     const facing = l.nx !== 0 || l.ny !== 0 || l.nz !== 0;
     let fade = 1;
-    if (cut > 0) {
+    if (cut > 0 && Number.isFinite(cut)) {
       fade = (score[k]! / cut - 1) / AIR_LIGHT_FADE;
-      fade = fade < 0 ? 0 : fade > 1 ? 1 : fade;
+      fade = fade >= 0 ? (fade > 1 ? 1 : fade) : 0;
     }
     const o = k * AIR_LIGHT_FLOATS;
     out[o] = l.x; out[o + 1] = l.y; out[o + 2] = l.z;
     out[o + 3] = l.radius > AIR_LIGHT_RADIUS_LEAST ? l.radius : AIR_LIGHT_RADIUS_LEAST;
-    out[o + 4] = l.nx; out[o + 5] = l.ny; out[o + 6] = l.nz;
+    const along = facing ? 1 / Math.sqrt(l.nx * l.nx + l.ny * l.ny + l.nz * l.nz) : 0;
+    out[o + 4] = l.nx * along; out[o + 5] = l.ny * along; out[o + 6] = l.nz * along;
     out[o + 7] = facing ? 1 : 0;
-    out[o + 8] = l.r; out[o + 9] = l.g; out[o + 10] = l.b;
+    out[o + 8] = l.r > 0 ? l.r : 0; out[o + 9] = l.g > 0 ? l.g : 0; out[o + 10] = l.b > 0 ? l.b : 0;
     out[o + 11] = l.strength * fade;
   }
   return kept;

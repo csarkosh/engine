@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { sourceText } from "../helpers/source.js";
 import {
-  AIR_LIGHT_FLOATS, AIR_LIGHTS_MOST, airLightCap, airLightScratch, keepAirLights, type AirLight,
+  AIR_LIGHT_BEHIND, AIR_LIGHT_FLOATS, AIR_LIGHTS_MOST, airLightCap, airLightScratch, keepAirLights, type AirLight,
 } from "../../src/game/airLights.js";
 
 const EYE = { x: 0, y: 0, z: 0 };
@@ -84,6 +84,56 @@ describe("the lights a frame keeps", () => {
     expect(pair.out[2]).toBe(3);
   });
 
+  it("scores a light straight behind the eye exactly a quarter of the same light straight ahead", () => {
+    const score = (z: number): number => {
+      const scratch = airLightScratch();
+      keepAirLights([light(z)], EYE, FWD, 8, new Float32Array(AIR_LIGHTS_MOST * AIR_LIGHT_FLOATS), scratch);
+      return scratch.score[0]!;
+    };
+    expect(score(-3)).toBe(0.25 * score(3));
+  });
+
+  it("changes no light's packed strength much as the eye turns across the lights, however it is turned", () => {
+    // Two lights, one kept: the kept one fades by how far it is above the other. One lies ahead, one behind; turning the eye
+    // through a whole circle in small steps carries each across the plane the old step sat on.
+    const lights = [light(5), light(-2.7)];
+    const strengths = (angle: number): number[] => {
+      const forward = { x: Math.sin(angle), y: 0, z: Math.cos(angle) };
+      const out = new Float32Array(AIR_LIGHTS_MOST * AIR_LIGHT_FLOATS);
+      const n = keepAirLights(lights, EYE, forward, 1, out, airLightScratch());
+      const byLight = [0, 0];
+      for (let k = 0; k < n; k++) byLight[out[k * AIR_LIGHT_FLOATS + 2]! === 5 ? 0 : 1] = out[k * AIR_LIGHT_FLOATS + 11]!;
+      return byLight;
+    };
+    const steps = 1440;
+    let worst = 0;
+    let before = strengths(0);
+    for (let i = 1; i <= steps; i++) {
+      const now = strengths((i / steps) * 2 * Math.PI);
+      for (let k = 0; k < 2; k++) worst = Math.max(worst, Math.abs(now[k]! - before[k]!));
+      before = now;
+    }
+    expect(worst).toBeLessThan(0.05);
+  });
+
+  it("packs a facing as a unit vector, and a zero facing as zero and not facing", () => {
+    const { out } = keep([light(3, { ny: 3, nz: 4 }), light(4)], 8);
+    expect(Array.from(out.subarray(4, 8))).toEqual([0, expect.closeTo(0.6, 6), expect.closeTo(0.8, 6), 1]);
+    expect(Array.from(out.subarray(AIR_LIGHT_FLOATS + 4, AIR_LIGHT_FLOATS + 8))).toEqual([0, 0, 0, 0]);
+  });
+
+  it("packs no colour channel below zero", () => {
+    const { out } = keep([light(3, { r: -2, g: 0.5, b: -0.1 })], 8);
+    expect(Array.from(out.subarray(8, 11))).toEqual([0, 0.5, 0]);
+  });
+
+  it("packs a finite strength where the score and the cut both overflow", () => {
+    const { n, out } = keep([light(1, { radius: 0.25, r: 1e38, strength: 1e38 }), light(1, { radius: 0.25, r: 1e38, strength: 1e38 })], 1);
+    expect(n).toBe(1);
+    expect(Number.isFinite(out[11])).toBe(true);
+    expect(out[11]).toBeGreaterThanOrEqual(0);
+  });
+
   it("writes only finite floats for a light at the eye, of no size, or with NaN, and never keeps the NaN light", () => {
     const { n, out } = keep([light(0, { radius: 0 }), light(1, { x: NaN })], 8);
     expect(n).toBe(1);
@@ -98,7 +148,7 @@ describe("the lights a frame keeps", () => {
     const out = new Float32Array(AIR_LIGHTS_MOST * AIR_LIGHT_FLOATS);
     const n = keepAirLights(lights, EYE, FWD, 8, out, scratch);
     const best = lights
-      .map((l) => ({ l, s: (l.strength) / (l.x * l.x + l.z * l.z + 1) }))
+      .map((l) => ({ l, s: (l.strength / (l.x * l.x + l.z * l.z + 1)) * (AIR_LIGHT_BEHIND + (1 - AIR_LIGHT_BEHIND) * (0.5 + 0.5 * (l.z / Math.hypot(l.x, l.z)))) }))
       .sort((p, q) => q.s - p.s)
       .slice(0, 9)
       .map((p) => p.l);
