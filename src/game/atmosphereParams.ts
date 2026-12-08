@@ -65,15 +65,15 @@ export function airTransmittance(t: number): [number, number, number] {
  * base and its falloff a metre of height (halving every six metres), and
  * the share of the way from the gradient's air to the sun's colour the haze
  * is seen in, so the far ground sits in a faint, warm veil at noon and the
- * crowns in less of it. Mirrors ATM_HAZE_DENSITY, ATM_HAZE_FALLOFF,
+ * crowns in less of it. Mirrors `atmHazeDensity` (the renderer's `HAZE.density` times the look's `haze`), ATM_HAZE_FALLOFF,
  * ATM_HAZE_SEAT and ATM_HAZE_WARMTH in `lite/atmospherePlugin.ts`. */
 export const HAZE = { density: 0.002, falloff: 0.12, seat: 1.5, warmth: 0.5 } as const;
 
 /** The haze's optical depth along a ray of slope `rdY` to `t` metres from an
  * eye `HAZE.seat` above its base: the height fog's integral at the haze's
  * own constants, as the shader takes it. */
-export function groundHazeAmount(rdY: number, t: number): number {
-  return heightFogAmount(HAZE.seat, rdY, t, HAZE.density, HAZE.falloff, 0);
+export function groundHazeAmount(rdY: number, t: number, density: number = HAZE.density): number {
+  return heightFogAmount(HAZE.seat, rdY, t, density, HAZE.falloff, 0);
 }
 
 /**
@@ -160,7 +160,10 @@ export type AtmosphereUniforms = {
   atmSunColour: [number, number, number];
   /** The gradient's far end, the fog's colour. */
   atmFarColour: [number, number, number];
-} & CloudUniforms;
+} & CloudUniforms & {
+  /** The ground haze's density: `HAZE.density` times the look's `haze`, filled by the renderer; last, so no earlier field moves. */
+  atmHazeDensity: [number];
+};
 
 /** A record of the right shape, every component zero, for `atmosphereUniforms` to fill. */
 export function emptyAtmosphereUniforms(): AtmosphereUniforms {
@@ -168,6 +171,7 @@ export function emptyAtmosphereUniforms(): AtmosphereUniforms {
     atmOn: [0], atmBaseDensity: [0], atmHeightDensity: [0], atmHeightFalloff: [0], atmReferenceLevel: [0], atmGradientScale: [0],
     atmSunPower: [0], atmSunWeight: [0], atmSunDir: [0, 0, 0], atmSunColour: [0, 0, 0], atmFarColour: [0, 0, 0],
     ...emptyCloudUniforms(),
+    atmHazeDensity: [0],
   };
 }
 

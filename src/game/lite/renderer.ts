@@ -405,7 +405,7 @@ import { FOG_DISTANCE } from "../../sim/forestConstants.js";
 import type { Level } from "../../sim/level.js";
 import { activeTerrainVariant, elevationAt, type LakeSource } from "../../sim/terrain.js";
 import type { ListenerPose } from "../listenerPose.js";
-import { GRADIENT_MID_STEP, atmosphereUniforms, emptyAtmosphereUniforms, fogGradientAt } from "../atmosphereParams.js";
+import { GRADIENT_MID_STEP, HAZE, atmosphereUniforms, emptyAtmosphereUniforms, fogGradientAt } from "../atmosphereParams.js";
 import { BASE_SPACING_BY_TIER } from "../clipmap.js";
 import { clutterReachFor } from "../clutterField.js";
 import {
@@ -1726,6 +1726,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     // The ground cloud is marched in the tier's steps while it has density: by the chain where there is one, and
     // then by no material.
     atmosphereUniforms(light.air, cloud, made.chain === null ? cloudMarchSteps(cloud) : 0, airValues);
+    airValues.atmHazeDensity[0] = HAZE.density * (look.haze ?? 1);
     // No chain: the woods over the way's mist stand in a haze of its colour, in the air every material draws.
     // Where no chain grades the frame, the game adds its own to the air (Day Hike's haze over the way down).
     if (made.chain === null) side.haze(airValues);

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
 import {
-  atmosphereUnder, atmosphereUniforms, emptyAtmosphereUniforms, fogGradientAt, fogGradientUnder, heightFogAmount, GRADIENT_MID_STEP, GRADIENT_STEPS,
+  atmosphereUnder, atmosphereUniforms, emptyAtmosphereUniforms, fogGradientAt, fogGradientUnder, groundHazeAmount, HAZE, heightFogAmount, GRADIENT_MID_STEP, GRADIENT_STEPS,
 } from "../../src/game/atmosphereParams.js";
 import { cloudFor, cloudUniforms, noCloud } from "../../src/game/cloudParams.js";
 import { WEATHER_PRESETS, airColourUnder, fogDensityUnder } from "../../src/game/weather.js";
@@ -127,6 +128,8 @@ describe("the atmosphere's uniforms", () => {
       atmSunColour: [r.sunColour.r, r.sunColour.g, r.sunColour.b],
       atmFarColour: [sky.mistAir.r, sky.mistAir.g, sky.mistAir.b],
       ...cloudUniforms(cloud, 8),
+      // The renderer fills it from the look; the record leaves it zero.
+      atmHazeDensity: [0],
     });
   });
 
@@ -136,6 +139,7 @@ describe("the atmosphere's uniforms", () => {
       "atmSunWeight", "atmSunDir", "atmSunColour", "atmFarColour",
       "atmCloudDensity", "atmCloudSteps", "atmCloudRange", "atmCloudFalloff", "atmCloudSeat", "atmCloudGroundRange", "atmCloudNear",
       "atmCloudTrail", "atmCloudNoiseScale", "atmCloudWind", "atmCloudGlow", "atmCloudColour", "atmCloudGroundRect",
+      "atmHazeDensity",
     ]);
   });
 
@@ -145,6 +149,7 @@ describe("the atmosphere's uniforms", () => {
     expect(off.atmOn).toEqual([0]);
     expect(off.atmCloudSteps).toEqual([0]);
     expect([off.atmBaseDensity, off.atmHeightDensity, off.atmSunDir, off.atmFarColour]).toEqual([[0], [0], [0, 0, 0], [0, 0, 0]]);
+    expect(off.atmHazeDensity).toEqual([0]);
   });
 
   it("fill the record handed in, on and then off again", () => {
@@ -155,5 +160,18 @@ describe("the atmosphere's uniforms", () => {
     expect(out).toEqual(atmosphereUniforms(r, noCloud(), 0));
     atmosphereUniforms(null, noCloud(), 0, out);
     expect(out).toEqual(atmosphereUniforms(null, noCloud(), 0));
+  });
+});
+
+describe("the ground haze's density as a setting", () => {
+  it("scales the haze's amount with the density handed in, and is today's with none", () => {
+    expect(groundHazeAmount(0.02, 300, 2 * HAZE.density)).toBeCloseTo(2 * groundHazeAmount(0.02, 300), 12);
+    expect(groundHazeAmount(0.02, 300, HAZE.density)).toBe(groundHazeAmount(0.02, 300));
+  });
+
+  it("is read by the fog shader as a uniform, the constant gone", () => {
+    const fog = readFileSync(new URL("../../src/game/shaders/atmosphere/fog.wgsl", import.meta.url), "utf8");
+    expect(fog).toContain("material.atmHazeDensity");
+    expect(fog).not.toContain("ATM_HAZE_DENSITY");
   });
 });
