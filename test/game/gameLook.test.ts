@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENGINE_LOOK, LINE_FAR, LINE_FROM, LINE_NEAR, LINE_TO, NO_FINISH, finishDrawsInGrade, finishDrawsLine, finishDrawsLineThrough, finishDrawsLineWater, finishGradeUniform, finishLineBandUniform, finishLineFarUniform, finishLineUniform, gameLook, lookGradeAt, type LookFinish, type LookGrade } from "../../src/game/gameLook.js";
+import { ENGINE_LOOK, LINE_FAR, LINE_FROM, LINE_NEAR, LINE_TO, NO_FINISH, finishDrawsInGrade, finishDrawsLine, finishDrawsLineThrough, finishDrawsLineWater, finishGradeUniform, finishLineBandUniform, finishLineFarUniform, finishLineUniform, gameLook, lookGradeAt, lookLightsAir, type LookFinish, type LookGrade } from "../../src/game/gameLook.js";
 import { PAINT_OILS, mixPalette } from "../../src/game/gradeParams.js";
 import { SWARD_FLOOR, SWARD_MAX } from "../../src/game/groundHexParams.js";
 import { sunPositionAt } from "../../src/game/sky.js";
@@ -25,6 +25,23 @@ describe("a game's look over the engine's", () => {
     expect(ENGINE_LOOK.glow).toBeUndefined();
     const glow = { threshold: 0.8, strength: 1.5, radius: 2, mist: 1 };
     expect(gameLook({ glow }).glow).toBe(glow);
+  });
+
+  it("has no air of its own and no ground haze: the air is the engine's as it always was, until a game gives one", () => {
+    expect(gameLook().air).toBeUndefined();
+    expect(ENGINE_LOOK.air).toBeUndefined();
+    expect(gameLook().haze).toBeUndefined();
+    expect(ENGINE_LOOK.haze).toBeUndefined();
+    const air = { scatter: 0.06, fog: 3, lobe: 1 };
+    expect(gameLook({ air }).air).toBe(air);
+    expect(gameLook({ haze: 2 }).haze).toBe(2);
+  });
+
+  it("lights the air only where a look gives an air", () => {
+    expect(lookLightsAir(undefined)).toBe(false);
+    expect(lookLightsAir({ scatter: 0.06, fog: 3, lobe: 1 })).toBe(true);
+    expect(lookLightsAir(gameLook().air)).toBe(false);
+    expect(lookLightsAir(gameLook({ air: { scatter: 0, fog: 0, lobe: 0 } }).air)).toBe(true);
   });
 
   it("holds the engine's constants as the engine's own look", () => {

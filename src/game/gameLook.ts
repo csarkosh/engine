@@ -165,6 +165,14 @@ export type GameLook = {
    */
   readonly glow?: LookGlow;
   /**
+   * How the air answers the lights a game sets (`LookAir`). Absent, the default: no light is drawn in the air.
+   */
+  readonly air?: LookAir;
+  /**
+   * The ground haze's density as a multiple of the engine's own (absent: 1). Read where the ground haze is drawn.
+   */
+  readonly haze?: number;
+  /**
    * A sea that catches the light (`LookWater`): a glossier surface, more of the wind sea's ripples on its normal and a brighter
    * reflection of the sky, for a dark graded frame in which the engine's own sea reads as one flat sheet. Absent, the default: the
    * sea's shader text and uniforms are the engine's own. Written into the sea's shader text when the renderer is made, so it is
@@ -403,6 +411,24 @@ export function lookWater(water: LookWater | undefined): SeaWaterLook | null {
   return gloss === 0 && ripple === 0 && reflect === 1 && chop === 0 && skyline === 0 && deep === 0 && haze === 1
     ? null
     : { gloss, ripple, reflect, chop, skyline, deep, haze };
+}
+
+/**
+ * How the air answers the lights a game sets (`setAirLights`), three numbers. Absent, the default: no light is drawn in the air and the far
+ * softening's text is the engine's own.
+ */
+export type LookAir = {
+  /** How strongly even air scatters a light to the eye. */
+  readonly scatter: number;
+  /** How strongly the ground cloud scatters it. */
+  readonly fog: number;
+  /** How far a facing light is thrown forward: 0 lights its whole side evenly, 1 falls off by the cosine from straight out. */
+  readonly lobe: number;
+};
+
+/** Whether a look gives the air its lights (`LookAir`). */
+export function lookLightsAir(air: LookAir | undefined): air is LookAir {
+  return air !== undefined;
 }
 
 /** What a game asks of the glow: the halation's numbers, which the engine's constants give when the look has none. */
