@@ -688,6 +688,7 @@ describe("layer boundaries", () => {
       at("game", "framePace.ts"),
       at("game", "atmosphereParams.ts"),
       at("game", "cloudParams.ts"),
+      at("game", "airLights.ts"),
       at("game", "clipmap.ts"),
       at("game", "facePatches.ts"),
       at("game", "roadPaint.ts"),
