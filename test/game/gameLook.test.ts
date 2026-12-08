@@ -8,7 +8,7 @@ import { PAINT_STRENGTH } from "../../src/game/postParams.js";
 import { DEFAULT_HOUR } from "../../src/game/skyWait.js";
 import { emptyTerrainUniforms, terrainUniforms } from "../../src/game/terrainUniforms.js";
 import { DEFAULT_WEATHER, WEATHER_PRESETS } from "../../src/game/weather.js";
-import { farSoftWgsl, gradeWgsl, FAR_SOFT_WGSL, POST_VERTEX_WGSL, depthResolveWgsl, lineOnlyWgsl, passLayout } from "../../src/game/lite/postWgsl.js";
+import { farSoftWgsl, gradeWgsl, FAR_SOFT_WGSL, FAR_SOFT_CLOUD_MARCH, AIR_LIGHTS_BYTES, POST_VERTEX_WGSL, depthResolveWgsl, lineOnlyWgsl, passLayout } from "../../src/game/lite/postWgsl.js";
 import { lineOnTier, lineOnlyUniforms } from "../../src/game/lite/lineOnly.js";
 import { emptyFarSoftUniforms } from "../../src/game/postFrame.js";
 import { fill, wgsl } from "../../src/game/shaders/shaderText.js";
@@ -284,14 +284,34 @@ describe("a game's look over the engine's", () => {
     expect(sha(farSoftWgsl(true, false, true))).toBe("4e22d4e11a0780c007dcc883c123af2362cf547f411e23cd0f08f45f877382b0");
   });
 
+  it("lays the lights in the air into the far softening only where asked", () => {
+    const air = farSoftWgsl(false, false, false, true);
+    expect(air).not.toContain("${");
+    expect(air).toContain("@binding(6)var<uniform>air:AirLights");
+    expect(air).toContain("fn airLightAir(");
+    expect(air).toContain("fn atmCloudLit(");
+    expect(air).toContain("let lit=atmCloudLit(u.farEye,rd,t);let od=lit.a;");
+    expect(air).not.toContain("atmCloudDepth(u.farEye");
+    expect(air).toContain("col+=air.k.z*lit.rgb;");
+    expect(air.indexOf("col+=air.k.y*airGlowAt(vUV,d);")).toBeGreaterThan(air.indexOf("col+=air.k.z*lit.rgb;"));
+    const seen = farSoftWgsl(true, true, false, true);
+    expect(seen).toContain("@binding(8)var<uniform>air:AirLights");
+    expect(seen).not.toContain("@binding(6)var<uniform>air");
+    expect(seen.indexOf("col+=air.k.y*airGlowAt(vUV,d);")).toBeLessThan(seen.indexOf("col=finishLineThrough(vUV,col);"));
+    expect(farSoftWgsl(true, false, false, true)).toContain("@binding(6)var<uniform>air:AirLights");
+    expect(AIR_LIGHTS_BYTES).toBe(784);
+    expect(farSoftWgsl(false)).not.toContain("air");
+  });
+
   it("builds the far softening's text as it was where the look does not draw the line through", () => {
     const farSoft = wgsl(sourceText("game/shaders/post/farSoft.fragment.wgsl"));
     const lineText = wgsl(sourceText("game/shaders/post/finishLine.wgsl"));
     // The text a look with a line had before the field: the line's functions after the constants and its call after the cloud.
-    const before = fill(farSoft, { lineFunctions: `\n${lineText}`, lineCall: "\n  col=finishLine(vUV,col);" });
+    const unset = { airFunctions: "", cloudMarch: FAR_SOFT_CLOUD_MARCH, cloudLit: "", airCall: "" };
+    const before = fill(farSoft, { ...unset, lineFunctions: `\n${lineText}`, lineCall: "\n  col=finishLine(vUV,col);" });
     expect(farSoftWgsl(true)).toBe(before);
     expect(farSoftWgsl(true, false)).toBe(before);
-    expect(farSoftWgsl(false)).toBe(fill(farSoft, { lineFunctions: "", lineCall: "" }));
+    expect(farSoftWgsl(false)).toBe(fill(farSoft, { ...unset, lineFunctions: "", lineCall: "" }));
     // With no line there is nothing to draw through.
     expect(farSoftWgsl(false, true)).toBe(FAR_SOFT_WGSL);
     for (const text of [before, FAR_SOFT_WGSL]) {

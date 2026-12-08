@@ -40,6 +40,11 @@ import { HALATION_CAP, HALATION_THRESHOLD, PAINT_REACH } from "../postParams.js"
 import postVertexSource from "../shaders/post/post.vertex.wgsl?raw";
 import depthResolveFragmentSource from "../shaders/post/depthResolve.fragment.wgsl?raw";
 import farSoftFragmentSource from "../shaders/post/farSoft.fragment.wgsl?raw";
+import farSoftCloudMarchSource from "../shaders/post/farSoftCloudMarch.wgsl?raw";
+import airLightsSource from "../shaders/post/airLights.wgsl?raw";
+import airCloudMarchSource from "../shaders/post/airCloudMarch.wgsl?raw";
+import airCloudLitSource from "../shaders/post/airCloudLit.wgsl?raw";
+import airCallSource from "../shaders/post/airCall.wgsl?raw";
 import taaFragmentSource from "../shaders/post/taa.fragment.wgsl?raw";
 import taaSharpenFragmentSource from "../shaders/post/taaSharpen.fragment.wgsl?raw";
 import paintFragmentSource from "../shaders/post/paint.fragment.wgsl?raw";
@@ -119,6 +124,12 @@ export function depthResolveWgsl(samples: number): string {
   return fill(wgsl(depthResolveFragmentSource), { samples });
 }
 
+/** The statement that marches the cloud's depth, as the far softening has it with no lights in the air. */
+export const FAR_SOFT_CLOUD_MARCH = wgsl(farSoftCloudMarchSource);
+
+/** The bytes of the lights-in-the-air uniform: a vec4 of the look's terms, then sixteen lights of three vec4s. */
+export const AIR_LIGHTS_BYTES = 784;
+
 /**
  * farSoft.fragment.glsl. `line`: the look's finish draws a line (`GameLook.finish.line`); without it the text is
  * the game's own, none of the line's code in it.
@@ -140,12 +151,19 @@ export function depthResolveWgsl(samples: number): string {
  * `water` (with `line`): the line goes only a little way under the water (`GameLook.finish.lineWater`: the rule in `lineWaterCore.wgsl`, a pixel's
  * place in `finishLineWater.wgsl`), read from beside its place by the sway and kept by the share the rule gives; one uniform more (`lineWater`).
  * Without it the text is what it was.
+ *
+ * `air`: the look has lights in the air (`airLights.wgsl`): their uniform at binding 8 when the line goes through marked surfaces, 6 otherwise,
+ * the cloud's march gathering their light and the glow along each pixel's ray. Without it the text is what it was.
  */
-export function farSoftWgsl(line: boolean, through = false, water = false): string {
+export function farSoftWgsl(line: boolean, through = false, water = false, air = false): string {
   const seen = line && through;
   const under = line && water;
   const measure = seen ? "lineSeen" : "lineEdge";
   return fill(wgsl(farSoftFragmentSource), {
+    airFunctions: air ? `\n${fill(wgsl(airLightsSource), { binding: seen ? 8 : 6 })}` : "",
+    cloudMarch: air ? wgsl(airCloudMarchSource) : FAR_SOFT_CLOUD_MARCH,
+    cloudLit: air ? `\n    ${wgsl(airCloudLitSource)}` : "",
+    airCall: air ? `\n  ${wgsl(airCallSource)}` : "",
     lineFunctions: line ? `\n${wgsl(finishLineSource)}${seen ? `\n${wgsl(finishLineThroughCoreSource)}\n${wgsl(finishLineThroughSource)}` : ""}${under ? `\n${wgsl(lineWaterCoreSource)}\n${wgsl(finishLineWaterSource)}` : ""}` : "",
     lineCall: under
       ? `\n  let lineW=lineUnder(vUV);\n  col=mix(col,col*u.finishLine.xyz,${measure}(vUV+lineW.xy*u.texel)*lineW.z*u.finishLine.w);`
