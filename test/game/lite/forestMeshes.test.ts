@@ -39,4 +39,14 @@ describe("the billboards' cards joining the scene on Babylon Lite", () => {
   it("count the bakes still to settle as `baking()`, which is 0 once every one has settled", () => {
     expect(source).toContain("    baking() {\n      return Math.max(0, baking);\n    },");
   });
+
+  it("are made from the pictures a session before kept, where there are some, with no bake, in the same step as the rest", () => {
+    const kept = bake.slice(bake.indexOf("if (kept !== undefined) {"), bake.indexOf("      return;\n    }") + 20);
+    expect(kept).toContain("landedCards.push({ board, slot, albedo: kept.albedo, normal: kept.normal });");
+    expect(kept).toContain("baking--;\n      if (baking === 0 && adopted) dressLanded();\n      return;");
+    expect(kept).not.toContain("baker.");
+    // Looked for before anything of the bake is made, and kept only once its fields are made.
+    expect(bake.indexOf("KEPT_FOR_NEXT.get")).toBeLessThan(bake.indexOf("impostorBakeFrame("));
+    expect(bake.indexOf("KEPT_FOR_NEXT.put")).toBeGreaterThan(bake.indexOf("fieldMaker.fields("));
+  });
 });

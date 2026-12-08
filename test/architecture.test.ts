@@ -627,7 +627,7 @@ describe("layer boundaries", () => {
     expect(next).toContain("    ahead.warmFor(route.token, search, tier, ask.worker, ask.key);");
     expect([...main.matchAll(/\bahead\.warmFor\(/g)].length).toBe(1);
     // Withdrawn by a null ask, whatever page is shown; and ended when the landing page is shown.
-    const withdrawn = next.indexOf("    if (ask === null) {\n      ahead.endFor();\n      return true;\n    }");
+    const withdrawn = next.indexOf("    if (ask === null) {\n      ahead.endFor();\n      KEPT_FOR_NEXT.keep(false);\n      return true;\n    }");
     expect(withdrawn).toBeGreaterThan(0);
     expect(withdrawn).toBeLessThan(next.indexOf("parseRoute("));
     expect([...main.matchAll(/\bahead\.endFor\(\);/g)].length).toBe(3);

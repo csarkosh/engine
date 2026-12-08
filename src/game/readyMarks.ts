@@ -34,6 +34,15 @@ export const READY_MARKS = [
 
 export type ReadyMark = (typeof READY_MARKS)[number];
 
+/**
+ * What the session found made ahead of it, by kind: the forest's first cells from the world made ahead
+ * (`preparedScenery.ts`), the clutter's first answer from it, the billboards' pictures and the rocks' cuts a session
+ * before kept for it (`keptForNext.ts`), and the ground's images decoded on a worker (`groundDecode.ts`).
+ */
+export const AHEAD_KINDS = ["forestBands", "clutter", "impostors", "rockCuts", "groundWorker"] as const;
+
+export type AheadKind = (typeof AHEAD_KINDS)[number];
+
 /** What a frame the settling looked at was kept waiting by: a shader module asked for, a pipeline asked for or landed, or pipelines still compiling. */
 export type SettleWait = "modules" | "pipelines" | "makes";
 
@@ -46,6 +55,8 @@ export type ReadyRecord = {
   marks: Record<ReadyMark, number | null>;
   /** The settling's frames: how many it looked at, how many of them each wait kept it from settling on, and the last one's. */
   settle: { tries: number; waits: Record<SettleWait, number>; last: SettleWait | null };
+  /** Whether the session used what was made ahead of it, by kind (`AHEAD_KINDS`): false until it does. */
+  ahead: Record<AheadKind, boolean>;
 };
 
 export type ReadyMarks = {
@@ -53,6 +64,8 @@ export type ReadyMarks = {
   mark(name: ReadyMark): void;
   /** A frame the settling looked at: what kept it waiting, or null where it settled. */
   settleTry(wait: SettleWait | null): void;
+  /** The session used something of `kind` made ahead of it. */
+  used(kind: AheadKind): void;
   /** A copy of the record. */
   read(): ReadyRecord;
 };
@@ -72,6 +85,7 @@ export function createReadyMarks(session: number, now: () => number): ReadyMarks
   const began = now();
   const marks = Object.fromEntries(READY_MARKS.map((name) => [name, null])) as Record<ReadyMark, number | null>;
   const waits: Record<SettleWait, number> = { modules: 0, pipelines: 0, makes: 0 };
+  const ahead = Object.fromEntries(AHEAD_KINDS.map((kind) => [kind, false])) as Record<AheadKind, boolean>;
   let tries = 0;
   let last: SettleWait | null = null;
   return {
@@ -84,7 +98,10 @@ export function createReadyMarks(session: number, now: () => number): ReadyMarks
       waits[wait]++;
       last = wait;
     },
-    read: () => ({ session, began, marks: { ...marks }, settle: { tries, waits: { ...waits }, last } }),
+    used(kind) {
+      ahead[kind] = true;
+    },
+    read: () => ({ session, began, marks: { ...marks }, settle: { tries, waits: { ...waits }, last }, ahead: { ...ahead } }),
   };
 }
 
@@ -92,6 +109,7 @@ export function createReadyMarks(session: number, now: () => number): ReadyMarks
 const NO_MARKS: ReadyMarks = {
   mark: () => undefined,
   settleTry: () => undefined,
+  used: () => undefined,
   read: () => createReadyMarks(0, () => 0).read(),
 };
 

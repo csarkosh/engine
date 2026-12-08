@@ -55,6 +55,8 @@ import {
   CLUTTER_MODEL_IDS, CUT_CLASSES, DRIFTLOG_BLEACH, FAR_LOD, FOLIAGE_BY_CLASS, NEAR_LOD, takesGroundMarks, SHRUB_F0, SHRUB_ROUGHNESS, WET_CAP_BY_CLASS, clutterLodNames,
   clutterNearLodName, cutModel, seatDriftLogs,
 } from "../clutterInstances.js";
+import { KEPT_FOR_NEXT } from "../keptForNext.js";
+import { readyMarksNow } from "../readyMarks.js";
 import { createClutterLists, type ClutterBucket, type ClutterLists } from "../clutterLists.js";
 import type { FirstBuilds } from "../firstBuilds.js";
 import { FOLIAGE_CARD_CONTRAST, coverAlbedoTint } from "../coverAlbedoParams.js";
@@ -141,6 +143,15 @@ type Geometry = {
   colors?: Float32Array;
 };
 
+/** The bytes of two levels' geometry. */
+function geometryBytes(levels: readonly (readonly Geometry[])[]): number {
+  let total = 0;
+  for (const level of levels) {
+    for (const g of level) total += g.positions.byteLength + g.normals.byteLength + g.indices.byteLength + (g.uvs?.byteLength ?? 0) + (g.tangents?.byteLength ?? 0) + (g.colors?.byteLength ?? 0);
+  }
+  return total;
+}
+
 /** A row of a class: the material its two levels share, and each level's geometry. */
 type Row = { material: PbrMaterialProps; vegetation: Vegetation | null; levels: [Geometry[], Geometry[]] };
 
@@ -162,6 +173,8 @@ function geometryOf(part: ModelPart): Geometry {
 }
 
 export function createClutterMeshes(engine: EngineContext, scene: SceneContext, seed: number, options: ClutterMeshOptions): ClutterMeshes {
+  /** The session's record of what it found made ahead (`readyMarks.ts`). */
+  const readyMarks = readyMarksNow();
   const { radiusScale, nearBlades } = options;
   const loads = new AbortController();
   const materials: PbrMaterialProps[] = [];
@@ -275,6 +288,15 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
       // lists would change shape the moment its level swaps. A cut is unwelded, so it carries no tangent.
       const index = cutModel(cls, variant);
       for (let cut = 0; cut < ROCK_CUTS; cut++) {
+        // The cut a session before made of this model, kept for this one (`keptForNext.ts`): a cut is of the model's
+        // own vertices, the levels named, and the cut's number alone.
+        const key = `${id}|${cls}|${variant}|${cut}|${nearName}|${farName}|${near === far ? "far" : "near"}`;
+        const kept = KEPT_FOR_NEXT.get<[Geometry[], Geometry[]]>("rockCut", options.tier, key);
+        if (kept !== undefined) {
+          readyMarks.used("rockCuts");
+          rows.push({ material: made, vegetation, levels: kept });
+          continue;
+        }
         // Each cut in a task of its own: the page draws and answers between them.
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
         if (disposed) return rows;
@@ -283,7 +305,10 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
           const relief = rockRelief({ positions: part.positions, normals: part.normals, uvs: part.uvs, indices: part.indices }, planes, index, cut);
           return { positions: relief.positions, normals: relief.normals, indices: relief.indices, colors: relief.colors, ...(relief.uvs === null ? {} : { uvs: relief.uvs }) };
         };
-        rows.push({ material: made, vegetation, levels: [near.map(cutOf), far.map(cutOf)] });
+        const levels: [Geometry[], Geometry[]] = [near.map(cutOf), far.map(cutOf)];
+        // Kept for the next session, where the game asked: a cut's arrays are read and never written after this.
+        KEPT_FOR_NEXT.put("rockCut", options.tier, key, levels, geometryBytes(levels));
+        rows.push({ material: made, vegetation, levels });
       }
     }
     return rows;

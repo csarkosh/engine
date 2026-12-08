@@ -26,6 +26,7 @@ import { createRouteAnnouncer } from "./game/routeAnnounce.js";
 import { worldInputs } from "./game/worldInputs.js";
 import { sceneLine, startWorldPrep, worldPrepLine, type WorldPrep, type WorldPrepOutcome } from "./game/worldPrep.js";
 import { askedTier, createWorldAhead, type WorldMadeFrom } from "./game/worldAhead.js";
+import { KEPT_FOR_NEXT } from "./game/keptForNext.js";
 import type { PatchWork } from "./game/patchWork.js";
 import type { RingWork } from "./game/ringWork.js";
 import type { ClutterWork } from "./game/clutterWork.js";
@@ -132,6 +133,7 @@ export function startShell<
     get lobby() { return lobby; },
     get launching() { return launching; },
     get nextWorld() { return nextWorld; },
+    get keepForNext() { return keepForNext; },
     get signaling() { return signalingOn; },
   });
   if (!found) throw new Error("#app not found");
@@ -323,6 +325,7 @@ export function startShell<
     verdict = next;
     if (next.play) return;
     ahead.dispose();
+    KEPT_FOR_NEXT.keep(false);
     // (Nothing of a session is made for a visitor who cannot play: what was made ahead of Play is ended.)
     if (!turnedAwayTold) {
       turnedAwayTold = true;
@@ -407,10 +410,28 @@ export function startShell<
    * The game says when; the shell only refuses where no session of this page is up at a session's address, for a
    * follower (the host names its next session), and before the GPU's signals or under a verdict that is not "can".
    */
+  /**
+   * A session's ask to keep what it makes for the next session at its address (`PageHost.keepForNext`,
+   * `keptForNext.ts`). Off is always taken, and lets go of what is held. On is refused off a session's address, on a
+   * touch device (as a game keeps its own heavier things), for a follower and under a verdict that is not "can".
+   */
+  function keepForNext(on: boolean): boolean {
+    if (!on) {
+      KEPT_FOR_NEXT.keep(false);
+      return true;
+    }
+    if (parseRoute(location.pathname).kind !== "game" || side.landingUp() || touch) return false;
+    if (verdict === null || !verdict.play) return false;
+    if (lobby !== null && lobby.state.role === "client") return false;
+    KEPT_FOR_NEXT.keep(true);
+    return true;
+  }
+
   function nextWorld(ask: NextWorldAsk | null): boolean {
     // Withdrawn: the next session at this address starts its own world, as it would have.
     if (ask === null) {
       ahead.endFor();
+      KEPT_FOR_NEXT.keep(false);
       return true;
     }
     const route = parseRoute(location.pathname);
@@ -1028,8 +1049,9 @@ export function startShell<
     // running on, and it would also drop and re-place the still behind them.
     if (isLandingRoute(route) && side.landingUp()) {
       side.showPanel(route);
-      // What a session asked to be made for its own address is no Play's (`nextWorld`).
+      // What a session asked to be made for its own address is no Play's (`nextWorld`), nor what it kept (`keepForNext`).
       ahead.endFor();
+      KEPT_FOR_NEXT.keep(false);
       pageRow();
       announcer.now();
       paintRoster();
@@ -1108,7 +1130,9 @@ export function startShell<
         back: () => leavePanel(browserExit),
       });
       // What a session asked to be made for its own address is no Play's (`nextWorld`): the landing page warms its own.
+      // Nor what it kept for the next (`keepForNext`).
       ahead.endFor();
+      KEPT_FOR_NEXT.keep(false);
       announcer.now();
       paintRoster();
       warmWorld();
@@ -1125,6 +1149,9 @@ export function startShell<
     // its renderer, before building its own. A throw anywhere in the chain
     // leaves a line rather than a blank page.
     const cancelled = (): boolean => token !== renderToken;
+    // A session starts: what is made from here is kept for the one after only if it asks again (`keepForNext`); what a
+    // session before kept is this one's to read until it is ready.
+    KEPT_FOR_NEXT.sessionStarts();
     // The intro Play started, over the session from here: its bar is the one the
     // loads report to, and the download waits for its buffer (`before`). A
     // follower is brought here by the host's Play, with no click of its own,
@@ -1443,6 +1470,11 @@ export function startShell<
     );
     // Ready or failed, whatever of the files asked for ahead no one took is no one's now.
     void handle.ready.then(() => pageFilesAhead.drop(), () => pageFilesAhead.drop());
+    // And what a session before kept for this one, unless this one asked to keep for the next (`keepForNext`).
+    const letKeptGo = (): void => {
+      if (!KEPT_FOR_NEXT.keeping()) KEPT_FOR_NEXT.drop();
+    };
+    void handle.ready.then(letKeptGo, letKeptGo);
     // Under an opening the session is covered until its cut (`Opening.launched`).
     opening?.launched(handle);
     announcer.afterPaint();

@@ -62,7 +62,7 @@ describe("the page's shell", () => {
     const host = sourceText("game/pageGame.ts");
     expect(host).toContain("  /** Whether this build can reach a signaling server: development, or a build given an address. */\n  readonly signaling: boolean;\n};");
     const fields = host.slice(host.indexOf("export type PageHost = {"), host.indexOf("\n};\n", host.indexOf("export type PageHost = {")));
-    expect(fields.match(/^ {2}readonly \w+/gm)).toHaveLength(19);
+    expect(fields.match(/^ {2}readonly \w+/gm)).toHaveLength(20);
   });
 
   it("the game's side may ask for the next session's world at the address it is at, and reads nothing more of the shell for it", () => {
@@ -72,5 +72,7 @@ describe("the page's shell", () => {
     expect(host).toContain('  tier: QualityTier | "session" | null;\n');
     expect(host).toContain("  worker?: () => Worker;\n");
     expect(shell).toContain("    get nextWorld() { return nextWorld; },");
+    expect(host).toContain("  readonly keepForNext: (on: boolean) => boolean;\n");
+    expect(shell).toContain("    get keepForNext() { return keepForNext; },");
   });
 });

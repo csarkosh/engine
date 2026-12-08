@@ -116,6 +116,8 @@ import {
 import { DRAW_ORDER, createDrawOrders } from "./drawOrder.js";
 import type { FrameUploads } from "./frameUploads.js";
 import { createImpostorBaker, type BakeMesh } from "./impostorBake.js";
+import { KEPT_FOR_NEXT } from "../keptForNext.js";
+import { readyMarksNow } from "../readyMarks.js";
 import type { ReflectionRegistry } from "./lakePanorama.js";
 import { KEPT_INSTANCES, MATRIX_BYTES, listBytes, sameFloats, writeListData } from "./listMeshes.js";
 import { createRebuilds } from "./rebuildJobs.js";
@@ -268,7 +270,12 @@ export function cardGeometry(quad: ImpostorQuad): { positions: Float32Array; nor
   };
 }
 
+/** A billboard's two pictures as its card is made from them: the colour with the distance field in its alpha, and the normals. */
+type BakedPictures = { albedo: Uint8Array; normal: Uint8Array };
+
 export function createForestMeshes(engine: EngineContext, scene: SceneContext, seed: number, options: ForestMeshOptions): ForestMeshes {
+  /** The session's record of what it found made ahead (`readyMarks.ts`). */
+  const readyMarks = readyMarksNow();
   const nearRadius = options.nearRadius ?? NEAR_RADIUS;
   const fades = forestFadeBands(nearRadius);
   const collector = createBandCollector(seed);
@@ -616,6 +623,17 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
    */
   async function bakeBillboard(board: Billboard, slot: number, box: { min: Vec3; max: Vec3 }, pose: Float32Array, meshes: () => BakeMesh[]): Promise<void> {
     const name = board.bake.name;
+    // The pictures a session before made of this billboard, kept for this one (`keptForNext.ts`): its card is made
+    // from them, and nothing is baked. A billboard's name is its model, its bark set and its pose; the tier, its level.
+    const kept = KEPT_FOR_NEXT.get<BakedPictures>("impostor", options.tier, name);
+    if (kept !== undefined) {
+      board.bake.ms = 0;
+      landedCards.push({ board, slot, albedo: kept.albedo, normal: kept.normal });
+      readyMarks.used("impostors");
+      baking--;
+      if (baking === 0 && adopted) dressLanded();
+      return;
+    }
     const fail = (): void => {
       if (disposed || abandoned) return;
       board.bake.state = "failed";
@@ -654,6 +672,8 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
       // The bake's own time is to here: its card waits for the other bakes.
       board.bake.ms = performance.now() - board.startedAt;
       landedCards.push({ board, slot, albedo: fields.albedo, normal: fields.normal });
+      // Kept for the next session, where the game asked: the arrays are read and never written after this.
+      KEPT_FOR_NEXT.put("impostor", options.tier, name, { albedo: fields.albedo, normal: fields.normal } satisfies BakedPictures, fields.albedo.byteLength + fields.normal.byteLength);
     } catch (error) {
       if (!disposed && !abandoned) console.error(`forest impostor bake failed: ${name}`, error);
       fail();
