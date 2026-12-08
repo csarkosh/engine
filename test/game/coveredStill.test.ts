@@ -36,8 +36,10 @@ describe("a cover with no film playing, where a frame may carry more of the load
     unread();
   });
 
-  it("is what widens the renderer's upload budget, and nothing else", () => {
-    expect(sourceText("app.ts")).toContain("renderer.drawFrame(filmDraw.asks(), filmDraw.still());");
-    expect(sourceText("game/lite/renderer.ts")).toContain("      uploads.widen(still === true);");
+  it("is what widens the renderer's upload budget, read as each frame's sync begins, and nothing else", () => {
+    const app = sourceText("app.ts");
+    expect(app).toContain("before: eyeBefore, still: filmDraw.still() });");
+    expect(app.match(/filmDraw\.still\(\)/g)).toHaveLength(1);
+    expect(sourceText("game/lite/renderer.ts")).toContain("      uploads.widen(frame.still === true);");
   });
 });

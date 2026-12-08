@@ -39,8 +39,12 @@ export type FreecamView = { x: number; y: number; z: number; yaw: number; pitch:
 /** This frame's view inputs that come from neither the world nor the clock. */
 /** `before` is the local player's pose as the frame's last tick began
  * (`eyeBlend.ts`): the eye is drawn `alpha` of the way from it to the pose
- * now. Absent or null, the eye is drawn where the tick left it. */
-export type FrameView = { dt: number; sprinting: boolean; before?: EyePose | null };
+ * now. Absent or null, the eye is drawn where the tick left it. `still` says a
+ * cover with no film playing shows now (`CoveredDraw.still`), read as the frame
+ * begins: this sync's hand-overs of the streamed world may share the frame up
+ * to a larger budget, which no film and no live picture can lose a frame to.
+ * Absent, the open budget. */
+export type FrameView = { dt: number; sprinting: boolean; before?: EyePose | null; still?: boolean };
 
 /**
  * The renderer as the hike holds it: what it is told, what it is asked, and
@@ -190,10 +194,9 @@ export type WorldRenderer<S> = {
   /**
    * Draws one frame of the world as the last `sync` left it. `asks` is the most pipelines the frame may ask
    * for off the page's thread while the world loads, where the caller paces them (`loadPace.ts`); without it
-   * the renderer's own number. `still` says the frame is under a cover with no film playing (`CoveredDraw.still`):
-   * the streamed world's hand-overs may share it up to a larger budget, which no film can lose a frame to.
+   * the renderer's own number.
    */
-  drawFrame(asks?: number, still?: boolean): void;
+  drawFrame(asks?: number): void;
   /** Calls `frame` once for each frame the page shows from now on, until
    * `stopLoop`: the loop that steps the world and draws it. */
   runLoop(frame: () => void): void;

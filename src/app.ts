@@ -1150,7 +1150,7 @@ function buildGame<
   /** The frame's draw: every frame, or, while the intro's film covers the session, as often as the film affords (`loadPace.ts`). */
   const filmDraw = createCoveredDraw();
   function drawSession(): void {
-    if (filmDraw.due(performance.now())) renderer.drawFrame(filmDraw.asks(), filmDraw.still());
+    if (filmDraw.due(performance.now())) renderer.drawFrame(filmDraw.asks());
   }
 
   let last = sessionClock();
@@ -1274,7 +1274,9 @@ function buildGame<
   function frame(live: Live, state: S, cmd: InputCommand | null, dt: number): void {
     const self = state.players.get(live.localEntityId);
     side.beforeSync(live.world, state, live.localEntityId, dt);
-    renderer.sync(state, live.localEntityId, accumulator.alpha, { dt, sprinting: input.sprinting, before: eyeBefore });
+    // Whether a still cover shows is read as the frame begins, so the sync's hand-overs are budgeted by this frame's
+    // cover, never the last draw's: the first frame after a lift and a film begun under the cover get the open one.
+    renderer.sync(state, live.localEntityId, accumulator.alpha, { dt, sprinting: input.sprinting, before: eyeBefore, still: filmDraw.still() });
     playWildlifeAudio();
     syncWind();
     syncDrip();

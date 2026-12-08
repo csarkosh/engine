@@ -98,9 +98,12 @@ export type FrameUploads = {
   made(meshes?: number): void;
   dropped(meshes?: number): void;
   marked(materials?: number): void;
-  /** Closes the frame's record: it becomes `last`, and the next frame's begins with the whole budget. */
+  /** Closes the frame's record: it becomes `last`, and the next frame's begins with the whole open budget. */
   close(): void;
-  /** Whether a cover is over the session: the frame's budget is `COVERED_UPLOAD_BUDGET_BYTES` while it is, else the renderer's own. */
+  /**
+   * Whether a cover with no film playing shows as this frame begins: its budget is `COVERED_UPLOAD_BUDGET_BYTES` if
+   * so, else the open one, until `close` ends the frame (the next is open unless widened again as it begins).
+   */
   widen(covered: boolean): void;
   /** The frame's budget now. */
   readonly budget: number;
@@ -188,6 +191,7 @@ export function createFrameUploads(open: number = UPLOAD_BUDGET_BYTES, covered: 
       copyCounts(now, last);
       copyCounts(NONE, now);
       frame++;
+      budget = open;
     },
     widen(on) {
       budget = on ? Math.max(open, covered) : open;
