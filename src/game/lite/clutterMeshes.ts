@@ -98,7 +98,8 @@ export type ClutterMeshes = {
   readonly ready: Promise<void>;
   /**
    * Resolves once the first lists round the eye have been handed to their meshes, the culled ones cut to the view, so
-   * the next frame drawn draws them; at once where none can be: the models failed, or the clutter was let go of.
+   * the next frame drawn draws them; at once where none can be: the models failed, a rebuild threw, or the clutter
+   * was let go of.
    */
   readonly firstListed: Promise<void>;
   /** What is drawn now: the buckets' meshes with an instance, and their instances. */
@@ -488,6 +489,9 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
     origin: cellOrigin(CLUTTER_GRASS_CELL),
     rebuild,
     ...(options.clutterWork == null ? {} : { scheduled }),
+    // A rebuild that threw shows nothing and owes no cut: whoever waits for the first lists is not held, and the throw
+    // costs the ground cover alone, the session's start on time.
+    thrown: () => listed(),
     ahead: (x, z, hx, hz, speed) => {
       const work = liveWork();
       return work === null ? (lists?.prefetch(x, z, hx, hz) ?? null) : askedAhead(work, x, z, hx, hz, speed);

@@ -161,7 +161,7 @@ export type ForestMeshes = {
   /**
    * Resolves once the first lists round the camera have been handed to their meshes (the near trees, the dead wood
    * and what grows on it, and the cards whose bakes are in), so the next frame drawn draws them; at once where none
-   * can be: the models failed, or the forest was abandoned or let go of.
+   * can be: the models failed, a rebuild threw, or the forest was abandoned or let go of.
    */
   readonly firstListed: Promise<void>;
   /** What is drawn now: the buckets' meshes with an instance, and their instances. */
@@ -948,6 +948,9 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
       out[1] = origin.z;
     },
     rebuild,
+    // A rebuild that threw hands nothing over: whoever waits for the first lists is not held, and the throw costs the
+    // trees alone, the session's start on time.
+    thrown: () => listed(),
     ahead: prepare,
     jobs: options.jobs,
     firstBuilds: options.firstBuilds,

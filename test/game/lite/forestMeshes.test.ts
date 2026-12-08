@@ -56,6 +56,8 @@ describe("the billboards' cards joining the scene on Babylon Lite", () => {
     expect(source).toContain("    waiting = 0;\n    // No lists will come: whoever waits for the first is not held.\n    listed();");
     expect(source).toContain("      abandoned = true;\n      listed();");
     expect(source).toContain("      disposed = true;\n      listed();");
+    // A rebuild that threw lets go of them too (`RebuildOptions.thrown`, its behaviour in rebuildJobs.test.ts).
+    expect(source).toContain("    thrown: () => listed(),\n");
   });
 });
 
@@ -66,6 +68,7 @@ describe("the ground clutter's first lists", () => {
     expect(source).toContain("      lists.cut(pose, show);\n      if (cutOwed) {\n        cutOwed = false;\n        listed();\n      }");
     expect(source).toContain("    waiting = 0;\n    // No lists will come: whoever waits for the first is not held.\n    listed();");
     expect(source).toContain("      disposed = true;\n      listed();");
+    expect(source).toContain("    thrown: () => listed(),\n");
   });
 });
 
