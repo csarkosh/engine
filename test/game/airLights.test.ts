@@ -51,17 +51,28 @@ describe("the lights a frame keeps", () => {
     expect(out[7 * AIR_LIGHT_FLOATS + 11]).toBeLessThan(out[11]!);
   });
 
-  it("changes no packed strength much when a light crosses into the kept set", () => {
-    const strengths = (thirdZ: number, eyeZ: number) => {
-      const { out } = keep([light(5), light(6), light(thirdZ)], 2, { x: 0, y: 0, z: eyeZ });
-      return Array.from({ length: 2 }, (_, k) => out[k * AIR_LIGHT_FLOATS + 11]!);
+  it("changes no packed strength much when a light crosses into the kept set, and a light that just entered is nearly out", () => {
+    // Cap 2 of three lights: the third is the cut. Moving it from just behind the second to just ahead of it swaps who is kept.
+    const slots = (thirdZ: number) => {
+      const { n, out } = keep([light(5), light(6), light(thirdZ)], 2);
+      expect(n).toBe(2);
+      return { z: [out[2]!, out[AIR_LIGHT_FLOATS + 2]!], s: [out[11]!, out[AIR_LIGHT_FLOATS + 11]!] };
     };
-    // The third light sits just outside the kept set at one eye, just inside at the other, 1 cm apart.
-    const before = keep([light(5), light(6), light(6.0)], 2, { x: 0, y: 0, z: 0 });
-    expect(before.n).toBe(2);
-    const outside = strengths(6.004, 0);
-    const inside = strengths(6.004, 0.01);
-    for (let k = 0; k < 2; k++) expect(Math.abs(outside[k]! - inside[k]!)).toBeLessThan(0.05);
+    const outside = slots(6.001);
+    const inside = slots(5.999);
+    expect(outside.z[1]).toBe(6);
+    expect(inside.z[1]).toBeCloseTo(5.999, 4);
+    for (let k = 0; k < 2; k++) expect(Math.abs(outside.s[k]! - inside.s[k]!)).toBeLessThan(0.05);
+    expect(inside.s[1]).toBeLessThan(0.05);
+    expect(outside.s[1]).toBeLessThan(0.05);
+  });
+
+  it("fades a kept light from nothing at the cut to full strength at one and a half times the cut", () => {
+    // Both at z 1, radius 1: scores are strength / 2. The second light is the cut.
+    const at = (strength: number) => keep([light(1, { strength }), light(1, { strength: 1 })], 1).out[11]!;
+    expect(at(1)).toBeCloseTo(0, 5);
+    expect(at(1.5)).toBeCloseTo(1.5, 4);
+    expect(at(1.25)).toBeCloseTo(1.25 * 0.5, 4);
   });
 
   it("scores a light behind the eye a quarter of the same light in front", () => {
