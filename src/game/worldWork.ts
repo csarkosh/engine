@@ -47,7 +47,7 @@ import {
 } from "./facePatches.js";
 import { createClutterServer } from "./clutterServe.js";
 import type { ClutterAnswer, WorldClutterRequest } from "./clutterWire.js";
-import { prepareScenery } from "./preparedScenery.js";
+import { createSceneryServer, type PreparedScenery, type WorldSceneryRequest, type WorldSceneryStop } from "./preparedScenery.js";
 import { prepareScene, sceneTransfer, type PreparedScene } from "./preparedScene.js";
 import type { QualityTier } from "./quality.js";
 import type { RingDrawn } from "./ringBuild.js";
@@ -61,7 +61,7 @@ export type WorldPrepRequest = {
   id: number; seed: number; variant: string; skip?: { prepared?: boolean; passHash?: boolean }; quiet?: true;
 };
 /** The hike's first scene at `tier`: told from the world's request by its `kind`. */
-export type WorldSceneRequest = { id: number; kind: "scene"; seed: number; variant: string; tier: QualityTier; scenery?: true };
+export type WorldSceneRequest = { id: number; kind: "scene"; seed: number; variant: string; tier: QualityTier };
 /** One cell of a set: where, at what spacing, and how it meets its neighbours (`facePatchGeometry`). */
 export type PatchCellAsk = { ci: number; cj: number; spacing: number; stitch: PatchStitch };
 /**
@@ -79,6 +79,7 @@ export type WorldPrepReply =
   | { id: number; kind: "ring"; set: number; level: number; drawn: RingDrawn; ring: RingSent; ms: number }
   | { id: number; kind: "ringsDone"; set: number; ms: number }
   | ({ id: number; kind: "clutterCells" } & ClutterAnswer)
+  | { id: number; kind: "scenery"; scenery: PreparedScenery }
   | { id: number; kind: "done" }
   | { id: number; kind: "failed"; message: string };
 
@@ -141,9 +142,7 @@ export function prepareSceneReply(
 ): boolean {
   const { id } = request;
   try {
-    const made = prepareScene(request.seed, request.variant, request.tier, game.startOf);
-    // The scenery round the start, where asked (a world made ahead for an address): in the same reply.
-    const scene = request.scenery === true ? { ...made, scenery: prepareScenery(request.seed, request.variant, request.tier, made.start) } : made;
+    const scene = prepareScene(request.seed, request.variant, request.tier, game.startOf);
     post({ id, kind: "scene", scene }, sceneTransfer(scene));
     post({ id, kind: "done" }, []);
     return true;
@@ -273,6 +272,8 @@ export function serveWorldWork(game: WorldWorkGame): void {
     const rings = createRingServer(post, () => made);
     const clutter = createClutterServer(post, () => made);
     const order = createWorkOrder(rings, clutter, patches);
+    // The scenery round a start, made ahead (`preparedScenery.ts`): served only when nothing else is asked.
+    const scenery = createSceneryServer(post, () => made);
     const turn = new MessageChannel();
     let asked = false;
     const next = (): void => {
@@ -282,10 +283,19 @@ export function serveWorldWork(game: WorldWorkGame): void {
     };
     turn.port1.onmessage = (): void => {
       asked = false;
-      if (order.step()) next();
+      if (order.step() || scenery.step()) next();
     };
-    self.onmessage = (event: MessageEvent<WorldPrepRequest | WorldSceneRequest | WorldPatchesRequest | WorldRingsRequest | WorldClutterRequest>): void => {
+    self.onmessage = (event: MessageEvent<WorldPrepRequest | WorldSceneRequest | WorldPatchesRequest | WorldRingsRequest | WorldClutterRequest | WorldSceneryRequest | WorldSceneryStop>): void => {
       const request = event.data;
+      if ("kind" in request && request.kind === "scenery") {
+        scenery.ask(request);
+        next();
+        return;
+      }
+      if ("kind" in request && request.kind === "sceneryStop") {
+        scenery.stop(request.id);
+        return;
+      }
       if ("kind" in request && request.kind === "patches") {
         patches.ask(request);
         next();

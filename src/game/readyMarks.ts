@@ -36,10 +36,11 @@ export type ReadyMark = (typeof READY_MARKS)[number];
 
 /**
  * What the session found made ahead of it, by kind: the forest's first cells from the world made ahead
- * (`preparedScenery.ts`), the clutter's first answer from it, the billboards' pictures and the rocks' cuts a session
+ * (`preparedScenery.ts`) or, where a few of them sampled again on the page were not what it found, their refusal
+ * (`forestBandsRejected`: none of them was used), the clutter's first answer from it, the billboards' pictures and the rocks' cuts a session
  * before kept for it (`keptForNext.ts`), and the ground's images decoded on a worker (`groundDecode.ts`).
  */
-export const AHEAD_KINDS = ["forestBands", "clutter", "impostors", "rockCuts", "groundWorker"] as const;
+export const AHEAD_KINDS = ["forestBands", "forestBandsRejected", "clutter", "impostors", "rockCuts", "groundWorker"] as const;
 
 export type AheadKind = (typeof AHEAD_KINDS)[number];
 

@@ -32,6 +32,7 @@ import { installChunks } from "../sim/chunkGrid.js";
 import { installPassHash, passHashCachedFor } from "../sim/forest.js";
 import { terrainVariant } from "../sim/terrain.js";
 import type { PreparedScene } from "./preparedScene.js";
+import type { PreparedScenery, WorldSceneryRequest, WorldSceneryStop } from "./preparedScenery.js";
 import type { QualityTier } from "./quality.js";
 import type { WorldPrepReply, WorldPrepRequest, WorldSceneRequest } from "./worldWork.js";
 
@@ -39,6 +40,9 @@ import type { WorldPrepReply, WorldPrepRequest, WorldSceneRequest } from "./worl
  * itself. A phone makes both in about two seconds; this is for a worker that
  * never answers, not a slow one. */
 export const WORLD_PREP_TIMEOUT_MS = 30_000;
+
+/** How long the scenery round a start may take on the worker before the page goes on without it (`scenery`). */
+export const SCENERY_TIMEOUT_MS = 30_000;
 
 export type WorldPrepOutcome = {
   /** How it ended: the worker finished (`done`); the page held everything
@@ -62,7 +66,15 @@ export type WorldPrep = {
    * ready; null where there is none to be had. Asked once: a later call is
    * the first's promise, whatever its tier. Never rejects.
    */
-  scene(tier: QualityTier, scenery?: boolean): Promise<PreparedScene | null>;
+  scene(tier: QualityTier): Promise<PreparedScene | null>;
+  /**
+   * The scenery round (`at`) for `tier` (`preparedScenery.ts`), asked of the worker that made the scene, once the
+   * scene is in; null where there is none to be had: no worker alive, the scene still out, the worker failed or
+   * stopped it, it ran past `SCENERY_TIMEOUT_MS`, or the worker was handed over or disposed meanwhile (both stop it).
+   * One at a time: a second ask while one is out is its promise. Never rejects, and nothing of it holds or fails the
+   * scene or the worker.
+   */
+  scenery(tier: QualityTier, at: { x: number; z: number }): Promise<PreparedScenery | null>;
   /**
    * Gives up the live worker, once, to the session's rock faces: its listeners taken off, its time limit cleared,
    * and no reference to it kept, so `dispose` no longer ends it. Null where none is alive (none was started, it
@@ -111,10 +123,13 @@ let lastId = 0;
 export function startWorldPrep(
   input: { seed: number; variant: string },
   start: () => Worker,
-  deps: { now?: () => number; timeoutMs?: number } = {},
+  deps: { now?: () => number; timeoutMs?: number; sceneryTimeoutMs?: number } = {},
 ): WorldPrep {
   const now = deps.now ?? ((): number => performance.now());
   const limit = deps.timeoutMs ?? WORLD_PREP_TIMEOUT_MS;
+  const sceneryLimit = deps.sceneryTimeoutMs ?? SCENERY_TIMEOUT_MS;
+  /** The scenery's request while it is out: its promise, and what settles it. */
+  let sceneryOut: { id: number; made: Promise<PreparedScenery | null>; settle(made: PreparedScenery | null): void } | null = null;
   const from = now();
   const id = ++lastId;
   const installed = { prepared: false, passHash: false, chunks: 0 };
@@ -169,7 +184,27 @@ export function startWorldPrep(
   function fail(): void {
     end("failed");
     wanted?.settle(null);
+    sceneryOut?.settle(null);
     stop();
+  }
+
+  /** Stops the scenery out, where one is: the worker is told to drop it, and its promise is null. */
+  function stopScenery(): void {
+    if (sceneryOut === null) return;
+    const stopping: WorldSceneryStop = { id: sceneryOut.id, kind: "sceneryStop" };
+    try {
+      worker?.postMessage(stopping);
+    } catch {
+      // A worker that cannot be told is let go of with the rest.
+    }
+    sceneryOut.settle(null);
+  }
+
+  /** A reply to the scenery out: its scenery, or none where it failed. Neither touches the worker. */
+  function takeScenery(reply: WorldPrepReply): void {
+    if (sceneryOut === null || reply.id !== sceneryOut.id) return;
+    if (reply.kind === "scenery") sceneryOut.settle(reply.scenery);
+    else if (reply.kind === "failed") sceneryOut.settle(null);
   }
 
   function take(reply: WorldPrepReply): void {
@@ -213,8 +248,10 @@ export function startWorldPrep(
     }
     made.onmessage = (event: MessageEvent<WorldPrepReply>): void => {
       try {
-        if (ended) takeScene(event.data);
-        else take(event.data);
+        if (ended) {
+          takeScenery(event.data);
+          takeScene(event.data);
+        } else take(event.data);
       } catch {
         fail();
       }
@@ -224,7 +261,37 @@ export function startWorldPrep(
     return made;
   }
 
-  function scene(tier: QualityTier, scenery = false): Promise<PreparedScene | null> {
+  function scenery(tier: QualityTier, at: { x: number; z: number }): Promise<PreparedScenery | null> {
+    if (sceneryOut !== null) return sceneryOut.made;
+    const live = worker;
+    if (disposed || handed || !ended || sceneOut || live === null) return Promise.resolve(null);
+    let done: (made: PreparedScenery | null) => void = () => undefined;
+    const made = new Promise<PreparedScenery | null>((resolve) => {
+      done = resolve;
+    });
+    const id = ++lastId;
+    const bound = setTimeout(stopScenery, sceneryLimit);
+    const mine = {
+      id,
+      made,
+      settle(got: PreparedScenery | null): void {
+        if (sceneryOut !== mine) return;
+        sceneryOut = null;
+        clearTimeout(bound);
+        done(got);
+      },
+    };
+    sceneryOut = mine;
+    try {
+      const request: WorldSceneryRequest = { id, kind: "scenery", seed: input.seed, variant: input.variant, tier, x: at.x, z: at.z };
+      live.postMessage(request);
+    } catch {
+      mine.settle(null);
+    }
+    return made;
+  }
+
+  function scene(tier: QualityTier): Promise<PreparedScene | null> {
     if (asked !== null) return asked;
     sceneOut = true;
     asked = ready.then((outcome) => new Promise<PreparedScene | null>((done) => {
@@ -251,7 +318,7 @@ export function startWorldPrep(
       wanted = mine;
       timer = setTimeout(() => mine.settle(null), limit);
       try {
-        const request: WorldSceneRequest = { id: mine.id, kind: "scene", seed: input.seed, variant: input.variant, tier, ...(scenery ? { scenery: true as const } : {}) };
+        const request: WorldSceneRequest = { id: mine.id, kind: "scene", seed: input.seed, variant: input.variant, tier };
         worker.postMessage(request);
       } catch {
         mine.settle(null);
@@ -287,8 +354,11 @@ export function startWorldPrep(
   return {
     ready,
     scene,
+    scenery,
     handOver(): Worker | null {
       if (disposed || !ended || sceneOut) return null;
+      // The session takes the worker now: a scenery still being made is stopped, and is not had.
+      stopScenery();
       const given = letGo();
       if (given !== null) handed = true;
       return given;
@@ -297,6 +367,7 @@ export function startWorldPrep(
       disposed = true;
       end("disposed");
       wanted?.settle(null);
+      stopScenery();
       stop();
       asked = null;
     },

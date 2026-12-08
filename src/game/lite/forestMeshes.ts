@@ -194,8 +194,11 @@ export type ForestMeshOptions = {
   reflections?: ReflectionRegistry;
   /** What a lake's mirror draws of the forest beside its billboards: the buckets of its trees' coarsest level, on their own materials (`lakeMirror.ts`). */
   mirrored?: ReflectionRegistry;
-  /** The cells round the session's start, made ahead off the page's thread (`preparedScenery.ts`): remembered before the first collect. */
-  ahead?: ForestCellsAhead | null;
+  /**
+   * The cells round the session's start, on their way from the world made ahead (`preparedScenery.ts`): remembered
+   * before the first collect where they are in by then and agree with the page's own sampling; else not used.
+   */
+  ahead?: Promise<ForestCellsAhead | null> | null;
 };
 
 /** One bucket: the meshes of a LOD (a tree's bark and crown are two), one instance list for all of them. */
@@ -282,8 +285,12 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
   const nearRadius = options.nearRadius ?? NEAR_RADIUS;
   const fades = forestFadeBands(nearRadius);
   const collector = createBandCollector(seed);
-  /** The cells made ahead, until the first rebuild remembers them. */
-  let cellsAhead = options.ahead ?? null;
+  /** The cells made ahead, once they are in and until the first rebuild takes them; none come after it. */
+  let cellsAhead: ForestCellsAhead | null = null;
+  let firstCollect = true;
+  void options.ahead?.then((made) => {
+    if (firstCollect && !disposed) cellsAhead = made;
+  }, () => undefined);
   const loads = new AbortController();
   const materials: PbrMaterialProps[] = [];
   const buckets: Bucket[] = [];
@@ -822,11 +829,16 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
    */
   function* rebuild(x: number, z: number): Slices {
     // The bands are a function of the snapped origin alone: ones collected ahead for it are the ones this collect would make.
-    // The cells made ahead round the start, remembered before the first collect: it then samples none of them.
-    if (cellsAhead !== null) {
+    // The cells made ahead round the start, remembered before the first collect, which then samples none of them:
+    // only where a few of them, sampled again here, are what the page finds, to the bit; else none of them is.
+    if (firstCollect) {
+      firstCollect = false;
       const ahead = cellsAhead;
       cellsAhead = null;
-      if ((yield* collector.seedSlices(ahead)) > 0) readyMarks.used("forestBands");
+      if (ahead !== null) {
+        if (!collector.agrees(ahead)) readyMarks.used("forestBandsRejected");
+        else if ((yield* collector.seedSlices(ahead)) > 0) readyMarks.used("forestBands");
+      }
     }
     const origin = bandsOrigin(x, z);
     const early = prepared !== null && prepared.x === origin.x && prepared.z === origin.z ? prepared.bands : null;

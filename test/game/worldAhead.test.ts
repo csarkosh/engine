@@ -23,6 +23,7 @@ function fakes() {
             record.scenes.push(tier);
             return Promise.resolve<PreparedScene | null>(null);
           },
+          scenery: () => Promise.resolve(null),
           handOver: () => null,
           dispose() {
             record.disposed++;
@@ -128,6 +129,7 @@ describe("the next session's world, made before Play", () => {
       start: () => ({
         ready: new Promise<WorldPrepOutcome>((resolve, reject) => ends.push({ resolve, reject })),
         scene: () => Promise.resolve<PreparedScene | null>(null),
+        scenery: () => Promise.resolve(null),
         handOver: () => null,
         dispose: () => undefined,
       }),
@@ -159,7 +161,7 @@ function settled() {
     from: WorldMadeFrom;
     worker: (() => Worker) | undefined;
     scenes: QualityTier[];
-    scenery: boolean[];
+    scenery: string[];
     disposed: number;
     end(outcome: WorldPrepOutcome["why"]): void;
     scene(made: PreparedScene | null): void;
@@ -175,7 +177,7 @@ function settled() {
         from,
         worker,
         scenes: [] as QualityTier[],
-        scenery: [] as boolean[],
+        scenery: [] as string[],
         disposed: 0,
         end: (why: WorldPrepOutcome["why"]) => end(why),
         scene: (made: PreparedScene | null) => scene(made),
@@ -189,10 +191,13 @@ function settled() {
       });
       return {
         ready,
-        scene(tier: QualityTier, scenery?: boolean) {
+        scene(tier: QualityTier) {
           record.scenes.push(tier);
-          record.scenery.push(scenery === true);
           return made;
+        },
+        scenery(tier: QualityTier, at: { x: number; z: number }) {
+          record.scenery.push(`${tier} ${at.x},${at.z}`);
+          return Promise.resolve(null);
         },
         handOver: () => null,
         dispose() {
@@ -209,7 +214,7 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 4; i++) await Promise.resolve();
 }
 
-const A_SCENE = { tier: "medium" } as PreparedScene;
+const A_SCENE = { tier: "medium", start: { x: 1, z: 2 } } as PreparedScene;
 
 describe("the next session's world at the address the page is at, made while a session plays", () => {
   it("makes the world for the address's own token, with the worker named, and hands it to the session started there", async () => {
@@ -226,7 +231,7 @@ describe("the next session's world at the address the page is at, made while a s
     await settle();
     const taken = ahead.take("token-7", { seed: 7, variant: "olympic" });
     expect(taken?.first?.tier).toBe("medium");
-    await expect(taken!.first!.made).resolves.toBe(A_SCENE);
+    await expect(taken!.first!.made).resolves.toEqual({ ...A_SCENE, sceneryAhead: expect.any(Promise) });
     expect(started[0]!.disposed).toBe(0);
     // Once: the next session at the address starts its own.
     expect(ahead.take("token-7", { seed: 7, variant: "olympic" })).toBeNull();
@@ -353,12 +358,30 @@ describe("the next session's world at the address the page is at, made while a s
     expect(started).toHaveLength(2);
   });
 
-  it("asks the scenery round the start with an address's scene, and not with the landing page's", () => {
+  it("asks the scenery round the start once an address's scene is in, of the same worker, and not for the landing page's", async () => {
     const { ahead, started } = settled();
     ahead.warm("", "medium");
     ahead.warmFor("token-7", "", "high");
-    expect(started[0]!.scenery).toEqual([false]);
-    expect(started[1]!.scenery).toEqual([true]);
+    expect(started[1]!.scenery).toEqual([]);
+    started[1]!.end("cached");
+    started[1]!.scene({ tier: "high", start: { x: 12, z: -40 } } as PreparedScene);
+    await settle();
+    expect(started[0]!.scenery).toEqual([]);
+    expect(started[1]!.scenery).toEqual(["high 12,-40"]);
+    // The scene the session takes carries the scenery as a promise: the scene does not wait for it.
+    const taken = ahead.take("token-7", { seed: 7, variant: "olympic" });
+    const scene = await taken!.first!.made;
+    expect(scene?.sceneryAhead).toBeInstanceOf(Promise);
+    await expect(scene!.sceneryAhead).resolves.toBeNull();
+  });
+
+  it("asks no scenery where the address's scene came to nothing", async () => {
+    const { ahead, started } = settled();
+    ahead.warmFor("token-7", "", "high");
+    started[0]!.end("done");
+    started[0]!.scene(null);
+    await settle();
+    expect(started[0]!.scenery).toEqual([]);
   });
 
   it("says whom a world handed over was made for", () => {

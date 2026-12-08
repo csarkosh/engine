@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PreparedScene } from "../../src/game/preparedScene.js";
-import { startWorldPrep } from "../../src/game/worldPrep.js";
+import { SCENERY_TIMEOUT_MS, startWorldPrep } from "../../src/game/worldPrep.js";
 import type { WorldPrepReply } from "../../src/game/worldWork.js";
 import { registeredPasses } from "../../src/sim/chunk.js";
 import { installPassHash } from "../../src/sim/forest.js";
@@ -70,19 +70,6 @@ describe("startWorldPrep: the worker's life", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
-  });
-
-  it("asks the scenery round the start with the scene only where asked to", async () => {
-    const plain = make();
-    void plain.prep.scene("medium");
-    await plain.worldDone();
-    await flush();
-    expect(plain.last()).toEqual({ id: plain.last().id, kind: "scene", seed: input.seed, variant: input.variant, tier: "medium" });
-    const full = make();
-    void full.prep.scene("high", true);
-    await full.worldDone();
-    await flush();
-    expect(full.last()).toEqual({ id: full.last().id, kind: "scene", seed: input.seed, variant: input.variant, tier: "high", scenery: true });
   });
 
   it("a worker that made the scene is not ended by the settle", async () => {
@@ -298,3 +285,85 @@ describe("startWorldPrep: the worker's life", () => {
     expect(prep.handOver()).toBeNull();
   });
 });
+
+describe("startWorldPrep: the scenery round the start, asked after the scene", () => {
+  beforeEach(() => {
+    vi.stubGlobal("Worker", class {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const SCENERY = { start: { x: 3, z: 4 }, forest: null, clutter: null };
+
+  async function withScene() {
+    const made = make();
+    const scene = made.prep.scene("medium");
+    await made.worldDone();
+    await made.sceneMade("medium");
+    await scene;
+    return made;
+  }
+
+  it("is asked of the worker that made the scene, once it is in, and comes as its own reply", async () => {
+    const { prep, worker, reply, last } = await withScene();
+    const scenery = prep.scenery("medium", { x: 3, z: 4 });
+    expect(last()).toEqual({ id: last().id, kind: "scenery", seed: input.seed, variant: input.variant, tier: "medium", x: 3, z: 4 });
+    // A second ask while it is out is the same.
+    expect(prep.scenery("medium", { x: 3, z: 4 })).toBe(scenery);
+    reply({ id: last().id, kind: "scenery", scenery: SCENERY });
+    await expect(scenery).resolves.toEqual(SCENERY);
+    expect(worker.terminated).toBe(0);
+    expect(prep.handOver()).toBe(worker);
+  });
+
+  it("is none before the scene is in, and asks nothing", async () => {
+    const { prep, worker } = make();
+    await expect(prep.scenery("medium", { x: 0, z: 0 })).resolves.toBeNull();
+    expect(worker.posted.some((m) => m.kind === "scenery")).toBe(false);
+  });
+
+  it("that fails is none, and leaves the worker and the scene as they were", async () => {
+    const { prep, worker, reply, last } = await withScene();
+    const scenery = prep.scenery("medium", { x: 3, z: 4 });
+    reply({ id: last().id, kind: "failed", message: "no forest" });
+    await expect(scenery).resolves.toBeNull();
+    expect(worker.terminated).toBe(0);
+    expect(prep.handOver()).toBe(worker);
+  });
+
+  it("that runs past its own limit is stopped and none, and the worker is kept", async () => {
+    vi.useFakeTimers();
+    const made = make();
+    const scene = made.prep.scene("medium");
+    await made.worldDone();
+    await made.sceneMade("medium");
+    await scene;
+    const scenery = made.prep.scenery("medium", { x: 3, z: 4 });
+    const id = made.last().id;
+    await vi.advanceTimersByTimeAsync(SCENERY_TIMEOUT_MS + 1);
+    await expect(scenery).resolves.toBeNull();
+    expect(made.last()).toEqual({ id, kind: "sceneryStop" });
+    expect(made.worker.terminated).toBe(0);
+    // A late reply is let go of.
+    made.reply({ id, kind: "scenery", scenery: SCENERY });
+    expect(made.prep.handOver()).toBe(made.worker);
+  });
+
+  it("still out when the worker is handed over is stopped and none: the session takes the worker at once", async () => {
+    const { prep, worker, last } = await withScene();
+    const scenery = prep.scenery("medium", { x: 3, z: 4 });
+    const id = last().id;
+    expect(prep.handOver()).toBe(worker);
+    expect(worker.posted[worker.posted.length - 1]).toEqual({ id, kind: "sceneryStop" });
+    await expect(scenery).resolves.toBeNull();
+  });
+
+  it("still out at dispose is none", async () => {
+    const { prep } = await withScene();
+    const scenery = prep.scenery("medium", { x: 3, z: 4 });
+    prep.dispose();
+    await expect(scenery).resolves.toBeNull();
+  });
+});
+

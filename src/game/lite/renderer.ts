@@ -1333,7 +1333,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       trees = createForestMeshes(engine, scene, forest.seed, {
         tier,
         // The cells round the start, made ahead with the world for this address (`preparedScenery.ts`).
-        ahead: fittingScenery(prepared, forest.seed)?.forest ?? null,
+        ahead: fittingScenery(prepared, forest.seed)?.then((made) => made?.forest ?? null) ?? null,
         nearRadius: nearRadiusFor(tier),
         eye: pose,
         frame: frameSize,
@@ -1373,7 +1373,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       // meadow's near cards and cut the grass class's cards to the view; low draws the cards alone, whole.
       clutter = createClutterMeshes(engine, scene, forest.seed, {
         tier,
-        ahead: fittingScenery(prepared, forest.seed)?.clutter ?? null,
+        ahead: fittingScenery(prepared, forest.seed)?.then((made) => made?.clutter ?? null) ?? null,
         radiusScale: clutterReachFor(tier),
         nearBlades: tier !== "low",
         cull: tier !== "low",
@@ -1389,7 +1389,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       });
       // The scenery made ahead is the forest's and the clutter's now, until their first lists: the scene this renderer
       // holds for its life lets go of it.
-      if (prepared !== null) delete prepared.scenery;
+      if (prepared !== null) delete prepared.sceneryAhead;
       // The near field of dead leaves, twigs and small branches, on the same tiers as the blades beside it.
       if (tier !== "low") {
         duff = createDuffMeshes(engine, scene, forest.seed, {

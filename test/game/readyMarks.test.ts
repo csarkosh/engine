@@ -32,10 +32,10 @@ describe("when each step of a session's wait for its world came", () => {
     expect(read.marks.forestReady).toBe(180);
     expect(read.marks.ready).toBeNull();
     expect(read.settle).toEqual({ tries: 0, waits: { modules: 0, pipelines: 0, makes: 0 }, last: null });
-    expect(read.ahead).toEqual({ forestBands: false, clutter: false, impostors: false, rockCuts: false, groundWorker: false });
+    expect(read.ahead).toEqual({ forestBands: false, forestBandsRejected: false, clutter: false, impostors: false, rockCuts: false, groundWorker: false });
     marks.used("impostors");
     marks.used("impostors");
-    expect(marks.read().ahead).toEqual({ forestBands: false, clutter: false, impostors: true, rockCuts: false, groundWorker: false });
+    expect(marks.read().ahead).toEqual({ forestBands: false, forestBandsRejected: false, clutter: false, impostors: true, rockCuts: false, groundWorker: false });
   });
 
   it("counts the frames the settling looked at, what kept each waiting, and the last wait", () => {

@@ -106,7 +106,7 @@ export function createWorldAhead(deps: {
     const from = deps.from(token, search);
     const prep = worker === undefined ? deps.start(from) : deps.start(from, worker);
     const kind = minted ? "landing" : "address";
-    const made: NonNullable<typeof held> = { token, search, from, tier, minted, key, failed: false, taken: { kind, prep, first: tier === null ? null : { tier, made: minted ? prep.scene(tier) : prep.scene(tier, true) } } };
+    const made: NonNullable<typeof held> = { token, search, from, tier, minted, key, failed: false, taken: { kind, prep, first: tier === null ? null : { tier, made: minted ? prep.scene(tier) : withScenery(prep, tier) } } };
     held = made;
     const fail = (): void => {
       made.failed = true;
@@ -157,6 +157,15 @@ export function createWorldAhead(deps: {
     whenMade: () => (held === null ? Promise.resolve() : held.taken.prep.ready.then(() => undefined, () => undefined)),
     dispose: end,
   };
+}
+
+/**
+ * An address's first scene, and once it is in, the scenery round its start asked of the same worker (`worldPrep.ts`
+ * `scenery`): carried on the scene the session takes as a promise (`PreparedScene.sceneryAhead`), so the scene comes
+ * as soon as it is made and the scenery, late or never, costs it nothing.
+ */
+export function withScenery(prep: Pick<WorldPrep, "scene" | "scenery">, tier: QualityTier): Promise<PreparedScene | null> {
+  return prep.scene(tier).then((scene) => (scene === null ? null : { ...scene, sceneryAhead: prep.scenery(tier, scene.start) }));
 }
 
 /**
