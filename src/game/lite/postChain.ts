@@ -66,7 +66,8 @@ import {
 } from "@babylonjs/lite";
 import type { AtmosphereUniforms } from "../atmosphereParams.js";
 import { emptyCloudUniforms, type CloudUniforms } from "../cloudParams.js";
-import { ENGINE_LOOK, finishDrawsInGrade, finishDrawsLine, finishDrawsLineThrough, finishDrawsLineWater, finishGradeUniform, finishLineBandUniform, finishLineFarUniform, finishLineUniform, lookGradeAt, type GameLook } from "../gameLook.js";
+import { AIR_LIGHTS_MOST, AIR_LIGHT_FLOATS } from "../airLights.js";
+import { ENGINE_LOOK, finishDrawsInGrade, finishDrawsLine, finishDrawsLineThrough, finishDrawsLineWater, finishGradeUniform, finishLineBandUniform, finishLineFarUniform, finishLineUniform, lookGradeAt, lookLightsAir, type GameLook } from "../gameLook.js";
 import { HALATION_BASE, gradeRecordUnder, type GradeRecord, type PaintPalette } from "../gradeParams.js";
 import { LENS, lensDropletMap } from "../lensParams.js";
 import { lightningPalette } from "../lightning.js";
@@ -81,7 +82,7 @@ import { movedWords } from "./frameBlock.js";
 import type { FrameUploads } from "./frameUploads.js";
 import {
   HALATION_EXTRACT_WGSL, LENS_WGSL, PAINT_WGSL, POST_VERTEX_WGSL, TAA_SHARPEN_WGSL, TAA_WGSL, blurWgsl, depthResolveWgsl, farSoftWgsl, gradeWgsl, halationExtractWgsl, passLayout,
-  writePass, type PassLayout,
+  AIR_LIGHTS_BYTES, writePass, type PassLayout,
 } from "./postWgsl.js";
 import { askRenderPipeline } from "./pipelineAsk.js";
 
@@ -186,6 +187,11 @@ export type LitePostChain = {
    * Nothing where the look does not ask for it.
    */
   setLineWater(level: number, on: boolean, seconds: number): void;
+  /**
+   * The lights in the air (`GameLook.air`), from the next `frame`: `rows` as `packAirLights` laid them out, `count` of them. The chain copies
+   * what it is given. Nothing where the look has no `air`.
+   */
+  setAirLights(rows: Float32Array, count: number): void;
   readonly counts: PostChainCounts;
   /** The frame as the opaque draws left it, where the scene's pass is broken before the water (`keep`); null elsewhere. */
   readonly kept: RenderTaskBreak | null;
@@ -284,6 +290,14 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
     device.queue.writeBuffer(buffer, dataMoved.from * 4, data.buffer, dataMoved.from * 4, (dataMoved.to - dataMoved.from) * 4);
     options.uploads?.count("uniforms", (dataMoved.to - dataMoved.from) * 4);
   };
+  // The lights in the air, in a buffer of their own, only where the look has them: `k` (the count, scatter, fog, lobe) and a row a light.
+  const lit = lookLightsAir(look.air);
+  const airBuffer = lit ? device.createBuffer({ label: "post air lights", size: AIR_LIGHTS_BYTES, usage: UNIFORM | COPY_DST }) : null;
+  const airData = new Float32Array(AIR_LIGHTS_BYTES / 4);
+  const airBits = new Uint32Array(airData.buffer);
+  const airSent = new Uint32Array(airBits.length);
+  const airMoved = { from: 0, to: 0 };
+  let airCount = 0;
   const part = (name: SectionName): { layout: PassLayout; offset: number } => layouts.get(name) as { layout: PassLayout; offset: number };
   const write = (name: SectionName, record: Readonly<Record<string, ArrayLike<number>>>): void => {
     const { layout, offset } = part(name);
@@ -314,7 +328,7 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
   let pipelines: Pipelines | null = null;
   const ready: Promise<void> = Promise.all([
     ask("depth", depthResolveWgsl(MSAA_SAMPLES), POST_DEPTH_RESOLVE_FORMAT),
-    ask("farSoft", farSoftWgsl(finishDrawsLine(look.finish), lineThrough, lineWater), POST_FORMAT),
+    ask("farSoft", farSoftWgsl(finishDrawsLine(look.finish), lineThrough, lineWater, lit), POST_FORMAT),
     ask("taa", TAA_WGSL, POST_FORMAT),
     ask("taaSharpen", TAA_SHARPEN_WGSL, POST_FORMAT),
     ask("paint", PAINT_WGSL, POST_FORMAT),
@@ -434,7 +448,7 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
     }
     groups = {
       depth: group(made.depth, [uniforms("depth"), depthSamples]),
-      farSoft: group(made.farSoft, [uniforms("farSoft"), linear, scene, targets.depth.view, options.cloudMap.view, repeat, ...(keptDepth === null ? [] : [keptDepth, depthSamples])]),
+      farSoft: group(made.farSoft, [uniforms("farSoft"), linear, scene, targets.depth.view, options.cloudMap.view, repeat, ...(keptDepth === null ? [] : [keptDepth, depthSamples]), ...(airBuffer === null ? [] : [{ buffer: airBuffer }])]),
       // Writing history `flip`, the anti-aliasing reads the other; the sharpen then reads the one just written.
       taa: [0, 1].map((to) => group(made.taa, [uniforms("taa"), linear, (targets as NonNullable<typeof targets>).far.view, (histories[1 - to] as Target).view, (targets as NonNullable<typeof targets>).depth.view])) as [GPUBindGroup, GPUBindGroup],
       taaSharpen: [0, 1].map((from) => group(made.taaSharpen, [uniforms("taaSharpen"), linear, (histories[from] as Target).view])) as [GPUBindGroup, GPUBindGroup],
@@ -641,6 +655,21 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
       }
       // The run of the buffer's words that moved, and nothing on a frame none did.
       send();
+      if (airBuffer !== null && look.air !== undefined) {
+        airData[0] = airCount;
+        airData[1] = look.air.scatter;
+        airData[2] = look.air.fog;
+        airData[3] = look.air.lobe;
+        if (movedWords(airBits, airSent, airMoved)) {
+          device.queue.writeBuffer(airBuffer, airMoved.from * 4, airData.buffer, airMoved.from * 4, (airMoved.to - airMoved.from) * 4);
+          options.uploads?.count("uniforms", (airMoved.to - airMoved.from) * 4);
+        }
+      }
+    },
+    setAirLights(rows, count) {
+      if (airBuffer === null) return;
+      airCount = Math.max(0, Math.min(AIR_LIGHTS_MOST, Math.floor(count)));
+      airData.set(rows.subarray(0, airCount * AIR_LIGHT_FLOATS), 4);
     },
     dispose() {
       if (disposed) return;
@@ -648,6 +677,7 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
       camera.projectionHook = undefined;
       release();
       buffer.destroy();
+      airBuffer?.destroy();
       black.destroy();
       droplets?.destroy();
     },

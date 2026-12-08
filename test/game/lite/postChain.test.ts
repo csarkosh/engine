@@ -45,3 +45,29 @@ describe("the post chain's glow", () => {
     expect(sourceText("game/lite/renderer.ts")).toContain("postFeaturesFor(tier, true, look.glow)");
   });
 });
+
+describe("the post chain's lights in the air", () => {
+  it("asks for the far softening with the lights only where the look has them, and makes the buffer then", () => {
+    expect(src).toContain("const lit = lookLightsAir(look.air);");
+    expect(src).toContain("farSoftWgsl(finishDrawsLine(look.finish), lineThrough, lineWater, lit)");
+    expect(src).toContain('const airBuffer = lit ? device.createBuffer({ label: "post air lights", size: AIR_LIGHTS_BYTES, usage: UNIFORM | COPY_DST }) : null;');
+  });
+
+  it("puts the buffer last in the far softening's group, where the text declares it, and lets go of it", () => {
+    expect(src).toContain("...(keptDepth === null ? [] : [keptDepth, depthSamples]), ...(airBuffer === null ? [] : [{ buffer: airBuffer }])]),");
+    expect(src).toContain("airBuffer?.destroy();");
+  });
+
+  it("sends the count, the look's three numbers and the rows only when a word moved", () => {
+    expect(src).toContain("airData[1] = look.air.scatter;");
+    expect(src).toContain("airData[2] = look.air.fog;");
+    expect(src).toContain("airData[3] = look.air.lobe;");
+    expect(src).toContain("if (movedWords(airBits, airSent, airMoved)) {");
+    expect(src).toContain("setAirLights(rows, count) {\n      if (airBuffer === null) return;");
+  });
+
+  it("makes a line through the surfaces always a line, so the text's binding and the group's agree", () => {
+    const look = sourceText("game/gameLook.ts");
+    expect(look).toContain("return keeps && finish.lineThrough === true && finishDrawsLine(finish);");
+  });
+});
