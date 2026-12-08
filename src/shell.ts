@@ -26,7 +26,7 @@ import { createRouteAnnouncer } from "./game/routeAnnounce.js";
 import { worldInputs } from "./game/worldInputs.js";
 import { sceneLine, startWorldPrep, worldPrepLine, type WorldPrep, type WorldPrepOutcome } from "./game/worldPrep.js";
 import { askedTier, createWorldAhead, type WorldMadeFrom } from "./game/worldAhead.js";
-import { KEPT_FOR_NEXT } from "./game/keptForNext.js";
+import { KEPT_FOR_NEXT, keepRefused } from "./game/keptForNext.js";
 import type { PatchWork } from "./game/patchWork.js";
 import type { RingWork } from "./game/ringWork.js";
 import type { ClutterWork } from "./game/clutterWork.js";
@@ -405,28 +405,34 @@ export function startShell<
   }
 
   /**
-   * A session's ask for the world of the session the page will start next at its own address (`PageHost.nextWorld`):
-   * made for the address's token while the session plays (`worldAhead.ts`), and found by that start's `ahead.take`.
-   * The game says when; the shell only refuses where no session of this page is up at a session's address, for a
-   * follower (the host names its next session), and before the GPU's signals or under a verdict that is not "can".
-   */
-  /**
    * A session's ask to keep what it makes for the next session at its address (`PageHost.keepForNext`,
    * `keptForNext.ts`). Off is always taken, and lets go of what is held. On is refused off a session's address, on a
    * touch device (as a game keeps its own heavier things), for a follower and under a verdict that is not "can".
    */
+  /** The number of the session started last (`KEPT_FOR_NEXT.sessionStarts`), which its launch hands its ready. */
+  let keptSession = 0;
   function keepForNext(on: boolean): boolean {
     if (!on) {
       KEPT_FOR_NEXT.keep(false);
       return true;
     }
-    if (parseRoute(location.pathname).kind !== "game" || side.landingUp() || touch) return false;
-    if (verdict === null || !verdict.play) return false;
-    if (lobby !== null && lobby.state.role === "client") return false;
+    const refused = keepRefused({
+      sessionAddress: parseRoute(location.pathname).kind === "game" && !side.landingUp(),
+      touch,
+      canPlay: verdict !== null && verdict.play,
+      follower: lobby !== null && lobby.state.role === "client",
+    });
+    if (refused) return false;
     KEPT_FOR_NEXT.keep(true);
     return true;
   }
 
+  /**
+   * A session's ask for the world of the session the page will start next at its own address (`PageHost.nextWorld`):
+   * made for the address's token while the session plays (`worldAhead.ts`), and found by that start's `ahead.take`.
+   * The game says when; the shell only refuses where no session of this page is up at a session's address, for a
+   * follower (the host names its next session), and before the GPU's signals or under a verdict that is not "can".
+   */
   function nextWorld(ask: NextWorldAsk | null): boolean {
     // Withdrawn: the next session at this address starts its own world, as it would have.
     if (ask === null) {
@@ -1151,7 +1157,7 @@ export function startShell<
     const cancelled = (): boolean => token !== renderToken;
     // A session starts: what is made from here is kept for the one after only if it asks again (`keepForNext`); what a
     // session before kept is this one's to read until it is ready.
-    KEPT_FOR_NEXT.sessionStarts();
+    keptSession = KEPT_FOR_NEXT.sessionStarts();
     // The intro Play started, over the session from here: its bar is the one the
     // loads report to, and the download waits for its buffer (`before`). A
     // follower is brought here by the host's Play, with no click of its own,
@@ -1470,10 +1476,10 @@ export function startShell<
     );
     // Ready or failed, whatever of the files asked for ahead no one took is no one's now.
     void handle.ready.then(() => pageFilesAhead.drop(), () => pageFilesAhead.drop());
-    // And what a session before kept for this one, unless this one asked to keep for the next (`keepForNext`).
-    const letKeptGo = (): void => {
-      if (!KEPT_FOR_NEXT.keeping()) KEPT_FOR_NEXT.drop();
-    };
+    // And what a session before kept for this one, unless this one asked to keep for the next (`keepForNext`): only by
+    // this session's being ready, or a later one's, never by the late ready of the session that kept it.
+    const keptFor = keptSession;
+    const letKeptGo = (): void => KEPT_FOR_NEXT.sessionReady(keptFor);
     void handle.ready.then(letKeptGo, letKeptGo);
     // Under an opening the session is covered until its cut (`Opening.launched`).
     opening?.launched(handle);

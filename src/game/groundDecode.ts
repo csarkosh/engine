@@ -5,14 +5,16 @@
  * The decode on the page read every picture back on the page's thread (a 512² image is a megabyte), a few
  * milliseconds an image, and a town of fifty images held the page for a quarter of a second or more.
  *
- * The images are always decoded. Where there is no Worker, it cannot be made, it fails (a browser with no
- * `OffscreenCanvas` in a worker answers each with a failure), it sends what cannot be read or it leaves an image
- * unanswered for `DECODE_TIMEOUT_MS`, that image and every later one is decoded on the page (`here`), as before.
- * Nothing here rejects but what `here` rejects.
+ * The images are always decoded. An image the worker cannot decode (it answers with a failure, or with pixels of the
+ * wrong size) or does not finish within `DECODE_TIMEOUT_MS` of beginning it is decoded on the page (`here`), alone:
+ * the worker goes on with the rest. Where there is no Worker, it cannot be made, it errs, it sends what cannot be
+ * read, a post to it throws or it does not begin an image within `DECODE_TIMEOUT_MS` of its post, the worker is given
+ * up, and every image out and every later one is decoded on the page, as before. Nothing here rejects but what
+ * `here` rejects.
  */
 import type { DecodeReply, DecodeRequest } from "./groundDecode.worker.js";
 
-/** How long an image waits for the worker's answer before the page decodes it itself. */
+/** How long an image waits for the worker to begin it, and then to finish it, before the page decodes it itself. */
 export const DECODE_TIMEOUT_MS = 10_000;
 
 export type GroundDecoder = {
@@ -68,11 +70,24 @@ export function createGroundDecoder(deps: {
     }
   }
 
+  /** One image the worker could not make, or not in time: decoded here, and nothing the worker says of it after is heard. */
+  function alone(id: number, job: Job): void {
+    out.delete(id);
+    if (job.timer !== null) clearTimeout(job.timer);
+    here(job);
+  }
+
   function take(reply: DecodeReply): void {
     const job = out.get(reply.id);
     if (job === undefined) return;
+    if ("began" in reply) {
+      // Timed from here: the decode itself, not the wait behind the others.
+      if (job.timer !== null) clearTimeout(job.timer);
+      job.timer = setTimeout(() => alone(reply.id, job), limit);
+      return;
+    }
     if (!("pixels" in reply) || reply.pixels.length !== job.size * job.size * 4) {
-      fail();
+      alone(reply.id, job);
       return;
     }
     out.delete(reply.id);
@@ -116,6 +131,7 @@ export function createGroundDecoder(deps: {
         }
         const id = ++lastId;
         out.set(id, job);
+        // A worker that does not begin it in time is of no use.
         job.timer = setTimeout(fail, limit);
         try {
           const request: DecodeRequest = { id, blob, size };

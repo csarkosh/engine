@@ -65,6 +65,27 @@ next start at that address finds the world made (`src/game/worldAhead.ts`). It r
 on the landing page, before a session of the page is up, for a follower or for a visitor who cannot play. One
 world is made ahead at a time, asking again with nothing changed does nothing, what was made goes when another
 token's session starts or the landing page is shown, and one that failed is not used: the session starts its own.
+With a scene asked, the world made ahead also makes the scenery round the start once the scene is in, as a request
+of its own with its own limit (`src/game/preparedScenery.ts`): the forest's tree cells and the clutter's cells there,
+which the next session's forest and clutter take before their first lists, if they are in by then. The forest samples
+a few of the cells again and uses none of them if any differs. Late or missing, the scenery costs only its saving.
+
+`PageHost.keepForNext(true)`, asked as a session starts, keeps for the next session at the address what this one makes
+that the next would make again the same way: the far trees' billboard pictures and the rocks' cuts, the CPU's copy,
+about 20 MiB (`src/game/keptForNext.ts`). The next session makes its cards from the pictures with no bake, and takes
+the cuts as they are. It returns false, and nothing is kept, off a session's address, on a touch device, for a
+follower or for a visitor who cannot play; nothing is kept on the low tier; one tier is held at a time. A session
+that starts stops the keeping (it asks again for the one after); what was kept goes once the session that took it is
+ready (a late ready of the session that kept it lets nothing go), and at `keepForNext(false)`, `nextWorld(null)`, the
+landing page and a visitor turned away.
+
+`globalThis.__engineReady()` reads, for the session started last, when each step of its wait for its world first came
+(`performance.now()`: `clipmapBuilt`, `skyHeld`, `loopStarted`, `forestReady`, `clutterReady`, `cliffsReady`,
+`sideReady`, `sceneryReady`, `drawnSettled`, `firstSynced`, `drained`, `gate`, `ready`), how many frames the settling
+looked at and what kept them waiting (`settle`), and which of what was made ahead it used (`ahead`: `forestBands`,
+`forestBandsRejected`, `clutter`, `impostors`, `rockCuts`, `groundWorker`) (`src/game/readyMarks.ts`). Nothing of it is
+logged or sent. The ground's images (`decodeGroundLayer`, a game's own among them) are decoded on one worker for the
+page, any number in flight, and on the page where it cannot (`src/game/groundDecode.ts`).
 
 Every player in a session knows every other's connection round trip to the host: the host sends each peer
 its measurements once a second (the `PartyRtt` wire event), and a session says them as `partyRtt()`, whole

@@ -1622,7 +1622,7 @@ function buildGame<
       firstBuilds: firstBuilds === undefined ? null : () => built.firstSynced.then(() => firstBuilds.drained()).then(() => readyMarks.mark("drained")),
     });
     // The gate is passed as the wait ends (`startReady`): the bar reads ready.
-    void worldReady.then(() => readyMarks.mark("gate"));
+    void worldReady.then(() => readyMarks.mark("gate"), () => undefined);
     // A film has no render loop: its world is drawn in from the path's place, the clock unmoved, until it is in.
     if (film !== null) void drawFilmIn(film, worldReady);
     return worldReady;

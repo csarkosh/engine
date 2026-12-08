@@ -79,39 +79,74 @@ describe("the ground's images decoded off the page's thread", () => {
     expect(here).toHaveLength(1);
   });
 
-  it("gives the worker up at a failure: what was out and what comes after is decoded on the page", async () => {
+  it("decodes on the page an image the worker could not, alone: the worker goes on with the rest", async () => {
     const { decoder, here, worker } = make();
     const a = decoder.decode(blob("a"), SIZE);
     const b = decoder.decode(blob("b"), SIZE);
     const w = worker();
-    w.onmessage?.({ data: { id: w.posted[0]!.id, failed: "no OffscreenCanvas" } });
+    w.onmessage?.({ data: { id: w.posted[0]!.id, failed: "a broken image" } });
     expect((await a)[0]).toBe(7);
-    expect((await b)[0]).toBe(7);
-    expect(w.terminated).toBe(1);
-    expect((await decoder.decode(blob("c"), SIZE))[0]).toBe(7);
-    expect(here).toHaveLength(3);
-    expect(w.posted).toHaveLength(2);
+    expect(w.terminated).toBe(0);
+    w.onmessage?.({ data: { id: w.posted[1]!.id, pixels: pixels(2) } });
+    expect((await b)[0]).toBe(2);
+    // And the next goes to the worker as before.
+    const c = decoder.decode(blob("c"), SIZE);
+    expect(w.posted).toHaveLength(3);
+    w.onmessage?.({ data: { id: w.posted[2]!.id, pixels: pixels(3) } });
+    expect((await c)[0]).toBe(3);
+    expect(here).toHaveLength(1);
   });
 
-  it("refuses an answer of the wrong size, and decodes on the page", async () => {
+  it("decodes on the page an answer of the wrong size, alone", async () => {
     const { decoder, here, worker } = make();
     const a = decoder.decode(blob("a"), SIZE);
     worker().onmessage?.({ data: { id: worker().posted[0]!.id, pixels: new Uint8ClampedArray(3) } });
     expect((await a)[0]).toBe(7);
     expect(here).toHaveLength(1);
+    expect(worker().terminated).toBe(0);
   });
 
-  it("decodes on the page an image the worker leaves unanswered too long, and a worker that errs", async () => {
+  it("times an image from when the worker begins it: one it does not finish in time is the page's, alone", async () => {
     vi.useFakeTimers();
-    const { decoder, here } = make();
+    const { decoder, here, worker } = make();
+    const a = decoder.decode(blob("a"), SIZE);
+    const b = decoder.decode(blob("b"), SIZE);
+    const w = worker();
+    const [ia, ib] = w.posted.map((r) => r.id);
+    // Begun late, but begun: no limit has run out yet.
+    await vi.advanceTimersByTimeAsync(900);
+    w.onmessage?.({ data: { id: ia!, began: true } });
+    w.onmessage?.({ data: { id: ib!, began: true } });
+    await vi.advanceTimersByTimeAsync(900);
+    w.onmessage?.({ data: { id: ib!, pixels: pixels(2) } });
+    expect((await b)[0]).toBe(2);
+    await vi.advanceTimersByTimeAsync(200);
+    expect((await a)[0]).toBe(7);
+    expect(here).toHaveLength(1);
+    expect(w.terminated).toBe(0);
+    // Its late answer is let go of.
+    w.onmessage?.({ data: { id: ia!, pixels: pixels(1) } });
+    expect(decoder.out).toBe(0);
+  });
+
+  it("gives the worker up where it does not begin an image in time, errs or cannot be read: what was out and what comes after is the page's", async () => {
+    vi.useFakeTimers();
+    const { decoder, here, worker } = make();
     const a = decoder.decode(blob("a"), SIZE);
     await vi.advanceTimersByTimeAsync(1001);
     expect((await a)[0]).toBe(7);
-    expect(here).toHaveLength(1);
-    const other = make();
-    const b = other.decoder.decode(blob("b"), SIZE);
-    other.worker().onerror?.();
-    expect((await b)[0]).toBe(7);
+    expect(worker().terminated).toBe(1);
+    expect((await decoder.decode(blob("b"), SIZE))[0]).toBe(7);
+    expect(here).toHaveLength(2);
+    for (const broken of ["onerror", "onmessageerror"] as const) {
+      const other = make();
+      const b = other.decoder.decode(blob("b"), SIZE);
+      const c = other.decoder.decode(blob("c"), SIZE);
+      other.worker()[broken]?.();
+      expect((await b)[0], broken).toBe(7);
+      expect((await c)[0], broken).toBe(7);
+      expect(other.worker().terminated, broken).toBe(1);
+    }
   });
 
   it("the worker answers with the pixels' buffer to transfer, or one failure", async () => {

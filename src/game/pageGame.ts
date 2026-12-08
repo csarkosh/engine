@@ -153,7 +153,7 @@ export type PageHost = {
   readonly nextWorld: (ask: NextWorldAsk | null) => boolean;
   /**
    * Keeps, for the next session at this address, what this session makes that the next would make again the same
-   * way: the far trees' billboard pictures and the rocks' cuts (`keptForNext.ts`), the CPU's copy, about 15 MiB. True
+   * way: the far trees' billboard pictures and the rocks' cuts (`keptForNext.ts`), the CPU's copy, about 20 MiB. True
    * where it is kept; false where the shell refuses: no session's address, a touch device, a visitor who cannot play.
    * Nothing is kept on the low tier. Off (false) lets go of what is held. A session that starts stops the keeping (ask
    * again in it for the one after), and what was held goes once it is ready, unless it asked; the landing page, a
