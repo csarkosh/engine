@@ -1276,7 +1276,8 @@ function buildGame<
     side.beforeSync(live.world, state, live.localEntityId, dt);
     // Whether a still cover shows is read as the frame begins, so the sync's hand-overs are budgeted by this frame's
     // cover, never the last draw's: the first frame after a lift and a film begun under the cover get the open one.
-    renderer.sync(state, live.localEntityId, accumulator.alpha, { dt, sprinting: input.sprinting, before: eyeBefore, still: filmDraw.still() });
+    const still = filmDraw.still();
+    renderer.sync(state, live.localEntityId, accumulator.alpha, { dt, sprinting: input.sprinting, before: eyeBefore, still });
     playWildlifeAudio();
     syncWind();
     syncDrip();

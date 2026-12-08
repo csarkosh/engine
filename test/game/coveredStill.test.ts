@@ -38,7 +38,7 @@ describe("a cover with no film playing, where a frame may carry more of the load
 
   it("is what widens the renderer's upload budget, read as each frame's sync begins, and nothing else", () => {
     const app = sourceText("app.ts");
-    expect(app).toContain("before: eyeBefore, still: filmDraw.still() });");
+    expect(app).toContain("    const still = filmDraw.still();\n    renderer.sync(state, live.localEntityId, accumulator.alpha, { dt, sprinting: input.sprinting, before: eyeBefore, still });");
     expect(app.match(/filmDraw\.still\(\)/g)).toHaveLength(1);
     expect(sourceText("game/lite/renderer.ts")).toContain("      uploads.widen(frame.still === true);");
   });

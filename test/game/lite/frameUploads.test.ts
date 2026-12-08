@@ -48,7 +48,7 @@ describe("a frame's streamed uploads under a cover", () => {
     expect(sync.indexOf("      uploads.widen(frame.still === true);")).toBeLessThan(sync.indexOf("      jobs.run();"));
     expect(renderer.match(/uploads\.widen\(/g)).toHaveLength(1);
     const app = sourceText("app.ts");
-    expect(app).toContain("before: eyeBefore, still: filmDraw.still() });");
+    expect(app).toContain("    const still = filmDraw.still();\n    renderer.sync(state, live.localEntityId, accumulator.alpha, { dt, sprinting: input.sprinting, before: eyeBefore, still });");
     expect(app).toContain("renderer.drawFrame(filmDraw.asks());");
   });
 });
