@@ -1727,7 +1727,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     // The ground cloud is marched in the tier's steps while it has density: by the chain where there is one, and
     // then by no material.
     atmosphereUniforms(light.air, cloud, made.chain === null ? cloudMarchSteps(cloud) : 0, airValues);
-        // No chain: the woods over the way's mist stand in a haze of its colour, in the air every material draws.
+    // No chain: the woods over the way's mist stand in a haze of its colour, in the air every material draws.
     // Where no chain grades the frame, the game adds its own to the air (Day Hike's haze over the way down).
     if (made.chain === null) side.haze(airValues);
     // The camera the passes rebuild a pixel's ray from: the chain's and the line's of the tier with no chain.

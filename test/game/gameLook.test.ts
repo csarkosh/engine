@@ -394,7 +394,7 @@ describe("a game's look over the engine's", () => {
     // The chain asks for it where the look does and the frame is kept, and writes whether this frame broke where the chain's pass is recorded.
     const chain = sourceText("game/lite/postChain.ts");
     expect(chain).toContain("const lineThrough = kept !== null && finishDrawsLineThrough(look.finish, true);");
-    expect(chain).toContain("farSoftWgsl(finishDrawsLine(look.finish), lineThrough, lineWater)");
+    expect(chain).toContain("farSoftWgsl(finishDrawsLine(look.finish), lineThrough, lineWater, lit)");
     expect(chain).toContain("...(lineThrough ? { depthTerms: [0, 0], lineKept: [0] } : {}),");
     expect(chain).toContain("const broke = kept.breaks !== breaksSeen;");
     expect(chain).toContain("...(keptDepth === null ? [] : [keptDepth, depthSamples])");

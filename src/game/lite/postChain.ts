@@ -328,7 +328,7 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
   let pipelines: Pipelines | null = null;
   const ready: Promise<void> = Promise.all([
     ask("depth", depthResolveWgsl(MSAA_SAMPLES), POST_DEPTH_RESOLVE_FORMAT),
-    ask("farSoft", lit ? farSoftWgsl(finishDrawsLine(look.finish), lineThrough, lineWater, lit) : farSoftWgsl(finishDrawsLine(look.finish), lineThrough, lineWater), POST_FORMAT),
+    ask("farSoft", farSoftWgsl(finishDrawsLine(look.finish), lineThrough, lineWater, lit), POST_FORMAT),
     ask("taa", TAA_WGSL, POST_FORMAT),
     ask("taaSharpen", TAA_SHARPEN_WGSL, POST_FORMAT),
     ask("paint", PAINT_WGSL, POST_FORMAT),

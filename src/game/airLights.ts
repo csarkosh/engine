@@ -46,14 +46,11 @@ export function airLightScratch(): AirLightScratch {
 }
 
 /**
- * Packs the lights that matter most from `eye` into `out` (AIR_LIGHTS_MOST *
- * AIR_LIGHT_FLOATS floats) and returns how many. A light's score is its
- * strength times its brightest colour channel over its squared distance plus
- * its squared size, scaled by where it lies to the eye's look (the whole of it straight ahead, a quarter straight behind, the cosine between). The lights kept fade in
- * by how far their score is above the first one left out, so a light never
- * pops in or out as the camera moves. A light with a non-finite field, or no
- * strength, is never kept. Rows past the returned count are left as they were.
- * It allocates nothing.
+ * Packs the lights that matter most from `eye` into `out` (AIR_LIGHTS_MOST * AIR_LIGHT_FLOATS floats) and returns how many. A light's score
+ * is its strength times its brightest colour channel over its squared distance plus its squared size, scaled by where it lies to the eye's
+ * look (the whole of it straight ahead, a quarter straight behind, the cosine between). The lights kept fade in by how far their score is
+ * above the first one left out, so a light never pops in or out as the camera moves. A light with a non-finite field, or no strength, is
+ * never kept. Rows past the returned count are left as they were. It allocates nothing.
  */
 export function keepAirLights(
   lights: readonly AirLight[] | null, eye: { x: number; y: number; z: number }, forward: { x: number; y: number; z: number },
