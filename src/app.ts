@@ -74,6 +74,7 @@ import { sessionNow as filmSessionNow, type FilmSession } from "./game/film/film
 import { createFilmDriver, showFilmOnly, type FilmDriver, type FilmFrame } from "./game/film/filmDriver.js";
 import type { Lobby } from "./net/lobby.js";
 import { worldVersionOf, type Fields, type Telemetry } from "./net/telemetry.js";
+import { beginReadyMarks } from "./game/readyMarks.js";
 /** A frame longer than this counts as a stall in the heartbeat. */
 const STALL_MS = 250;
 
@@ -272,6 +273,9 @@ function buildGame<
   game: SessionGame<W, S, P, R, A, H, HostS, ClientS>,
   made: (undo: () => void) => void,
 ): GameHandle {
+  // This session's record of its wait for the world (`readyMarks.ts`), begun before its first renderer is made: that
+  // renderer, and any made after it in the session, marks into it.
+  const readyMarks = beginReadyMarks();
   // The renderer and its canvas are replaced when the tier changes mid-session
   // (`applyTier`); everything reads them through these bindings when it runs.
   let canvas = firstCanvas;
@@ -1583,14 +1587,21 @@ function buildGame<
     for (let level = 0; level < RING_COUNT; level++) ringBuilt(level);
     clipmapBuilt = Promise.resolve();
   }
+  void clipmapBuilt.then(() => readyMarks.mark("clipmapBuilt"), () => undefined);
   // No frame is drawn, and so none shown, before the sky's first slices are
   // in (`Renderer.skyReady`): until then the lighting has applied nothing. A
   // renderer swapped in meanwhile takes the wait over (`whenStandingSkyHeld`),
   // since the one it replaced never resolves its own, and starts its own loop.
-  const firstBuild = Promise.all([clipmapBuilt, whenStandingSkyHeld(() => renderer, nextSwap)]).then(() => {
+  const skyHeld = whenStandingSkyHeld(() => renderer, nextSwap);
+  void skyHeld.then(() => readyMarks.mark("skyHeld"), () => undefined);
+  const firstBuild = Promise.all([clipmapBuilt, skyHeld]).then(() => {
     // A film draws when its recorder asks (`GameHandle.film`), never on the page's frames.
-    if (!disposed && !broken && renderer === built && !options.film) built.runLoop(loop);
+    if (!disposed && !broken && renderer === built && !options.film) {
+      built.runLoop(loop);
+      readyMarks.mark("loopStarted");
+    }
   });
+  void built.firstSynced.then(() => readyMarks.mark("firstSynced"), () => undefined);
   progress?.start("world", "bakes");
   void renderer.forestReady.then(
     () => progress?.done("world", "bakes"),
@@ -1608,8 +1619,10 @@ function buildGame<
       // Stepped first builds are done once a frame has shown the shells the player's place and the
       // loader has drained. Asked once the scene is ready: a fill queued as its models landed,
       // after that first frame, is waited for too.
-      firstBuilds: firstBuilds === undefined ? null : () => built.firstSynced.then(() => firstBuilds.drained()),
+      firstBuilds: firstBuilds === undefined ? null : () => built.firstSynced.then(() => firstBuilds.drained()).then(() => readyMarks.mark("drained")),
     });
+    // The gate is passed as the wait ends (`startReady`): the bar reads ready.
+    void worldReady.then(() => readyMarks.mark("gate"));
     // A film has no render loop: its world is drawn in from the path's place, the clock unmoved, until it is in.
     if (film !== null) void drawFilmIn(film, worldReady);
     return worldReady;
@@ -1632,6 +1645,7 @@ function buildGame<
     if (disposed || broken) return;
     for (const entry of view) if (isLook(entry.name)) applyView(entry.name, entry.args);
     worldIn = true;
+    readyMarks.mark("ready");
     // The world is in and the URL's looks applied: tools that time or shoot the page wait for this class.
     document.body.classList.add("world-ready");
   });

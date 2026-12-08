@@ -42,11 +42,20 @@ export function createDrawnFrames(): DrawnFrames {
  * `compiling()` is none; between frames that did not, waits for `idle()`
  * (the pipelines compiling) before it looks at the next frame. It never
  * resolves while no frame is drawn: whoever waits on it bounds the wait.
+ * `looked`, where given, hears of each frame looked at: whether it asked, and
+ * how many were compiling after it (`readyMarks.ts`).
  */
-export async function whenDrawnSettled(frames: Pick<DrawnFrames, "next">, compiling: () => number, idle: () => Promise<void>): Promise<void> {
+export async function whenDrawnSettled(
+  frames: Pick<DrawnFrames, "next">,
+  compiling: () => number,
+  idle: () => Promise<void>,
+  looked?: (asked: boolean, compiling: number) => void,
+): Promise<void> {
   for (;;) {
     const asked = await frames.next();
-    if (!asked && compiling() === 0) return;
+    const out = compiling();
+    looked?.(asked, out);
+    if (!asked && out === 0) return;
     await idle();
   }
 }

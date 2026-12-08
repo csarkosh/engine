@@ -49,7 +49,10 @@ describe("the hike's sky", () => {
 
   it("starts the loop, and so shows the world, only once the clipmap stands and the sky's first slices are in, on either start", () => {
     expect(src).toContain(
-      "  const firstBuild = Promise.all([clipmapBuilt, whenStandingSkyHeld(() => renderer, nextSwap)]).then(() => {\n    // A film draws when its recorder asks (`GameHandle.film`), never on the page's frames.\n    if (!disposed && !broken && renderer === built && !options.film) built.runLoop(loop);\n  });",
+      "  const skyHeld = whenStandingSkyHeld(() => renderer, nextSwap);\n",
+    );
+    expect(src).toContain(
+      "  const firstBuild = Promise.all([clipmapBuilt, skyHeld]).then(() => {\n    // A film draws when its recorder asks (`GameHandle.film`), never on the page's frames.\n    if (!disposed && !broken && renderer === built && !options.film) {\n      built.runLoop(loop);\n      readyMarks.mark(\"loopStarted\");\n    }\n  });",
     );
     // A swap meanwhile hands the wait to the renderer it builds: it is told, once, as the renderer changes.
     expect(src).toContain("      renderer = got.renderer;\n      for (const tell of swapListeners) tell();\n      swapListeners.clear();");

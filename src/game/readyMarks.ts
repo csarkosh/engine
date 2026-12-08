@@ -1,0 +1,112 @@
+/**
+ * When each step of a session's wait for its world came, for a measuring tool to name the slow one.
+ *
+ * A session is ready (`GameHandle.ready`) once its first build stands (the clipmap's rings, the sky's
+ * first slices, the render loop started), its scenery is in (the forest's first lists, the ground
+ * clutter, the cliffs and the game's own parts: `Renderer.whenReady`), a frame has been drawn with no
+ * pipeline asked for or compiling (`drawnSettle.ts`), and a start's stepped first builds have drained.
+ * Each of those is marked here the first time it comes in a session, by the page's clock
+ * (`performance.now()`), with how many frames the settling looked at and what kept it waiting.
+ *
+ * The record is the page's, one session at a time: `beginReadyMarks` starts a new one as a session
+ * starts, and what a renderer of an earlier session (or a tier check's, made before it) marks after
+ * that goes to its own session's record, which nothing reads. A page reads it as
+ * `globalThis.__engineReady()`, a copy. Nothing is written to the console, and nothing of it is sent.
+ */
+import type { Makes } from "./deviceMakes.js";
+
+/** The steps marked, in the order the wait reaches them. */
+export const READY_MARKS = [
+  "clipmapBuilt",
+  "skyHeld",
+  "loopStarted",
+  "forestReady",
+  "clutterReady",
+  "cliffsReady",
+  "sideReady",
+  "sceneryReady",
+  "drawnSettled",
+  "firstSynced",
+  "drained",
+  "gate",
+  "ready",
+] as const;
+
+export type ReadyMark = (typeof READY_MARKS)[number];
+
+/** What a frame the settling looked at was kept waiting by: a shader module asked for, a pipeline asked for or landed, or pipelines still compiling. */
+export type SettleWait = "modules" | "pipelines" | "makes";
+
+export type ReadyRecord = {
+  /** The page's count of sessions begun: 1 for the first. */
+  session: number;
+  /** When this session's record began (its start), by `performance.now()`. */
+  began: number;
+  /** When each step first came, by `performance.now()`; null where it has not (or, for `drained`, where no first builds were stepped). */
+  marks: Record<ReadyMark, number | null>;
+  /** The settling's frames: how many it looked at, how many of them each wait kept it from settling on, and the last one's. */
+  settle: { tries: number; waits: Record<SettleWait, number>; last: SettleWait | null };
+};
+
+export type ReadyMarks = {
+  /** Marks `name` now, where this session has not marked it yet. */
+  mark(name: ReadyMark): void;
+  /** A frame the settling looked at: what kept it waiting, or null where it settled. */
+  settleTry(wait: SettleWait | null): void;
+  /** A copy of the record. */
+  read(): ReadyRecord;
+};
+
+/**
+ * Why a frame the settling looked at did not settle it: the device's count before and after the frame (`DeviceMakes.total`),
+ * whether the frame asked or something landed by it, and how many pipelines were still out. Null where it settled.
+ */
+export function settleWaitOf(before: Readonly<Makes>, after: Readonly<Makes>, asked: boolean, compiling: number): SettleWait | null {
+  if (after.modules !== before.modules) return "modules";
+  if (asked) return "pipelines";
+  return compiling > 0 ? "makes" : null;
+}
+
+/** A record for one session, by the clock `now`. */
+export function createReadyMarks(session: number, now: () => number): ReadyMarks {
+  const began = now();
+  const marks = Object.fromEntries(READY_MARKS.map((name) => [name, null])) as Record<ReadyMark, number | null>;
+  const waits: Record<SettleWait, number> = { modules: 0, pipelines: 0, makes: 0 };
+  let tries = 0;
+  let last: SettleWait | null = null;
+  return {
+    mark(name) {
+      if (marks[name] === null) marks[name] = now();
+    },
+    settleTry(wait) {
+      tries++;
+      if (wait === null) return;
+      waits[wait]++;
+      last = wait;
+    },
+    read: () => ({ session, began, marks: { ...marks }, settle: { tries, waits: { ...waits }, last } }),
+  };
+}
+
+/** Marks nothing: what a renderer made with no session begun (a tier check's, a staged scene's) marks into. */
+const NO_MARKS: ReadyMarks = {
+  mark: () => undefined,
+  settleTry: () => undefined,
+  read: () => createReadyMarks(0, () => 0).read(),
+};
+
+let sessions = 0;
+let current: ReadyMarks = NO_MARKS;
+
+/** Begins a session's record, the page's from now on, and lets the page read it (`globalThis.__engineReady`). */
+export function beginReadyMarks(now: () => number = () => performance.now()): ReadyMarks {
+  current = createReadyMarks(++sessions, now);
+  const own = current;
+  (globalThis as { __engineReady?: () => ReadyRecord }).__engineReady = () => own.read();
+  return own;
+}
+
+/** The record of the session begun last: what a renderer made now marks into for its whole life. */
+export function readyMarksNow(): ReadyMarks {
+  return current;
+}

@@ -79,3 +79,25 @@ describe("when a renderer's pipelines have settled", () => {
     expect(await b).toBe(false);
   });
 });
+
+describe("the frames the settling looks at", () => {
+  it("are told to whoever listens: whether each asked, and how many were compiling after it", async () => {
+    const frames = createDrawnFrames();
+    let compiling = 1;
+    const looked: [boolean, number][] = [];
+    let done = false;
+    void whenDrawnSettled(frames, () => compiling, () => Promise.resolve(), (asked, out) => looked.push([asked, out])).then(() => {
+      done = true;
+    });
+    await turn();
+    frames.drawn(true);
+    await turn();
+    compiling = 0;
+    frames.drawn(true);
+    await turn();
+    frames.drawn(false);
+    await turn();
+    expect(done).toBe(true);
+    expect(looked).toEqual([[true, 1], [true, 0], [false, 0]]);
+  });
+});

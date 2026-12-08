@@ -414,8 +414,9 @@ import {
 } from "../cloudParams.js";
 import type { EngineHandle } from "../engineHandle.js";
 import { createDeviceHeld, type HeldDevice } from "../deviceHeld.js";
-import { createDeviceMakes, type MakesDevice } from "../deviceMakes.js";
+import { createDeviceMakes, type Makes, type MakesDevice } from "../deviceMakes.js";
 import { createDrawnFrames, whenDrawnSettled } from "../drawnSettle.js";
+import { readyMarksNow, settleWaitOf } from "../readyMarks.js";
 import { createEngineWatch } from "../engineWatch.js";
 import { blendedEye, type EyePose } from "../eyeBlend.js";
 import { FACE_PATCH_Z_OFFSET, FACE_PATCH_Z_UNITS } from "../facePatches.js";
@@ -1792,10 +1793,30 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
 
   /** The forest's first lists drawn, once the renderer stands; at once where it cannot, or in a world with no forest. */
   const forestReady: Promise<void> = made.then(() => standing?.forest?.ready);
+  /** The session's record of its wait for the world (`readyMarks.ts`): each step below marked the first time it comes. */
+  const readyMarks = readyMarksNow();
+  /** `step`, marked as `name` once it has come (a step that fails is not marked). */
+  const marked = <T>(step: Promise<T> | T | undefined, name: "forestReady" | "clutterReady" | "cliffsReady" | "sideReady"): Promise<T | undefined> =>
+    Promise.resolve(step).then((value) => {
+      readyMarks.mark(name);
+      return value;
+    });
+  /** The device's count as the settling last looked: what a frame since then asked for. */
+  let settleSeen: Makes = { ...makes.total };
+  const settleLooked = (asked: boolean, compiling: number): void => {
+    const now = { ...makes.total };
+    readyMarks.settleTry(settleWaitOf(settleSeen, now, asked, compiling));
+    settleSeen = now;
+  };
   /** Everything that lands as its models do, drawn: the forest, the ground clutter and the cliffs; then a frame drawn whole, no pipeline compiling. */
   const sceneryReady: Promise<void> = made
-    .then(() => Promise.all([standing?.forest?.ready, standing?.clutter?.ready, standing?.cliffs?.ready, side.ready()]))
-    .then(() => (standing === null ? undefined : whenDrawnSettled(drawnFrames, () => makes.pending, whenPbrPipelinesIdle)));
+    .then(() => Promise.all([marked(standing?.forest?.ready, "forestReady"), marked(standing?.clutter?.ready, "clutterReady"), marked(standing?.cliffs?.ready, "cliffsReady"), marked(side.ready(), "sideReady")]))
+    .then(() => {
+      readyMarks.mark("sceneryReady");
+      if (standing === null) return undefined;
+      settleSeen = { ...makes.total };
+      return whenDrawnSettled(drawnFrames, () => makes.pending, whenPbrPipelinesIdle, settleLooked).then(() => readyMarks.mark("drawnSettled"));
+    });
 
   const renderer: WorldRenderer<S> & { gpuFaults: FaultSource } = {
     ...absent,
