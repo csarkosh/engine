@@ -81,7 +81,8 @@ landing page and a visitor turned away.
 
 `globalThis.__engineReady()` reads, for the session started last, when each step of its wait for its world first came
 (`performance.now()`: `clipmapBuilt`, `skyHeld`, `loopStarted`, `forestReady`, `clutterReady`, `cliffsReady`,
-`sideReady`, `sceneryReady`, `drawnSettled`, `firstSynced`, `drained`, `gate`, `ready`), how many frames the settling
+`sideReady`, `forestDrawn`, `clutterDrawn` (their first lists round the start in a frame drawn, which a session's
+`ready` waits for), `sceneryReady`, `drawnSettled`, `firstSynced`, `drained`, `gate`, `ready`), how many frames the settling
 looked at and what kept them waiting (`settle`), and which of what was made ahead it used (`ahead`: `forestBands`,
 `forestBandsRejected`, `clutter`, `impostors`, `rockCuts`, `groundWorker`) (`src/game/readyMarks.ts`). Nothing of it is
 logged or sent. The ground's images (`decodeGroundLayer`, a game's own among them) are decoded on one worker for the

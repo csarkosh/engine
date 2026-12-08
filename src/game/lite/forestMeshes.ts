@@ -158,6 +158,12 @@ export type ForestMeshes = {
   /** Resolves once the models have landed, the first lists are drawn and every billboard's bake has settled, baked or
    * given up, or cannot be: a failure is said and costs the trees alone. */
   readonly ready: Promise<void>;
+  /**
+   * Resolves once the first lists round the camera have been handed to their meshes (the near trees, the dead wood
+   * and what grows on it, and the cards whose bakes are in), so the next frame drawn draws them; at once where none
+   * can be: the models failed, or the forest was abandoned or let go of.
+   */
+  readonly firstListed: Promise<void>;
   /** What is drawn now: the buckets' meshes with an instance, and their instances. */
   drawn(): { meshes: number; instances: number };
   /** Every billboard's bake as it stands, in the order the billboards are made: the giants' sets, the saplings, the
@@ -285,6 +291,11 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
   const nearRadius = options.nearRadius ?? NEAR_RADIUS;
   const fades = forestFadeBands(nearRadius);
   const collector = createBandCollector(seed);
+  /** The first lists handed to the meshes (`firstListed`): told once, by the first rebuild's hand-over or by there being none. */
+  let listed: () => void = () => undefined;
+  const firstListed = new Promise<void>((resolve) => {
+    listed = resolve;
+  });
   /** The cells made ahead, once they are in and until the first rebuild takes them; none come after it. */
   let cellsAhead: ForestCellsAhead | null = null;
   let firstCollect = true;
@@ -912,6 +923,7 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
     if (disposed) return;
     far = lists;
     for (const show of shows) show();
+    listed();
     // A billboard whose bake landed while the lists were made has none among them: it takes its own now.
     for (let slot = 0; slot < billboards.length; slot++) if (!filled.has(slot)) fillBillboard(slot);
   }
@@ -1001,6 +1013,8 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
 
   const landed = load().catch((error: unknown) => {
     waiting = 0;
+    // No lists will come: whoever waits for the first is not held.
+    listed();
     // A missing or broken asset costs the trees, never the hike; a dispose mid-load ends here too, and says nothing.
     if (!disposed && !abandoned) console.error("the forest's trees could not be made; none is drawn", error);
   });
@@ -1024,6 +1038,7 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
       return Math.max(0, baking);
     },
     ready,
+    firstListed,
     drawn() {
       let meshes = 0;
       let instances = 0;
@@ -1039,6 +1054,7 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
     },
     abandon() {
       abandoned = true;
+      listed();
       loads.abort();
       baker.dispose();
       fieldMaker.dispose();
@@ -1046,6 +1062,7 @@ export function createForestMeshes(engine: EngineContext, scene: SceneContext, s
     dispose() {
       if (disposed) return;
       disposed = true;
+      listed();
       rebuilds.dispose();
       prepared = null;
       loads.abort();

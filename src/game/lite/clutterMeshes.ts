@@ -96,6 +96,11 @@ export type ClutterMeshes = {
   waiting(): number;
   /** Resolves once the models have landed and the first lists are drawn, or cannot be: a failure is said and costs the clutter alone. */
   readonly ready: Promise<void>;
+  /**
+   * Resolves once the first lists round the eye have been handed to their meshes, the culled ones cut to the view, so
+   * the next frame drawn draws them; at once where none can be: the models failed, or the clutter was let go of.
+   */
+  readonly firstListed: Promise<void>;
   /** What is drawn now: the buckets' meshes with an instance, and their instances. */
   drawn(): { meshes: number; instances: number };
   /** What the jobs that asked the worker spent and what the lists looked up themselves; null before the lists exist. */
@@ -181,6 +186,13 @@ function geometryOf(part: ModelPart): Geometry {
 export function createClutterMeshes(engine: EngineContext, scene: SceneContext, seed: number, options: ClutterMeshOptions): ClutterMeshes {
   /** The session's record of what it found made ahead (`readyMarks.ts`). */
   const readyMarks = readyMarksNow();
+  /** The first lists handed to the meshes (`firstListed`): told once the first rebuild's lists are shown and cut, or there are none. */
+  let listed: () => void = () => undefined;
+  const firstListed = new Promise<void>((resolve) => {
+    listed = resolve;
+  });
+  /** A rebuild's lists are shown and the culled ones wait for their cut. */
+  let cutOwed = false;
   /** The cells made ahead, once they are in and until the first rebuild takes them; none come after it. */
   let clutterAhead: ClutterAhead | null = null;
   let firstRebuild = true;
@@ -412,6 +424,8 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
     if (disposed) return;
     // A culled bucket goes on drawing its last cut until the next one.
     for (const bucket of made.all) if (!bucket.list.culled) show(bucket);
+    // The first lists are in once the culled ones have had their cut too (`cull`, the next frame's).
+    cutOwed = true;
   }
   /** Jobs that waited at least a frame, the milliseconds they waited, and answers the lists refused. */
   let waits = 0;
@@ -535,6 +549,8 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
 
   const ready = load().catch((error: unknown) => {
     waiting = 0;
+    // No lists will come: whoever waits for the first is not held.
+    listed();
     // A missing or broken asset costs the ground cover, never the hike; a dispose mid-load ends here too, and says nothing.
     if (!disposed) console.error("the ground clutter could not be made; none is drawn", error);
   });
@@ -550,11 +566,16 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
     cull(pose) {
       if (disposed || lists === null || holding) return;
       lists.cut(pose, show);
+      if (cutOwed) {
+        cutOwed = false;
+        listed();
+      }
     },
     waiting() {
       return Math.max(0, waiting);
     },
     ready,
+    firstListed,
     drawn() {
       const onBeach = beach?.drawn() ?? { meshes: 0, instances: 0 };
       let shown = onBeach.meshes;
@@ -574,6 +595,7 @@ export function createClutterMeshes(engine: EngineContext, scene: SceneContext, 
     dispose() {
       if (disposed) return;
       disposed = true;
+      listed();
       options.clutterWork?.reset();
       rebuilds.dispose();
       beach?.dispose();

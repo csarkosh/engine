@@ -42,6 +42,12 @@ import { SYNC_BUDGET_MS, type Slices } from "../syncJobs.js";
 export const UPLOAD_BUDGET_BYTES = 2 * 1024 * 1024;
 
 /**
+ * The budget while a cover is over the session (`widen`): four of the open budget, so the first lists of the
+ * forest, the clutter and the rest share a frame under a film or a card that no one sees the frame through.
+ */
+export const COVERED_UPLOAD_BUDGET_BYTES = 4 * UPLOAD_BUDGET_BYTES;
+
+/**
  * What a waiting hand-over tells the scheduler its next slice takes (ms):
  * more than a frame's whole share, so the slice starts only as a frame's
  * share begins (`syncJobs.ts`), which is the next frame's.
@@ -93,6 +99,10 @@ export type FrameUploads = {
   marked(materials?: number): void;
   /** Closes the frame's record: it becomes `last`, and the next frame's begins with the whole budget. */
   close(): void;
+  /** Whether a cover is over the session: the frame's budget is `COVERED_UPLOAD_BUDGET_BYTES` while it is, else the renderer's own. */
+  widen(covered: boolean): void;
+  /** The frame's budget now. */
+  readonly budget: number;
   /** Frames closed. */
   readonly frame: number;
   /** The record of the frame last closed, written in place at each close. */
@@ -132,7 +142,8 @@ export function uploadCountsCopy(counts: Readonly<FrameUploadCounts>): FrameUplo
 }
 
 /** A renderer's record of its uploads, a frame's streamed bytes bounded by `budget`. */
-export function createFrameUploads(budget: number = UPLOAD_BUDGET_BYTES): FrameUploads {
+export function createFrameUploads(open: number = UPLOAD_BUDGET_BYTES, covered: number = COVERED_UPLOAD_BUDGET_BYTES): FrameUploads {
+  let budget = open;
   const now = emptyCounts();
   const last = emptyCounts();
   let frame = 0;
@@ -176,6 +187,12 @@ export function createFrameUploads(budget: number = UPLOAD_BUDGET_BYTES): FrameU
       copyCounts(now, last);
       copyCounts(NONE, now);
       frame++;
+    },
+    widen(on) {
+      budget = on ? Math.max(open, covered) : open;
+    },
+    get budget() {
+      return budget;
     },
     get frame() {
       return frame;

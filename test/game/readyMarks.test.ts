@@ -12,7 +12,7 @@ afterEach(() => {
 describe("when each step of a session's wait for its world came", () => {
   it("names every step, in the order the wait reaches them", () => {
     expect([...READY_MARKS]).toEqual([
-      "clipmapBuilt", "skyHeld", "loopStarted", "forestReady", "clutterReady", "cliffsReady", "sideReady", "sceneryReady", "drawnSettled", "firstSynced", "drained", "gate", "ready",
+      "clipmapBuilt", "skyHeld", "loopStarted", "forestReady", "clutterReady", "cliffsReady", "sideReady", "forestDrawn", "clutterDrawn", "sceneryReady", "drawnSettled", "firstSynced", "drained", "gate", "ready",
     ]);
   });
 
@@ -93,6 +93,9 @@ describe("when each step of a session's wait for its world came", () => {
     expect(renderer).toContain("  const readyMarks = readyMarksNow();\n");
     for (const name of ["forestReady", "clutterReady", "cliffsReady", "sideReady"]) expect(renderer, name).toContain(`"${name}")`);
     expect(renderer).toContain('readyMarks.mark("sceneryReady");');
+    // The forest's and the clutter's first lists round the start, in a frame drawn, are part of the scenery's being in.
+    expect(renderer).toContain('firstDrawn(standing?.forest?.firstListed, "forestDrawn"), firstDrawn(standing?.clutter?.firstListed, "clutterDrawn"),');
+    expect(renderer).toContain("    whenListedDrawn(drawnFrames, listed).then(() => readyMarks.mark(name));");
     expect(renderer).toContain('return whenDrawnSettled(drawnFrames, () => makes.pending, whenPbrPipelinesIdle, settleLooked).then(() => readyMarks.mark("drawnSettled"));');
     // Nothing of it is said on the console.
     expect(sourceText("game/readyMarks.ts")).not.toMatch(/console\./);

@@ -49,4 +49,23 @@ describe("the billboards' cards joining the scene on Babylon Lite", () => {
     expect(bake.indexOf("KEPT_FOR_NEXT.get")).toBeLessThan(bake.indexOf("impostorBakeFrame("));
     expect(bake.indexOf("KEPT_FOR_NEXT.put")).toBeGreaterThan(bake.indexOf("fieldMaker.fields("));
   });
+
+  it("say their first lists are handed over at the first rebuild's hand-over, or at once where none can come", () => {
+    expect(source).toContain("    for (const show of shows) show();\n    listed();");
+    // A load that failed, an abandon and a dispose let go of whoever waits.
+    expect(source).toContain("    waiting = 0;\n    // No lists will come: whoever waits for the first is not held.\n    listed();");
+    expect(source).toContain("      abandoned = true;\n      listed();");
+    expect(source).toContain("      disposed = true;\n      listed();");
+  });
 });
+
+describe("the ground clutter's first lists", () => {
+  const source = sourceText("game/lite/clutterMeshes.ts");
+  it("are told handed over once a rebuild's lists are shown and the culled ones have had their cut, or at once where none can come", () => {
+    expect(source).toContain("    for (const bucket of made.all) if (!bucket.list.culled) show(bucket);\n    // The first lists are in once the culled ones have had their cut too (`cull`, the next frame's).\n    cutOwed = true;");
+    expect(source).toContain("      lists.cut(pose, show);\n      if (cutOwed) {\n        cutOwed = false;\n        listed();\n      }");
+    expect(source).toContain("    waiting = 0;\n    // No lists will come: whoever waits for the first is not held.\n    listed();");
+    expect(source).toContain("      disposed = true;\n      listed();");
+  });
+});
+

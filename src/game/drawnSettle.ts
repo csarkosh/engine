@@ -59,3 +59,14 @@ export async function whenDrawnSettled(
     await idle();
   }
 }
+
+/**
+ * Resolves after the first frame drawn once `listed` has (a shell's first lists handed to its meshes), so what the
+ * lists hold has been in a picture; at once where there is nothing to wait for (`listed` undefined: no such shell).
+ * A frame drawn before `listed` is not counted: the lists were not in it. Never resolves while no frame is drawn
+ * after it: whoever waits on it bounds the wait.
+ */
+export function whenListedDrawn(frames: Pick<DrawnFrames, "next">, listed: Promise<void> | undefined): Promise<void> {
+  if (listed === undefined) return Promise.resolve();
+  return listed.then(() => frames.next()).then(() => undefined);
+}

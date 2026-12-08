@@ -415,7 +415,7 @@ import {
 import type { EngineHandle } from "../engineHandle.js";
 import { createDeviceHeld, type HeldDevice } from "../deviceHeld.js";
 import { createDeviceMakes, type Makes, type MakesDevice } from "../deviceMakes.js";
-import { createDrawnFrames, whenDrawnSettled } from "../drawnSettle.js";
+import { createDrawnFrames, whenDrawnSettled, whenListedDrawn } from "../drawnSettle.js";
 import { readyMarksNow, settleWaitOf } from "../readyMarks.js";
 import { createEngineWatch } from "../engineWatch.js";
 import { blendedEye, type EyePose } from "../eyeBlend.js";
@@ -1814,9 +1814,22 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     readyMarks.settleTry(settleWaitOf(settleSeen, now, asked, compiling));
     settleSeen = now;
   };
-  /** Everything that lands as its models do, drawn: the forest, the ground clutter and the cliffs; then a frame drawn whole, no pipeline compiling. */
+  /**
+   * `listed` (a shell's first lists handed to its meshes, `firstListed`), and then a frame drawn after it, marked as
+   * `name`: the lists round the start are on the GPU and in a picture. At once where there is no such shell.
+   */
+  const firstDrawn = (listed: Promise<void> | undefined, name: "forestDrawn" | "clutterDrawn"): Promise<void> =>
+    whenListedDrawn(drawnFrames, listed).then(() => readyMarks.mark(name));
+  /**
+   * Everything that lands as its models do, drawn: the forest, the ground clutter and the cliffs, and the forest's and
+   * the clutter's first lists round the start in a frame drawn (a session shown before them had no trees and no bushes
+   * for its first half second); then a frame drawn whole, no pipeline compiling.
+   */
   const sceneryReady: Promise<void> = made
-    .then(() => Promise.all([marked(standing?.forest?.ready, "forestReady"), marked(standing?.clutter?.ready, "clutterReady"), marked(standing?.cliffs?.ready, "cliffsReady"), marked(side.ready(), "sideReady")]))
+    .then(() => Promise.all([
+      marked(standing?.forest?.ready, "forestReady"), marked(standing?.clutter?.ready, "clutterReady"), marked(standing?.cliffs?.ready, "cliffsReady"), marked(side.ready(), "sideReady"),
+      firstDrawn(standing?.forest?.firstListed, "forestDrawn"), firstDrawn(standing?.clutter?.firstListed, "clutterDrawn"),
+    ]))
     .then(() => {
       readyMarks.mark("sceneryReady");
       if (standing === null) return undefined;
@@ -2336,6 +2349,9 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       if (standing === null || engineWatch.failed("lost")) return;
       // What this frame may ask for while the hike loads: the caller's number under a film it paces by, else the renderer's own.
       setPipelineAsksPerFrame(asks ?? LOAD_PIPELINE_ASKS_PER_FRAME);
+      // Under a cover (the caller paces the frame) no one sees a frame the streamed world's hand-overs crowd: they share
+      // a frame up to the cover's larger budget, so the first lists do not wait a frame each (`frameUploads.ts`).
+      uploads.widen(asks !== undefined);
       // While the scene is built again for a new hiker's lamp, nothing of it is drawn (`wornLamps.ts`).
       if (side.rebuilding()) return;
       // The frame sized again where the canvas's box, the display's ratio or the render scale has moved.

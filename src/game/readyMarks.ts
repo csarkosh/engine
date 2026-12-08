@@ -5,6 +5,7 @@
  * first slices, the render loop started), its scenery is in (the forest's first lists, the ground
  * clutter, the cliffs and the game's own parts: `Renderer.whenReady`), a frame has been drawn with no
  * pipeline asked for or compiling (`drawnSettle.ts`), and a start's stepped first builds have drained.
+ * The forest's and the clutter's first lists in a frame drawn are marked too (`forestDrawn`, `clutterDrawn`).
  * Each of those is marked here the first time it comes in a session, by the page's clock
  * (`performance.now()`), with how many frames the settling looked at and what kept it waiting.
  *
@@ -24,6 +25,8 @@ export const READY_MARKS = [
   "clutterReady",
   "cliffsReady",
   "sideReady",
+  "forestDrawn",
+  "clutterDrawn",
   "sceneryReady",
   "drawnSettled",
   "firstSynced",
