@@ -1150,7 +1150,7 @@ function buildGame<
   /** The frame's draw: every frame, or, while the intro's film covers the session, as often as the film affords (`loadPace.ts`). */
   const filmDraw = createCoveredDraw();
   function drawSession(): void {
-    if (filmDraw.due(performance.now())) renderer.drawFrame(filmDraw.asks());
+    if (filmDraw.due(performance.now())) renderer.drawFrame(filmDraw.asks(), filmDraw.still());
   }
 
   let last = sessionClock();

@@ -38,6 +38,12 @@ export type CoveredDraw = {
   due(now: number): boolean;
   /** The pipelines the draw may ask for off the page's thread, under a pace; undefined where nothing paces them. */
   asks(): number | undefined;
+  /**
+   * Whether the cover over the session is one with no film playing (the last made's pace reads its film as still, as
+   * a card's or a black's does): what nobody sees move, so a frame may carry more of the load (`frameUploads.ts`).
+   * False with no cover, under a playing film, and under a cover whose film nothing can be read of.
+   */
+  still(): boolean;
 };
 
 export function createCoveredDraw(): CoveredDraw {
@@ -67,5 +73,6 @@ export function createCoveredDraw(): CoveredDraw {
       return true;
     },
     asks: () => (covers === 0 ? undefined : pace()?.asksPerDraw()),
+    still: () => covers > 0 && pace()?.still() === true,
   };
 }

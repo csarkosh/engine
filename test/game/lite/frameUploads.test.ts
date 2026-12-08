@@ -26,7 +26,9 @@ describe("a frame's streamed uploads under a cover", () => {
     expect(hold.next().done).toBe(true);
   });
 
-  it("is widened by the renderer while the caller paces its frames (a cover), and not otherwise", () => {
-    expect(sourceText("game/lite/renderer.ts")).toContain("      uploads.widen(asks !== undefined);");
+  it("is widened by the renderer only for a frame under a cover with no film playing", () => {
+    const renderer = sourceText("game/lite/renderer.ts");
+    expect(renderer).toContain("      uploads.widen(still === true);");
+    expect(renderer).not.toContain("uploads.widen(asks");
   });
 });

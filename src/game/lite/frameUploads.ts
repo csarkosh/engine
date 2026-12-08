@@ -42,8 +42,9 @@ import { SYNC_BUDGET_MS, type Slices } from "../syncJobs.js";
 export const UPLOAD_BUDGET_BYTES = 2 * 1024 * 1024;
 
 /**
- * The budget while a cover is over the session (`widen`): four of the open budget, so the first lists of the
- * forest, the clutter and the rest share a frame under a film or a card that no one sees the frame through.
+ * The budget while a cover with no film playing is over the session (`widen`: a card, a black): four of the open
+ * budget, so the first lists of the forest, the clutter and the rest share a frame no one sees. Under a playing film
+ * the open budget holds, so the film loses no frame to the load.
  */
 export const COVERED_UPLOAD_BUDGET_BYTES = 4 * UPLOAD_BUDGET_BYTES;
 

@@ -190,9 +190,10 @@ export type WorldRenderer<S> = {
   /**
    * Draws one frame of the world as the last `sync` left it. `asks` is the most pipelines the frame may ask
    * for off the page's thread while the world loads, where the caller paces them (`loadPace.ts`); without it
-   * the renderer's own number.
+   * the renderer's own number. `still` says the frame is under a cover with no film playing (`CoveredDraw.still`):
+   * the streamed world's hand-overs may share it up to a larger budget, which no film can lose a frame to.
    */
-  drawFrame(asks?: number): void;
+  drawFrame(asks?: number, still?: boolean): void;
   /** Calls `frame` once for each frame the page shows from now on, until
    * `stopLoop`: the loop that steps the world and draws it. */
   runLoop(frame: () => void): void;

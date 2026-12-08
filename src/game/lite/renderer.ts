@@ -2345,13 +2345,14 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
       frameFit.refit();
       if (standing !== null) frameFit.fit();
     },
-    drawFrame(asks) {
+    drawFrame(asks, still) {
       if (standing === null || engineWatch.failed("lost")) return;
       // What this frame may ask for while the hike loads: the caller's number under a film it paces by, else the renderer's own.
       setPipelineAsksPerFrame(asks ?? LOAD_PIPELINE_ASKS_PER_FRAME);
-      // Under a cover (the caller paces the frame) no one sees a frame the streamed world's hand-overs crowd: they share
-      // a frame up to the cover's larger budget, so the first lists do not wait a frame each (`frameUploads.ts`).
-      uploads.widen(asks !== undefined);
+      // Under a cover with no film playing (a card, a black) no one sees a frame the streamed world's hand-overs crowd:
+      // they share a frame up to the cover's larger budget, so the first lists do not wait a frame each
+      // (`frameUploads.ts`). Under a playing film the budget is the open one, so the film loses no frame to it.
+      uploads.widen(still === true);
       // While the scene is built again for a new hiker's lamp, nothing of it is drawn (`wornLamps.ts`).
       if (side.rebuilding()) return;
       // The frame sized again where the canvas's box, the display's ratio or the render scale has moved.
