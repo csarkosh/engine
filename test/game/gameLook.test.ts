@@ -276,6 +276,14 @@ describe("a game's look over the engine's", () => {
     expect(lineOnlyWgsl(4)).not.toContain("keptDepth");
   });
 
+  it("pins the far softening's text as it stands", () => {
+    const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
+    expect(sha(farSoftWgsl(false))).toBe("044c8f1c802c4e1202870f6a1c17c8bb180b805c92660b5bf34d1685f489e583");
+    expect(sha(farSoftWgsl(true))).toBe("7ce9c1d0bf3a1d92ca3a1e59c70f9ee9ca3904a644ae1276843a84c9909c5447");
+    expect(sha(farSoftWgsl(true, true))).toBe("59c71e7158455af09c25cdbcf6a28b0f15eb7b90c00ed824065b5f4f117b1d26");
+    expect(sha(farSoftWgsl(true, false, true))).toBe("4e22d4e11a0780c007dcc883c123af2362cf547f411e23cd0f08f45f877382b0");
+  });
+
   it("builds the far softening's text as it was where the look does not draw the line through", () => {
     const farSoft = wgsl(sourceText("game/shaders/post/farSoft.fragment.wgsl"));
     const lineText = wgsl(sourceText("game/shaders/post/finishLine.wgsl"));
