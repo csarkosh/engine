@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import type { Texture2D } from "@babylonjs/lite";
+import { atmospherePlugin, hazeDensityText } from "../../src/game/lite/atmospherePlugin.js";
 import {
   atmosphereUnder, atmosphereUniforms, emptyAtmosphereUniforms, fogGradientAt, fogGradientUnder, groundHazeAmount, HAZE, heightFogAmount, GRADIENT_MID_STEP, GRADIENT_STEPS,
 } from "../../src/game/atmosphereParams.js";
@@ -128,8 +130,6 @@ describe("the atmosphere's uniforms", () => {
       atmSunColour: [r.sunColour.r, r.sunColour.g, r.sunColour.b],
       atmFarColour: [sky.mistAir.r, sky.mistAir.g, sky.mistAir.b],
       ...cloudUniforms(cloud, 8),
-      // The renderer fills it from the look; the record leaves it zero.
-      atmHazeDensity: [0],
     });
   });
 
@@ -139,7 +139,6 @@ describe("the atmosphere's uniforms", () => {
       "atmSunWeight", "atmSunDir", "atmSunColour", "atmFarColour",
       "atmCloudDensity", "atmCloudSteps", "atmCloudRange", "atmCloudFalloff", "atmCloudSeat", "atmCloudGroundRange", "atmCloudNear",
       "atmCloudTrail", "atmCloudNoiseScale", "atmCloudWind", "atmCloudGlow", "atmCloudColour", "atmCloudGroundRect",
-      "atmHazeDensity",
     ]);
   });
 
@@ -149,7 +148,6 @@ describe("the atmosphere's uniforms", () => {
     expect(off.atmOn).toEqual([0]);
     expect(off.atmCloudSteps).toEqual([0]);
     expect([off.atmBaseDensity, off.atmHeightDensity, off.atmSunDir, off.atmFarColour]).toEqual([[0], [0], [0, 0, 0], [0, 0, 0]]);
-    expect(off.atmHazeDensity).toEqual([0]);
   });
 
   it("fill the record handed in, on and then off again", () => {
@@ -168,10 +166,30 @@ describe("the ground haze's density as a setting", () => {
     expect(groundHazeAmount(0.02, 300, 2 * HAZE.density)).toBeCloseTo(2 * groundHazeAmount(0.02, 300), 12);
     expect(groundHazeAmount(0.02, 300, HAZE.density)).toBe(groundHazeAmount(0.02, 300));
   });
+});
 
-  it("is read by the fog shader as a uniform, the constant gone", () => {
-    const fog = readFileSync(new URL("../../src/game/shaders/atmosphere/fog.wgsl", import.meta.url), "utf8");
-    expect(fog).toContain("material.atmHazeDensity");
-    expect(fog).not.toContain("ATM_HAZE_DENSITY");
+describe("the ground haze's density in the fog's text", () => {
+  const definitions = (cloud: boolean, haze?: number): string => {
+    const plugin = atmospherePlugin(emptyAtmosphereUniforms(), {} as unknown as Texture2D, undefined, cloud, false, false, undefined, haze);
+    return (plugin.getCustomCode?.("fragment" as never) as { CUSTOM_FRAGMENT_DEFINITIONS: string }).CUSTOM_FRAGMENT_DEFINITIONS;
+  };
+  const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
+
+  it("is the constant it always was where the look sets no haze: the text is byte for byte that of 74d946b", () => {
+    expect(definitions(true)).toContain("const ATM_HAZE_DENSITY:f32=0.002;\nconst ATM_HAZE_FALLOFF:f32=0.12;");
+    expect(definitions(true)).toContain("atmHeightFog(ATM_HAZE_SEAT,rd.y,d,ATM_HAZE_DENSITY,ATM_HAZE_FALLOFF)");
+    expect(definitions(true)).not.toContain("atmHazeDensity");
+    expect(definitions(true, 1)).toBe(definitions(true));
+    expect(sha(definitions(true))).toBe("583a49a37d24e34fdcab2ded6a7a2407818f2fd3520362dd12633f5cf0e96485");
+    expect(sha(definitions(false))).toBe("4df8ae22662b855a999a2fb155dfbab7612b2f90a591f97f5ac1731477a6f5ad");
+  });
+
+  it("is the engine's times the look's multiple, as a valid f32 literal", () => {
+    expect(definitions(true, 2)).toContain("const ATM_HAZE_DENSITY:f32=0.004;");
+    expect(definitions(false, 3)).toContain("const ATM_HAZE_DENSITY:f32=0.006;");
+    expect(hazeDensityText()).toBe("0.002");
+    expect(hazeDensityText(0)).toBe("0.0");
+    expect(hazeDensityText(500)).toBe("1.0");
+    expect(hazeDensityText(1e-3)).toBe("0.000002");
   });
 });

@@ -168,16 +168,6 @@ describe("the frame's uniform block on Babylon Lite", () => {
     expect(() => writeFrameBlock(block().data, block().offsets, { ...values, palette })).toThrow(/gradePaint/);
   });
 
-  it("carries the ground haze's density as the atmosphere's last field, so no earlier field's offset moves", () => {
-    const made = block();
-    const values = frame();
-    values.air.atmHazeDensity[0] = 0.006;
-    writeFrameBlock(made.data, made.offsets, values);
-    const at = (name: string): number => (made.offsets.get(name) as number) / 4;
-    expect(made.data[at("atmHazeDensity")]).toBe(Math.fround(0.006));
-    expect(at("atmHazeDensity")).toBeGreaterThan(at("atmCloudGroundRect"));
-  });
-
   it("carries the ground marks' window like the terrain's other fields, laid among what a frame moves because the eye moves it", () => {
     const made = block();
     const values = frame();

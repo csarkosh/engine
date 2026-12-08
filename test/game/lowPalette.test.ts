@@ -311,7 +311,7 @@ describe("every material that grades on the tier with no post chain carries the 
       "createLiteMotes(engine, scene, tier, shared, uploads, chained)", "createLiteRain(engine, scene, tier, rainMap, shared, uploads, chained, rainLook)",
       "createLiteShadeMask(engine, scene, { shared, linear: chained,", "createLiteSurfSpray(engine, scene, shared, uploads, chained)",
       "createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained,",
-      "atmospherePlugin(airValues, cloudMap as NonNullable<typeof cloudMap>, shared, !chained && cloudSteps > 0, !chained, !chained && linearPage, keep)",
+      "atmospherePlugin(airValues, cloudMap as NonNullable<typeof cloudMap>, shared, !chained && cloudSteps > 0, !chained, !chained && linearPage, keep, hazeMultiple)",
     ]) expect(renderer).toContain(made);
     expect(renderer).toContain("materialFade?.set(PAINT_PALETTES[name], fadeSeconds);");
   });

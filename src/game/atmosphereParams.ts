@@ -65,8 +65,8 @@ export function airTransmittance(t: number): [number, number, number] {
  * base and its falloff a metre of height (halving every six metres), and
  * the share of the way from the gradient's air to the sun's colour the haze
  * is seen in, so the far ground sits in a faint, warm veil at noon and the
- * crowns in less of it. Mirrors `atmHazeDensity` (the renderer's `HAZE.density` times the look's `haze`), ATM_HAZE_FALLOFF,
- * ATM_HAZE_SEAT and ATM_HAZE_WARMTH in `lite/atmospherePlugin.ts`. */
+ * crowns in less of it. Mirrors ATM_HAZE_DENSITY (this density times the look's `haze`, filled by `lite/atmospherePlugin.ts`), ATM_HAZE_FALLOFF,
+ * ATM_HAZE_SEAT and ATM_HAZE_WARMTH in `shaders/atmosphere/fog.wgsl`. */
 export const HAZE = { density: 0.002, falloff: 0.12, seat: 1.5, warmth: 0.5 } as const;
 
 /** The haze's optical depth along a ray of slope `rdY` to `t` metres from an
@@ -160,10 +160,7 @@ export type AtmosphereUniforms = {
   atmSunColour: [number, number, number];
   /** The gradient's far end, the fog's colour. */
   atmFarColour: [number, number, number];
-} & CloudUniforms & {
-  /** The ground haze's density: `HAZE.density` times the look's `haze`, filled by the renderer; last, so no earlier field moves. */
-  atmHazeDensity: [number];
-};
+} & CloudUniforms;
 
 /** A record of the right shape, every component zero, for `atmosphereUniforms` to fill. */
 export function emptyAtmosphereUniforms(): AtmosphereUniforms {
@@ -171,7 +168,6 @@ export function emptyAtmosphereUniforms(): AtmosphereUniforms {
     atmOn: [0], atmBaseDensity: [0], atmHeightDensity: [0], atmHeightFalloff: [0], atmReferenceLevel: [0], atmGradientScale: [0],
     atmSunPower: [0], atmSunWeight: [0], atmSunDir: [0, 0, 0], atmSunColour: [0, 0, 0], atmFarColour: [0, 0, 0],
     ...emptyCloudUniforms(),
-    atmHazeDensity: [0],
   };
 }
 

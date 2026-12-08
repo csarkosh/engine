@@ -405,7 +405,7 @@ import { FOG_DISTANCE } from "../../sim/forestConstants.js";
 import type { Level } from "../../sim/level.js";
 import { activeTerrainVariant, elevationAt, type LakeSource } from "../../sim/terrain.js";
 import type { ListenerPose } from "../listenerPose.js";
-import { GRADIENT_MID_STEP, HAZE, atmosphereUniforms, emptyAtmosphereUniforms, fogGradientAt } from "../atmosphereParams.js";
+import { GRADIENT_MID_STEP, atmosphereUniforms, emptyAtmosphereUniforms, fogGradientAt } from "../atmosphereParams.js";
 import { BASE_SPACING_BY_TIER } from "../clipmap.js";
 import { clutterReachFor } from "../clutterField.js";
 import {
@@ -430,7 +430,7 @@ import { brushBoxes } from "../propBoxes.js";
 import { emptyMaterialGradeUniforms, emptyMaterialPaletteUniforms, lookPaletteNow, materialGradeUniforms, materialPaletteUniforms } from "../materialGrade.js";
 import { LAMP_ANGLE, LAMP_COLOUR, LAMP_EXPONENT, LAMP_RANGE, lampPlace, lampUnder, type LampState } from "../lampParams.js";
 import { AIR_LIGHT_FLOATS, AIR_LIGHTS_MOST, airLightCap, airLightScratch, keepAirLights, type AirLight } from "../airLights.js";
-import { ENGINE_LOOK, lookGradeAt, lookLightsAir, lookRain } from "../gameLook.js";
+import { ENGINE_LOOK, lookChecked, lookGradeAt, lookLightsAir, lookRain } from "../gameLook.js";
 import { createCalmFade } from "../lakeCalmFrame.js";
 import { createLakeChoice } from "../lakeChoice.js";
 import { createLensCanopy } from "../lensCanopy.js";
@@ -685,7 +685,8 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   canvas: HTMLCanvasElement, level: Level, forest: Forest | null, options: RendererOptions, game: RenderGame<S, P, X>,
 ): WorldRenderer<S> & X {
   const tier = options.tier ?? detectTier(globalThis.navigator);
-  const look = options.look ?? ENGINE_LOOK;
+  const look = lookChecked(options.look ?? ENGINE_LOOK);
+  const hazeMultiple = look.haze ?? 1;
   const clock = options.clock ?? (() => performance.now());
   /** When the renderer was made, on its clock (ms): the shades' smoke rises from then. */
   const madeAt = clock();
@@ -1239,7 +1240,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     const cloudGround = forest === null && !chained ? null : cloudMapTexture(engine);
     const cloudMap = cloudGround?.texture ?? null;
     /** The air's plugin, one a material: with the cloud's march only where no chain has it, and with the material path's grade where no chain grades the frame. */
-    const air = (keep?: number): MaterialPlugin => atmospherePlugin(airValues, cloudMap as NonNullable<typeof cloudMap>, shared, !chained && cloudSteps > 0, !chained, !chained && linearPage, keep);
+    const air = (keep?: number): MaterialPlugin => atmospherePlugin(airValues, cloudMap as NonNullable<typeof cloudMap>, shared, !chained && cloudSteps > 0, !chained, !chained && linearPage, keep, hazeMultiple);
     // The mask the haunt's figures are drawn into, before the scene is registered: the chain's grade reads it, and
     // where there is no chain the veil does, one triangle multiplied into the frame last of all.
     const mask = forest !== null ? createLiteShadeMask(engine, scene, { shared, linear: chained, near: lens.near, far: lens.far, fov: lens.fov }) : null;
@@ -1726,8 +1727,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     // The ground cloud is marched in the tier's steps while it has density: by the chain where there is one, and
     // then by no material.
     atmosphereUniforms(light.air, cloud, made.chain === null ? cloudMarchSteps(cloud) : 0, airValues);
-    airValues.atmHazeDensity[0] = HAZE.density * (look.haze ?? 1);
-    // No chain: the woods over the way's mist stand in a haze of its colour, in the air every material draws.
+        // No chain: the woods over the way's mist stand in a haze of its colour, in the air every material draws.
     // Where no chain grades the frame, the game adds its own to the air (Day Hike's haze over the way down).
     if (made.chain === null) side.haze(airValues);
     // The camera the passes rebuild a pixel's ray from: the chain's and the line's of the tier with no chain.

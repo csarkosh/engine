@@ -28,7 +28,7 @@
  *   march nor the cloud's map.
  */
 import type { MaterialPlugin, PluginUniformBlock, Texture2D } from "@babylonjs/lite";
-import type { AtmosphereUniforms } from "../atmosphereParams.js";
+import { HAZE, type AtmosphereUniforms } from "../atmosphereParams.js";
 import { DISPLAY_ENCODE_WGSL, GRADE_BLOCK, materialGradeWgsl } from "./displayCurve.js";
 import { blockCarriesPalette, frameReads } from "./frameBlock.js";
 import { uniformFields, writeUniforms } from "./pluginUniforms.js";
@@ -39,7 +39,14 @@ import foggedColourSource from "../shaders/atmosphere/foggedColour.wgsl?raw";
 import gradeSource from "../shaders/atmosphere/grade.wgsl?raw";
 import { fill, wgsl } from "../shaders/shaderText.js";
 
-const atmWgsl = (cloud: boolean): string => fill(wgsl(fogSource), { cloudDefs: cloud ? ATM_CLOUD_WGSL : "", cloudFog: cloud ? wgsl(cloudFogSource) : "return fogged;" });
+/** The ground haze's density as the shader text has it: the engine's `HAZE.density` times the look's multiple, a WGSL f32 literal (always with a decimal point). */
+export function hazeDensityText(haze = 1): string {
+  const text = (HAZE.density * haze).toFixed(9).replace(/0+$/, "");
+  return text.endsWith(".") ? `${text}0` : text;
+}
+
+const atmWgsl = (cloud: boolean, haze = 1): string =>
+  fill(wgsl(fogSource), { hazeDensity: hazeDensityText(haze), cloudDefs: cloud ? ATM_CLOUD_WGSL : "", cloudFog: cloud ? wgsl(cloudFogSource) : "return fogged;" });
 
 /** The ground cloud's march, as the far softening's pass has it too (`postWgsl.ts`). */
 const ATM_CLOUD_WGSL = wgsl(cloudSource);
@@ -65,13 +72,14 @@ export const ATMOSPHERE_PRIORITY = 900;
  * ahead of the curves. `keep`: the share of the air laid over the
  * surface, 0 to 1 (a game's look thins the air over its sea alone:
  * `LookWater.haze`); absent or 1, all of it, and the text is as it was.
+ * `haze`: the look's multiple of the ground haze's density (`GameLook.haze`, absent: 1), formed into the fog's text as its constant.
  * Where `grade` and the frame's block carries a look's palette
  * (`blockCarriesPalette`, `GameLook.paletteOnLow`), the palette is laid on
  * in that grade (`materialGradeWgsl`); where it carries none, the text and
  * the defines are as they were.
  */
 export function atmospherePlugin(
-  uniforms: AtmosphereUniforms, cloudMap: Texture2D, shared?: PluginUniformBlock, cloud = true, grade = false, curve = false, keep?: number,
+  uniforms: AtmosphereUniforms, cloudMap: Texture2D, shared?: PluginUniformBlock, cloud = true, grade = false, curve = false, keep?: number, haze?: number,
 ): MaterialPlugin {
   if (grade && shared === undefined) throw new Error("the material path's grade is read from the frame's block");
   if (curve && !grade) throw new Error("the display curve is laid on by the material path's grade");
@@ -79,7 +87,7 @@ export function atmospherePlugin(
   const fog = "atmosphereFog(color,input.worldPos,scene.vEyePosition.xyz)";
   const thinned = keep !== undefined && keep !== 1;
   const fogged = thinned ? `mix(color,${fog},${keep.toFixed(4)})` : fog;
-  const definitions = `${shared === undefined ? atmWgsl(cloud) : frameReads(atmWgsl(cloud))}${grade ? materialGradeWgsl(palette) : ""}${curve ? DISPLAY_ENCODE_WGSL : ""}`;
+  const definitions = `${shared === undefined ? atmWgsl(cloud, haze) : frameReads(atmWgsl(cloud, haze))}${grade ? materialGradeWgsl(palette) : ""}${curve ? DISPLAY_ENCODE_WGSL : ""}`;
   return {
     name: "Atmosphere",
     priority: ATMOSPHERE_PRIORITY,

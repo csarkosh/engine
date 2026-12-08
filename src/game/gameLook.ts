@@ -431,6 +431,21 @@ export function lookLightsAir(air: LookAir | undefined): air is LookAir {
   return air !== undefined;
 }
 
+/**
+ * The look with the air's and the haze's numbers held to their ranges, as the GPU takes them: `scatter` and `fog` at least 0, `lobe` within 0 to
+ * 1 (a number that is not finite is 0), `haze` at least 0 (not finite: 1). The look itself where every number already is, else a copy.
+ */
+export function lookChecked(look: GameLook): GameLook {
+  const air = look.air;
+  const hold = (value: number, least: number, most: number, own: number): number => (Number.isFinite(value) ? Math.min(Math.max(value, least), most) : own);
+  const checked = air === undefined ? undefined
+    : { scatter: hold(air.scatter, 0, Infinity, 0), fog: hold(air.fog, 0, Infinity, 0), lobe: hold(air.lobe, 0, 1, 0) };
+  const haze = look.haze === undefined ? undefined : hold(look.haze, 0, Infinity, 1);
+  const sameAir = air === undefined || (checked!.scatter === air.scatter && checked!.fog === air.fog && checked!.lobe === air.lobe);
+  if (sameAir && haze === look.haze) return look;
+  return { ...look, ...(checked === undefined ? {} : { air: checked }), ...(haze === undefined ? {} : { haze }) };
+}
+
 /** What a game asks of the glow: the halation's numbers, which the engine's constants give when the look has none. */
 export type LookGlow = {
   /** Exposed linear luminance above which the halo is taken from the frame (the engine's own is 1: brighter than display white). */

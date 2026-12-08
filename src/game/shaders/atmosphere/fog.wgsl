@@ -2,6 +2,7 @@
 const ATM_NEAR_DIM:f32=0.85;
 const ATM_GRADIENT_BIAS:f32=1.6;
 const ATM_AIR_POWER:vec3<f32>=vec3<f32>(0.72,0.92,1.3);
+const ATM_HAZE_DENSITY:f32=${hazeDensity};
 const ATM_HAZE_FALLOFF:f32=0.12;
 const ATM_HAZE_SEAT:f32=1.5;
 const ATM_HAZE_WARMTH:f32=0.5;
@@ -24,7 +25,7 @@ fn atmosphereFog(lit:vec3<f32>,worldPos:vec3<f32>,eye:vec3<f32>)->vec3<f32>{
   let rd=toFrag/max(d,1.0e-4);
   let y0=eye.y-material.atmReferenceLevel;
   let height=atmHeightFog(y0,rd.y,d,material.atmHeightDensity,material.atmHeightFalloff);
-  let haze=atmHeightFog(ATM_HAZE_SEAT,rd.y,d,material.atmHazeDensity,ATM_HAZE_FALLOFF);
+  let haze=atmHeightFog(ATM_HAZE_SEAT,rd.y,d,ATM_HAZE_DENSITY,ATM_HAZE_FALLOFF);
   let transmit=clamp(fog*exp(-max(height,0.0)),0.0,1.0);
   let gradient=material.atmFarColour*mix(ATM_NEAR_DIM,1.0,pow(clamp(d*material.atmGradientScale,0.0,1.0),1.0/ATM_GRADIENT_BIAS));
   let glow=pow(max(dot(rd,material.atmSunDir),0.0),material.atmSunPower)*material.atmSunWeight;
