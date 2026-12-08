@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENGINE_LOOK, LINE_FAR, LINE_FROM, LINE_NEAR, LINE_TO, NO_FINISH, finishDrawsInGrade, finishDrawsLine, finishDrawsLineThrough, finishDrawsLineWater, finishGradeUniform, finishLineBandUniform, finishLineFarUniform, finishLineUniform, gameLook, lookGradeAt, lookLightsAir, type LookFinish, type LookGrade } from "../../src/game/gameLook.js";
+import { ENGINE_LOOK, LINE_FAR, LINE_FROM, LINE_NEAR, LINE_TO, NO_FINISH, finishDrawsInGrade, finishDrawsLine, finishDrawsLineThrough, finishDrawsLineWater, finishGradeUniform, finishLineBandUniform, finishLineFarUniform, finishLineUniform, gameLook, lookChecked, lookGradeAt, lookLightsAir, type LookFinish, type LookGrade } from "../../src/game/gameLook.js";
 import { PAINT_OILS, mixPalette } from "../../src/game/gradeParams.js";
 import { SWARD_FLOOR, SWARD_MAX } from "../../src/game/groundHexParams.js";
 import { sunPositionAt } from "../../src/game/sky.js";
@@ -13,6 +13,7 @@ import { lineOnTier, lineOnlyUniforms } from "../../src/game/lite/lineOnly.js";
 import { emptyFarSoftUniforms } from "../../src/game/postFrame.js";
 import { fill, wgsl } from "../../src/game/shaders/shaderText.js";
 import { createHash } from "node:crypto";
+import { AIR_LIGHT_FLOATS, AIR_LIGHTS_MOST } from "../../src/game/airLights.js";
 import { sourceText } from "../helpers/source.js";
 
 describe("a game's look over the engine's", () => {
@@ -42,6 +43,18 @@ describe("a game's look over the engine's", () => {
     expect(lookLightsAir({ scatter: 0.06, fog: 3, lobe: 1 })).toBe(true);
     expect(lookLightsAir(gameLook().air)).toBe(false);
     expect(lookLightsAir(gameLook({ air: { scatter: 0, fog: 0, lobe: 0 } }).air)).toBe(true);
+  });
+
+  it("holds the air's and the haze's numbers to their ranges, and returns a look already in them as it is", () => {
+    const fine = gameLook({ air: { scatter: 0.06, fog: 3, lobe: 1 }, haze: 2 });
+    expect(lookChecked(fine)).toBe(fine);
+    expect(lookChecked(ENGINE_LOOK)).toBe(ENGINE_LOOK);
+    expect(lookChecked(gameLook({ air: { scatter: NaN, fog: -3, lobe: 7 }, haze: -1 })).air).toEqual({ scatter: 0, fog: 0, lobe: 1 });
+    expect(lookChecked(gameLook({ air: { scatter: Infinity, fog: NaN, lobe: NaN }, haze: NaN })).air).toEqual({ scatter: 0, fog: 0, lobe: 0 });
+    expect(lookChecked(gameLook({ air: { scatter: 1, fog: 1, lobe: -2 } })).air?.lobe).toBe(0);
+    expect(lookChecked(gameLook({ haze: NaN })).haze).toBe(1);
+    expect(lookChecked(gameLook({ haze: -2 })).haze).toBe(0);
+    expect(lookChecked(gameLook({ haze: 3 })).haze).toBe(3);
   });
 
   it("holds the engine's constants as the engine's own look", () => {
@@ -300,6 +313,16 @@ describe("a game's look over the engine's", () => {
     expect(seen.indexOf("col+=air.k.y*airGlowAt(vUV,d);")).toBeLessThan(seen.indexOf("col=finishLineThrough(vUV,col);"));
     expect(farSoftWgsl(true, false, false, true)).toContain("@binding(6)var<uniform>air:AirLights");
     expect(AIR_LIGHTS_BYTES).toBe(784);
+    expect(AIR_LIGHTS_BYTES).toBe(AIR_LIGHTS_MOST * AIR_LIGHT_FLOATS * 4 + 16);
+    expect(air).toContain("l:array<AirLight,16>}");
+    expect(air).toContain("let count=min(i32(air.k.x),16);");
+    // The lobe is weighed at the median of the Cauchy weight over the clipped stretch, not at the stretch's clamp of the nearest point.
+    expect(air).toContain("let sm=b+h*tan(0.5*(atan((s0-b)/h)+atan((s1-b)/h)));");
+    expect(air).toContain("let m=rd*sm-q;");
+    expect(air).not.toContain("clamp(b,s0,s1)");
+    // With no lights the cloud march and the glow cost what the engine's own do.
+    expect(air).toContain("if(count<=0){ return vec4<f32>(0.0,0.0,0.0,atmCloudDepth(ro,rd,t)); }");
+    expect(air).toContain("if(i32(air.k.x)<=0){return vec3<f32>(0.0);}");
     expect(farSoftWgsl(false)).not.toContain("air");
   });
 

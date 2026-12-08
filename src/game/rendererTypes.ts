@@ -182,7 +182,7 @@ export type WorldRenderer<S> = {
   cameraPosition(): Vec3;
   /** Hold the ground cloud's density at a level (0 to 1) whatever the night, or null to let the night set it; returns the density now drawn. */
   setMist(density: number | null): number;
-  /** The lights that glow in the air and tint the ground cloud where the look has `air` and the tier a post chain, or null for none. The list may be a whole scene's: each frame the renderer keeps the most that matter from the camera (16 on the high tier, 8 on medium). The array is read each frame and not copied: hand a new one to change it. */
+  /** The lights that glow in the air and tint the ground cloud where the look has `air` and the tier a post chain, or null for none. The list may be a whole scene's: each frame the renderer keeps the most that matter from the camera (16 on the high tier, 8 on medium). The array is read each frame, so changing it in place takes effect too; pass null to clear. */
   setAirLights(lights: readonly AirLight[] | null): void;
   /**
    * A world point as CSS pixels on the canvas, with its distance from the

@@ -67,7 +67,7 @@ import {
 import type { AtmosphereUniforms } from "../atmosphereParams.js";
 import { emptyCloudUniforms, type CloudUniforms } from "../cloudParams.js";
 import { AIR_LIGHTS_MOST, AIR_LIGHT_FLOATS } from "../airLights.js";
-import { ENGINE_LOOK, finishDrawsInGrade, finishDrawsLine, finishDrawsLineThrough, finishDrawsLineWater, finishGradeUniform, finishLineBandUniform, finishLineFarUniform, finishLineUniform, lookGradeAt, lookLightsAir, type GameLook } from "../gameLook.js";
+import { ENGINE_LOOK, finishDrawsInGrade, finishDrawsLine, finishDrawsLineThrough, finishDrawsLineWater, finishGradeUniform, finishLineBandUniform, finishLineFarUniform, finishLineUniform, lookChecked, lookGradeAt, lookLightsAir, type GameLook } from "../gameLook.js";
 import { HALATION_BASE, gradeRecordUnder, type GradeRecord, type PaintPalette } from "../gradeParams.js";
 import { LENS, lensDropletMap } from "../lensParams.js";
 import { lightningPalette } from "../lightning.js";
@@ -243,7 +243,7 @@ export function chainTargetsStand<D, V>(made: { readonly depth: D; readonly reso
  */
 export function createLitePostChain(engine: EngineContext, scene: SceneContext, options: PostChainOptions): LitePostChain {
   const { features, camera } = options;
-  const look = options.look ?? ENGINE_LOOK;
+  const look = lookChecked(options.look ?? ENGINE_LOOK);
   if (!features.pipeline || !features.taa || features.paint <= 0) throw new Error("the post chain is a tier's with the far softening, the anti-aliasing and the paint");
   const now = options.now ?? (() => performance.now());
   const start = now();
@@ -328,7 +328,7 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
   let pipelines: Pipelines | null = null;
   const ready: Promise<void> = Promise.all([
     ask("depth", depthResolveWgsl(MSAA_SAMPLES), POST_DEPTH_RESOLVE_FORMAT),
-    ask("farSoft", farSoftWgsl(finishDrawsLine(look.finish), lineThrough, lineWater, lit), POST_FORMAT),
+    ask("farSoft", lit ? farSoftWgsl(finishDrawsLine(look.finish), lineThrough, lineWater, lit) : farSoftWgsl(finishDrawsLine(look.finish), lineThrough, lineWater), POST_FORMAT),
     ask("taa", TAA_WGSL, POST_FORMAT),
     ask("taaSharpen", TAA_SHARPEN_WGSL, POST_FORMAT),
     ask("paint", PAINT_WGSL, POST_FORMAT),
@@ -669,7 +669,7 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
     setAirLights(rows, count) {
       if (airBuffer === null) return;
       airCount = Math.max(0, Math.min(AIR_LIGHTS_MOST, Math.floor(count)));
-      airData.set(rows.subarray(0, airCount * AIR_LIGHT_FLOATS), 4);
+      for (let i = 0, n = airCount * AIR_LIGHT_FLOATS; i < n; i++) airData[4 + i] = rows[i]!;
     },
     dispose() {
       if (disposed) return;

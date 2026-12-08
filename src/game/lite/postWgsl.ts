@@ -41,6 +41,7 @@ import postVertexSource from "../shaders/post/post.vertex.wgsl?raw";
 import depthResolveFragmentSource from "../shaders/post/depthResolve.fragment.wgsl?raw";
 import farSoftFragmentSource from "../shaders/post/farSoft.fragment.wgsl?raw";
 import farSoftCloudMarchSource from "../shaders/post/farSoftCloudMarch.wgsl?raw";
+import { AIR_LIGHTS_MOST, AIR_LIGHT_FLOATS } from "../airLights.js";
 import airLightsSource from "../shaders/post/airLights.wgsl?raw";
 import airCloudMarchSource from "../shaders/post/airCloudMarch.wgsl?raw";
 import airCloudLitSource from "../shaders/post/airCloudLit.wgsl?raw";
@@ -128,7 +129,7 @@ export function depthResolveWgsl(samples: number): string {
 export const FAR_SOFT_CLOUD_MARCH = wgsl(farSoftCloudMarchSource);
 
 /** The bytes of the lights-in-the-air uniform: a vec4 of the look's terms, then sixteen lights of three vec4s. */
-export const AIR_LIGHTS_BYTES = 784;
+export const AIR_LIGHTS_BYTES = AIR_LIGHTS_MOST * AIR_LIGHT_FLOATS * 4 + 16;
 
 /**
  * farSoft.fragment.glsl. `line`: the look's finish draws a line (`GameLook.finish.line`); without it the text is
@@ -160,7 +161,7 @@ export function farSoftWgsl(line: boolean, through = false, water = false, air =
   const under = line && water;
   const measure = seen ? "lineSeen" : "lineEdge";
   return fill(wgsl(farSoftFragmentSource), {
-    airFunctions: air ? `\n${fill(wgsl(airLightsSource), { binding: seen ? 8 : 6 })}` : "",
+    airFunctions: air ? `\n${fill(wgsl(airLightsSource), { binding: seen ? 8 : 6, most: AIR_LIGHTS_MOST })}` : "",
     cloudMarch: air ? wgsl(airCloudMarchSource) : FAR_SOFT_CLOUD_MARCH,
     cloudLit: air ? `\n    ${wgsl(airCloudLitSource)}` : "",
     airCall: air ? `\n  ${wgsl(airCallSource)}` : "",
