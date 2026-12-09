@@ -1521,7 +1521,6 @@ describe("the engine's WGSL is kept in files", () => {
   /** The lines of a module that carry such a token and are not static shader text, each with why. A line is named by a piece of its text. */
   const ALLOWED: readonly { file: string; text: string; why: string }[] = [
     { file: "game/lite/postWgsl.ts", text: "const taps = offsets.map(", why: "one blur tap for each of the kernel's taps, with its two numbers formatted in: lines made by a loop" },
-    { file: "game/lite/postWgsl.ts", text: "reads.push(`  blend+=textureSampleLevel(", why: "one read of the halation's shrink for each pair of the box's texels, with its offsets and weight formatted in: lines made by a loop" },
     { file: "game/lite/postWgsl.ts", text: "halation ? \"@group(0)@binding(5)var halationSampler", why: "one declaration under 120 characters that the grade's halation switches on" },
   ];
   const wgslFiles = walkFiles(SRC, ".wgsl");

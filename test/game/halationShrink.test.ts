@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { glowParams, glowShrink, halationSizes, halationStep } from "../../src/game/postParams.js";
 import { HALATION_KERNEL } from "../../src/game/postFrame.js";
-import { blurTaps, boxTaps, gradeWgsl, halationShrinkWgsl } from "../../src/game/lite/postWgsl.js";
+import { blurTaps, gradeWgsl, halationShrinkWgsl } from "../../src/game/lite/postWgsl.js";
 import type { LookGlow } from "../../src/game/gameLook.js";
 
 /** The title film's and the cold open's glow, as the game sets it: a step of 3 between the blur's taps on the quarter-size target. */
@@ -61,24 +61,33 @@ describe("the halation's shrink for a wide glow", () => {
 });
 
 describe("the shrink's box", () => {
-  it("reads every texel of a box `shrink` wide once, in linear pairs, the weights summing to one", () => {
-    for (const n of [2, 3, 4, 5, 6, 7]) {
-      const { offsets, weights } = boxTaps(n);
-      expect(weights.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 12);
-      // Each read of two (a weight of 2 / n) is between two texel centres; the odd one out is on its texel. Laid out, they cover the box.
-      const covered: number[] = [];
-      offsets.forEach((o, i) => {
-        if (Math.abs((weights[i] as number) - 2 / n) < 1e-12) covered.push(o - 0.5, o + 0.5);
-        else covered.push(o);
-      });
-      expect(covered.sort((a, b) => a - b)).toEqual(Array.from({ length: n }, (_, k) => k - (n - 1) / 2));
-    }
+  /** The shader's own two functions (`halationShrink.fragment.wgsl`), as the test below finds them in its text: a pair's place and its weight. */
+  const offset = (i: number, n: number): number => i - 0.5 * (n - 1) + (i + 1 < n ? 0.5 : 0);
+  const weight = (i: number, n: number): number => (i + 1 < n ? 2 : 1) / n;
+
+  it("is the shader's own loop, with only the shrink written in", () => {
+    const text = halationShrinkWgsl(6);
+    expect(text).toContain("const SHRINK:i32=6;");
+    expect(text).not.toContain("${");
+    expect(text).toContain("return f32(i)-0.5*f32(SHRINK-1)+select(0.0,0.5,i+1<SHRINK);");
+    expect(text).toContain("return select(1.0,2.0,i+1<SHRINK)/f32(SHRINK);");
+    expect(text).toContain("for(var y:i32=0;y<SHRINK;y+=2){");
+    expect(text).toContain("for(var x:i32=0;x<SHRINK;x+=2){");
   });
 
-  it("is a shader of the box's reads in both axes", () => {
-    const text = halationShrinkWgsl(6);
-    expect(text.match(/textureSampleLevel\(/g)?.length).toBe(9);
-    expect(text).not.toContain("${taps}");
+  it("reads every texel of a box `shrink` wide once, in linear pairs, the weights summing to one", () => {
+    for (const n of [2, 3, 4, 5, 6, 7]) {
+      const covered: number[] = [];
+      let sum = 0;
+      for (let i = 0; i < n; i += 2) {
+        sum += weight(i, n);
+        // A read of two (a weight of 2 / n) is halfway between two texel centres; the odd one out is on its texel.
+        if (i + 1 < n) covered.push(offset(i, n) - 0.5, offset(i, n) + 0.5);
+        else covered.push(offset(i, n));
+      }
+      expect(sum).toBeCloseTo(1, 12);
+      expect(covered.sort((p, q) => p - q)).toEqual(Array.from({ length: n }, (_, k) => k - (n - 1) / 2));
+    }
   });
 });
 
