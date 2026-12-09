@@ -43,7 +43,47 @@ export type GameSettings = {
    * Only the admin routes read them, so a game with no admin page needs none.
    */
   queries?: string;
+  /**
+   * Further games the one server answers admin routes for, by slug
+   * (`/<slug>/admin/...`). Each names its own saved queries (a path relative to
+   * this file's folder, like `queries`) and the query names its routes allow.
+   * A slug is 2 to 24 lowercase letters, never `admin` or `t`.
+   */
+  games?: Readonly<Record<string, { queries: string; names: readonly string[] }>>;
 };
+
+/** What a game's slug may be, and the slugs the server's own routes hold. */
+const SLUG = /^[a-z]{2,24}$/;
+const RESERVED_SLUGS: readonly string[] = ["admin", "t"];
+/** What a query name may be: letters only, as the routes read it. */
+const QUERY_NAME = /^[a-z]+$/;
+
+function relativePath(from: string, field: string, value: unknown): string {
+  if (typeof value !== "string" || value === "") throw new Error(`${from}: "${field}" must be a non-empty string`);
+  if (isAbsolute(value) || value.startsWith("/") || value.startsWith("\\") || /^[A-Za-z]:/.test(value)) {
+    throw new Error(`${from}: "${field}" must be a path relative to this file's folder: "${value}"`);
+  }
+  return value;
+}
+
+function parseGames(from: string, raw: unknown): NonNullable<GameSettings["games"]> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error(`${from}: "games" must be an object keyed by slug`);
+  const games: Record<string, { queries: string; names: readonly string[] }> = {};
+  for (const [slug, entry] of Object.entries(raw)) {
+    if (!SLUG.test(slug)) throw new Error(`${from}: "games" slug "${slug}" must be 2 to 24 lowercase letters`);
+    if (RESERVED_SLUGS.includes(slug)) throw new Error(`${from}: "games" slug "${slug}" is reserved`);
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) throw new Error(`${from}: "games.${slug}" must be an object`);
+    const fields = entry as Record<string, unknown>;
+    const queries = relativePath(from, `games.${slug}.queries`, fields.queries);
+    const names = fields.names;
+    if (!Array.isArray(names)) throw new Error(`${from}: "games.${slug}.names" must be an array of query names`);
+    for (const name of names) {
+      if (typeof name !== "string" || !QUERY_NAME.test(name)) throw new Error(`${from}: "games.${slug}.names" holds "${String(name)}", which is not lowercase letters only`);
+    }
+    games[slug] = { queries, names: names as string[] };
+  }
+  return games;
+}
 
 /** The settings and the file they were read from, which `queries` is relative to. */
 export type LoadedGameSettings = GameSettings & { file: string };
@@ -85,14 +125,14 @@ export function parseGameSettings(text: string, from: string): GameSettings {
   for (const origin of origins) {
     if (typeof origin !== "string" || !isOrigin(origin)) throw new Error(`${from}: "allowedOrigins" holds a value that is not an origin: ${JSON.stringify(origin)}`);
   }
-  const settings: GameSettings = { app, telemetryDataset, telemetryBucket, allowedOrigins: origins as string[] };
-  if (object.queries !== undefined) {
-    const queries = text_("queries");
-    if (isAbsolute(queries) || queries.startsWith("/") || queries.startsWith("\\") || /^[A-Za-z]:/.test(queries)) {
-      throw new Error(`${from}: "queries" must be a path relative to this file's folder: "${queries}"`);
-    }
-    return { ...settings, queries };
-  }
+  const settings: GameSettings = {
+    app,
+    telemetryDataset,
+    telemetryBucket,
+    allowedOrigins: origins as string[],
+    ...(object.queries !== undefined ? { queries: relativePath(from, "queries", object.queries) } : {}),
+    ...(object.games !== undefined ? { games: parseGames(from, object.games) } : {}),
+  };
   return settings;
 }
 
@@ -129,4 +169,11 @@ export function loadGameSettings(path?: string, cwd: string = process.cwd()): Lo
 export function queriesDirOf(settings: LoadedGameSettings, cwd: string = process.cwd()): string {
   if (settings.queries !== undefined) return resolve(dirname(settings.file), settings.queries);
   return join(cwd, "tools", "telemetry", "queries");
+}
+
+/** The other games' saved queries, each slug's directory resolved against the settings file's folder like `queries`, and its allowed names. */
+export function gamesOf(settings: LoadedGameSettings): Record<string, { queriesDir: string; names: readonly string[] }> {
+  const out: Record<string, { queriesDir: string; names: readonly string[] }> = {};
+  for (const [slug, game] of Object.entries(settings.games ?? {})) out[slug] = { queriesDir: resolve(dirname(settings.file), game.queries), names: game.names };
+  return out;
 }

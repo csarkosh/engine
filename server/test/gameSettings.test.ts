@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadGameSettings, parseGameSettings, queriesDirOf } from "../src/gameSettings.js";
+import { gamesOf, loadGameSettings, parseGameSettings, queriesDirOf } from "../src/gameSettings.js";
 
 /** Day Hike's settings, kept as a fixture: the engine holds no game's own file. */
 const DAYHIKE = fileURLToPath(new URL("./fixtures/dayhike.game.json", import.meta.url));
@@ -181,5 +181,37 @@ describe("where the saved queries are", () => {
   it("is the file's own folder's path where it names one, whatever the working directory", () => {
     expect(queriesDirOf(at("queries"), "/elsewhere")).toBe(resolve("/games/mine/server/queries"));
     expect(queriesDirOf(at("../tools/telemetry/queries"), "/elsewhere")).toBe(resolve("/games/mine/tools/telemetry/queries"));
+  });
+});
+
+describe("the other games", () => {
+  const game = { queries: "../tools/telemetry/queries/other", names: ["funnel", "kpis"] };
+  it("keeps no games field where the file has none", () => {
+    expect("games" in parse(GOOD)).toBe(false);
+  });
+  it("accepts a game by slug, and resolves its queries against the file's folder", () => {
+    const settings = parse({ ...GOOD, games: { portashford: game } });
+    expect(settings.games).toEqual({ portashford: game });
+    const loaded = { ...settings, file: join("/games", "mine", "server", "game.json") };
+    expect(gamesOf(loaded)).toEqual({ portashford: { queriesDir: resolve("/games/mine/tools/telemetry/queries/other"), names: ["funnel", "kpis"] } });
+    expect(gamesOf({ ...parse(GOOD), file: "/x/game.json" })).toEqual({});
+  });
+  it("refuses a slug that is not 2 to 24 lowercase letters, or is reserved", () => {
+    for (const slug of ["a", "Ab", "a-b", "a1", "x".repeat(25), "admin", "t"]) {
+      expect(() => parse({ ...GOOD, games: { [slug]: game } }), slug).toThrow("games");
+    }
+  });
+  it("refuses games that are not an object, an entry that is not, queries that are absent or absolute, and names that are not lowercase letters", () => {
+    expect(() => parse({ ...GOOD, games: [] })).toThrow("games");
+    expect(() => parse({ ...GOOD, games: "x" })).toThrow("games");
+    expect(() => parse({ ...GOOD, games: { other: null } })).toThrow("games.other");
+    expect(() => parse({ ...GOOD, games: { other: { names: [] } } })).toThrow("games.other.queries");
+    for (const queries of ["/etc/q", "C:\\q", "\\share\\q", 7, ""]) {
+      expect(() => parse({ ...GOOD, games: { other: { ...game, queries } } }), String(queries)).toThrow("games.other.queries");
+    }
+    expect(() => parse({ ...GOOD, games: { other: { queries: "q" } } })).toThrow("games.other.names");
+    for (const name of ["Funnel", "a-b", "../x", "", 3, "a1"]) {
+      expect(() => parse({ ...GOOD, games: { other: { ...game, names: [name] } } }), String(name)).toThrow("games.other.names");
+    }
   });
 });
