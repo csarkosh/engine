@@ -33,7 +33,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { clientIpOf, isAllowedOrigin } from "./admission.js";
 import type { AdminAuth } from "./adminAuth.js";
 import type { Kpis } from "./adminKpis.js";
-import { isQueryName, zoneOf, type LookupName, type QueryName } from "./adminQueries.js";
+import { isQueryName, MissingQueryError, zoneOf, type LookupName } from "./adminQueries.js";
 import type { PostLimiter } from "./telemetry.js";
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
@@ -52,19 +52,25 @@ export type LiveView = {
 };
 
 export interface AdminData {
-  live(): Promise<LiveView>;
+  live(game?: string): Promise<LiveView>;
   /** A saved query over the last `days` calendar days of `zone` (an IANA name). */
-  query(name: QueryName, days: number, zone: string): Promise<Row[]>;
+  query(name: string, days: number, zone: string, game?: string): Promise<Row[]>;
   /** One session's rows and its lobby's, one visitor's every session, or one match's every session (`session.sql`, `visitor.sql`, `match.sql`). */
-  lookup(name: LookupName, id: string): Promise<Row[]>;
+  lookup(name: LookupName, id: string, game?: string): Promise<Row[]>;
   /** The index card's numbers, its weeks and windows by `zone`'s calendar: the `kpis` query shaped, and the open lobbies from the live view. */
-  kpis(zone: string): Promise<Kpis>;
+  kpis(zone: string, game?: string): Promise<Kpis>;
 }
 
 export type AdminRouteOptions = {
   auth: AdminAuth;
   data: AdminData;
   allowedOrigins: readonly string[];
+  /**
+   * The other games answered under `/<slug>/admin/...`, each with the query
+   * names it allows (`gameSettings.ts` `gamesOf`). Without it only the
+   * unprefixed routes answer.
+   */
+  games?: Readonly<Record<string, readonly string[]>>;
   limiter: PostLimiter;
   now?: () => number;
 };
@@ -88,7 +94,10 @@ function corsHeaders(origin: string | undefined): Record<string, string> {
 /** The route, or false when the request is not for it. */
 export function adminRoute(options: AdminRouteOptions): (req: IncomingMessage, res: ServerResponse, path: string, search: URLSearchParams) => boolean {
   return (req, res, path, search) => {
-    if (!path.startsWith("/admin/")) return false;
+    const slugged = /^\/([a-z]{2,24})(\/admin\/.*)$/.exec(path);
+    const game = slugged?.[1];
+    const route = slugged?.[2] ?? path;
+    if (!route.startsWith("/admin/")) return false;
     const origin = req.headers.origin;
     if (!isAllowedOrigin(origin, options.allowedOrigins)) {
       answer(res, 403, {}, "forbidden");
@@ -108,6 +117,11 @@ export function adminRoute(options: AdminRouteOptions): (req: IncomingMessage, r
       answer(res, 429, cors, "too many requests");
       return true;
     }
+    const names = game === undefined ? undefined : options.games?.[game];
+    if (game !== undefined && names === undefined) {
+      answer(res, 404, cors, "not found");
+      return true;
+    }
     void (async () => {
       const who = await options.auth.verify(req.headers.authorization);
       if (who === null) {
@@ -120,10 +134,15 @@ export function adminRoute(options: AdminRouteOptions): (req: IncomingMessage, r
         return;
       }
       try {
-        const body = await handle(options.data, path, search, zone);
+        const body = await handle(options.data, route, search, zone, game, names);
         if (body === null) answer(res, 404, cors, "not found");
         else answer(res, 200, cors, JSON.stringify(body), "application/json");
       } catch (error) {
+        // A game's file that is not there is not found, never another game's.
+        if (game !== undefined && error instanceof MissingQueryError) {
+          answer(res, 404, cors, "not found");
+          return;
+        }
         // The cause goes to the log, where it can be read later; the page
         // gets the message.
         console.error(`admin: ${path} failed`, error);
@@ -134,22 +153,22 @@ export function adminRoute(options: AdminRouteOptions): (req: IncomingMessage, r
   };
 }
 
-async function handle(data: AdminData, path: string, search: URLSearchParams, zone: string): Promise<Json | null> {
-  if (path === "/admin/live") return data.live();
-  if (path === "/admin/kpis") return data.kpis(zone);
+async function handle(data: AdminData, path: string, search: URLSearchParams, zone: string, game?: string, names?: readonly string[]): Promise<Json | null> {
+  if (path === "/admin/live") return data.live(game);
+  if (path === "/admin/kpis") return data.kpis(zone, game);
   const query = /^\/admin\/query\/([a-z]+)$/.exec(path);
   if (query !== null) {
     const name = query[1] ?? "";
-    if (!isQueryName(name)) return null;
+    if (names === undefined ? !isQueryName(name) : !names.includes(name)) return null;
     const days = Number(search.get("days") ?? "7");
-    return { rows: await data.query(name, DAYS.has(days) ? days : 7, zone) };
+    return { rows: await data.query(name, DAYS.has(days) ? days : 7, zone, game) };
   }
   const lookup = /^\/admin\/(session|visitor|match)\/([^/]+)$/.exec(path);
   if (lookup !== null) {
     const name = LOOKUPS[lookup[1] ?? ""];
     const id = decodeURIComponent(lookup[2] ?? "");
     if (name === undefined || !ID_RE.test(id)) return null;
-    return { rows: await data.lookup(name, id) };
+    return { rows: await data.lookup(name, id, game) };
   }
   return null;
 }

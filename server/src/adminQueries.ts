@@ -115,6 +115,19 @@ export function queriesDir(root: string = process.cwd()): string {
   return join(root, "tools", "telemetry", "queries");
 }
 
-export function readQuery(name: QueryName | LookupName | typeof NOW_QUERY, dir: string = queriesDir()): string {
-  return readFileSync(join(dir, `${name}.sql`), "utf8");
+/** A saved query whose file is not in the directory asked: a slugged route answers it as not found, never from another game's file. */
+export class MissingQueryError extends Error {
+  constructor(readonly queryName: string) {
+    super(`no saved query file for "${queryName}"`);
+  }
+}
+
+export function readQuery(name: string, dir: string = queriesDir()): string {
+  if (!/^[a-z]+$/.test(name)) throw new MissingQueryError(name);
+  try {
+    return readFileSync(join(dir, `${name}.sql`), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new MissingQueryError(name);
+    throw error;
+  }
 }

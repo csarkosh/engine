@@ -59,6 +59,7 @@ The settings file. A missing or malformed file stops the process before it liste
 | `telemetryBucket` | The log bucket the saved queries name in their table, ``<project>.global.<bucket>._AllLogs``. Letters, digits, `_` and `-` only. |
 | `allowedOrigins` | A non-empty list of origins (`https://example.com`, no path, no trailing slash) the pages are served from, where `ALLOWED_ORIGINS` names none. The same list checks the socket, the batch route and the admin routes. |
 | `queries` | Optional. Where the game's saved telemetry queries are, a path that is not absolute, relative to the folder holding `game.json`. Without it they are looked for in `tools/telemetry/queries` under the working directory. |
+| `games` | Optional. More games whose admin routes this one server answers under `/<slug>/admin/...`, an object keyed by slug (2 to 24 lowercase letters; `admin` and `t` are reserved). Each is `{ "queries": "<dir>", "names": ["funnel", ...] }`: `queries` is resolved like the top-level `queries`, `names` are the query names its `/query/<name>` route allows (lowercase letters only). A bad entry stops the server at start with a message naming the field. |
 
 `game.example.json` is a start with placeholder values.
 
@@ -70,6 +71,24 @@ are the game's files, one `<name>.sql` each, and they must include `funnel`, `lo
 `errors`, `players`, `paths`, `kpis`, `places`, `machines`, `session`, `visitor`, `match` and `now`. A file is read
 when a route is asked, never at start-up. A game with no admin page sets no `ADMIN_EMAILS`, has no
 queries folder and loses nothing: signaling and telemetry run as ever.
+
+#### More than one game on one server
+
+With `games` in `game.json`, every admin route also answers under `/<slug>/`:
+`/<slug>/admin/query/<name>`, `/<slug>/admin/kpis`, `/<slug>/admin/live` and
+`/<slug>/admin/session|visitor|match/<id>`. Auth, CORS, the rate limit and the rewriting of the
+SQL are the unprefixed routes'; the unprefixed routes are unchanged and keep the top-level
+`queries` and the built-in query names.
+
+- A slugged query name must be in that game's `names` and its `<name>.sql` must exist in that
+  game's `queries` folder. Otherwise the answer is 404: a missing file is never read from another
+  game's folder. The lookups (`session`, `visitor`, `match`), the live view (`now.sql`) and the card
+  (`kpis.sql`) read their files from the game's folder too, and answer 404 where the file is
+  missing.
+- An unknown slug is 404.
+- The server holds no path filter: each game's SQL carries its own, as a literal.
+- Rooms belong to the shared store, so a slugged live view lists none and a slugged card counts no
+  lobbies; its `app` is `game-<slug>`.
 
 ## A game's server image
 

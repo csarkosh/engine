@@ -8,12 +8,13 @@ import { SharedRegistry } from "./sharedRegistry.js";
 import { createAdminAuth, parseAllowlist } from "./adminAuth.js";
 import { createAdminData } from "./adminData.js";
 import { createPlacer } from "./place.js";
-import { loadGameSettings, queriesDirOf } from "./gameSettings.js";
+import { gamesOf, loadGameSettings, queriesDirOf } from "./gameSettings.js";
 
 // Which game this is (the file `GAME_SETTINGS` names, else `server/game.json`
 // or `game.json` under the directory the process runs in): read first, so a
 // missing or malformed file stops the process before it listens.
 const SETTINGS = loadGameSettings();
+const GAMES = gamesOf(SETTINGS);
 
 const PORT = Number(process.env.PORT ?? 8080);
 
@@ -106,7 +107,8 @@ const server = createSignalingServer(PORT, {
     ? {
         admin: {
           auth: createAdminAuth({ projectId: ADMIN_AUTH_PROJECT, allowed: ADMIN_EMAILS }),
-          data: createAdminData({ projectId: PROJECT, dataset: TELEMETRY_DATASET, bucket: SETTINGS.telemetryBucket, app: SETTINGS.app, store, queriesDir: queriesDirOf(SETTINGS) }),
+          games: Object.fromEntries(Object.entries(GAMES).map(([slug, game]) => [slug, game.names])),
+          data: createAdminData({ projectId: PROJECT, dataset: TELEMETRY_DATASET, bucket: SETTINGS.telemetryBucket, app: SETTINGS.app, store, queriesDir: queriesDirOf(SETTINGS), games: GAMES }),
         },
       }
     : {}),

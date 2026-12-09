@@ -208,7 +208,7 @@ export type SignalingServerOptions = {
    * are given: who may read them, and what they read. Absent, `/admin/*` is
    * not found.
    */
-  admin?: { auth: AdminAuth; data: AdminData };
+  admin?: { auth: AdminAuth; data: AdminData; /** Other games under `/<slug>/admin/...`, by slug, each with the query names it allows. */ games?: Readonly<Record<string, readonly string[]>> };
   /** Told of a sweep that failed; by default it is logged. For tests. */
   onSweepError?: (error: unknown) => void;
 };
@@ -266,7 +266,7 @@ export function createSignalingServer(
   const admin =
     role === "signaling" || options.admin === undefined
       ? null
-      : adminRoute({ auth: options.admin.auth, data: options.admin.data, allowedOrigins, limiter: postLimiter, now });
+      : adminRoute({ auth: options.admin.auth, data: options.admin.data, ...(options.admin.games !== undefined ? { games: options.admin.games } : {}), allowedOrigins, limiter: postLimiter, now });
   const maxBufferedBytes = options.maxBufferedBytes ?? MAX_BUFFERED_BYTES;
   const bufferedAmountOf = options.bufferedAmountOf ?? ((s: WebSocket) => s.bufferedAmount);
 

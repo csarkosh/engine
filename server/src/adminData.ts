@@ -12,7 +12,7 @@
 import { BigQuery } from "@google-cloud/bigquery";
 import type { AdminData, Json, LiveView, Row } from "./admin.js";
 import { KPI_WEEKS, shapeKpis } from "./adminKpis.js";
-import { forBigQuery, NOW_QUERY, readQuery, type LookupName, type QueryName } from "./adminQueries.js";
+import { forBigQuery, MissingQueryError, NOW_QUERY, readQuery } from "./adminQueries.js";
 import type { Store } from "./store.js";
 
 export type AdminDataOptions = {
@@ -26,7 +26,15 @@ export type AdminDataOptions = {
   /** The store the rooms live in; null answers the live view with nothing. */
   store: Store | null;
   queriesDir?: string;
+  /**
+   * Further games on the same service, by slug (`gameSettings.ts` `gamesOf`):
+   * each reads its own queries directory, and has no rooms of its own, so its
+   * live view and index card count none.
+   */
+  games?: Readonly<Record<string, { queriesDir: string }>>;
   now?: () => number;
+  /** The BigQuery client; by default the real one. For tests. */
+  bigquery?: Pick<BigQuery, "query">;
 };
 
 /** BigQuery's typed values as plain JSON: its timestamps, dates and wrapped integers as strings and numbers. */
@@ -46,10 +54,16 @@ export function plain(value: unknown): Json {
 }
 
 export function createAdminData(options: AdminDataOptions): AdminData {
-  const bq = new BigQuery({ projectId: options.projectId });
+  const bq = options.bigquery ?? new BigQuery({ projectId: options.projectId });
   const now = options.now ?? (() => Date.now());
-  const run = async (name: QueryName | LookupName | typeof NOW_QUERY, values: Record<string, number | string>): Promise<Row[]> => {
-    const prepared = forBigQuery(readQuery(name, options.queriesDir), options.projectId, options.dataset, options.bucket);
+  const dirOf = (game: string | undefined): string | undefined => {
+    if (game === undefined) return options.queriesDir;
+    const entry = options.games?.[game];
+    if (entry === undefined) throw new MissingQueryError(game);
+    return entry.queriesDir;
+  };
+  const run = async (name: string, values: Record<string, number | string>, game?: string): Promise<Row[]> => {
+    const prepared = forBigQuery(readQuery(name, dirOf(game)), options.projectId, options.dataset, options.bucket);
     const params: Record<string, number | string> = {};
     for (const p of prepared.params) params[p] = values[p] ?? "";
     const [rows] = await bq.query({ query: prepared.sql, params, useLegacySql: false });
@@ -71,10 +85,12 @@ export function createAdminData(options: AdminDataOptions): AdminData {
   };
   // The live view: the rooms, and the sessions heard from in the last two minutes. A failed
   // read of the second is logged and answered as null, so the rooms still show.
-  const live = async (): Promise<LiveView> => {
+  const live = async (game?: string): Promise<LiveView> => {
     const [view, playing] = await Promise.all([
-      rooms(),
-      run(NOW_QUERY, {}).catch((error: unknown) => {
+      game === undefined ? rooms() : Promise.resolve({ at: now(), instances: [], rooms: [] }),
+      run(NOW_QUERY, {}, game).catch((error: unknown) => {
+        // A game's own missing file is an answer (not found), not a read that failed.
+        if (game !== undefined && error instanceof MissingQueryError) throw error;
         console.error("admin: the now query failed", error);
         return null;
       }),
@@ -82,16 +98,17 @@ export function createAdminData(options: AdminDataOptions): AdminData {
     return { ...view, playing };
   };
   return {
-    query: (name, days, zone) => run(name, { days, tz: zone }),
+    query: (name, days, zone, game) => run(name, { days, tz: zone }, game),
     // Each lookup's file names its parameter after its id (`sid`, `vid`, `game`).
-    lookup: (name, id) => run(name, { sid: id, vid: id, game: id }),
+    lookup: (name, id, game) => run(name, { sid: id, vid: id, game: id }, game),
     live,
     // The index card: the `kpis` query over the weeks its trends span, by the
     // caller's calendar, and the lobbies open now from the same store the live
     // view reads (not its sessions: the card counts lobbies).
-    async kpis(zone) {
-      const [rows, view] = await Promise.all([run("kpis", { days: KPI_WEEKS * 7, tz: zone }), rooms()]);
-      return shapeKpis(options.app, rows, view.rooms.length, now(), zone);
+    // A game under a slug reads its own `kpis` file, counts no lobbies, and is `game-<slug>` on the host.
+    async kpis(zone, game) {
+      const [rows, view] = await Promise.all([run("kpis", { days: KPI_WEEKS * 7, tz: zone }, game), game === undefined ? rooms() : Promise.resolve({ rooms: [] })]);
+      return shapeKpis(game === undefined ? options.app : `game-${game}`, rows, view.rooms.length, now(), zone);
     },
   };
 }
