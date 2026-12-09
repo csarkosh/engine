@@ -56,6 +56,8 @@ import shadeHelpersSource from "../shaders/post/shadeHelpers.wgsl?raw";
 import shadeBlockSource from "../shaders/post/shadeBlock.wgsl?raw";
 import stareBlockSource from "../shaders/post/stareBlock.wgsl?raw";
 import gradeHalationSource from "../shaders/post/gradeHalation.wgsl?raw";
+import gradeHalationSmoothSource from "../shaders/post/gradeHalationSmooth.wgsl?raw";
+import halationShrinkSource from "../shaders/post/halationShrink.fragment.wgsl?raw";
 import gradeFragmentSource from "../shaders/post/grade.fragment.wgsl?raw";
 import finishGradeSource from "../shaders/post/finishGrade.wgsl?raw";
 import finishLineSource from "../shaders/post/finishLine.wgsl?raw";
@@ -300,6 +302,41 @@ export function blurWgsl(kernel: number): string {
   return fill(wgsl(blurFragmentSource), { taps });
 }
 
+/**
+ * The reads of a box `shrink` texels a side around a small texel's centre, as offsets in the source's texels along one axis and a weight
+ * each: the texels in linear pairs (a read halfway between two is their mean), and the last alone where `shrink` is odd. The weights
+ * sum to one and every texel of the box counts the same.
+ */
+export function boxTaps(shrink: number): { offsets: number[]; weights: number[] } {
+  const n = Math.max(1, Math.round(shrink));
+  const offsets: number[] = [];
+  const weights: number[] = [];
+  for (let i = 0; i < n; i += 2) {
+    const first = i - (n - 1) / 2;
+    if (i + 1 < n) {
+      offsets.push(first + 0.5);
+      weights.push(2 / n);
+    } else {
+      offsets.push(first);
+      weights.push(1 / n);
+    }
+  }
+  return { offsets, weights };
+}
+
+/** The halation's extract averaged down to a target `shrink` times smaller a side (`halationShrink.fragment.wgsl`); `u.delta` is a source texel. */
+export function halationShrinkWgsl(shrink: number): string {
+  const { offsets, weights } = boxTaps(shrink);
+  const reads: string[] = [];
+  for (let y = 0; y < offsets.length; y++) {
+    for (let x = 0; x < offsets.length; x++) {
+      const w = (weights[x] as number) * (weights[y] as number);
+      reads.push(`  blend+=textureSampleLevel(textureSampler,postSampler,tx(vUV+u.delta*vec2<f32>(${(offsets[x] as number).toFixed(8)},${(offsets[y] as number).toFixed(8)})),0.0)*${w.toFixed(8)};`);
+    }
+  }
+  return fill(wgsl(halationShrinkSource), { taps: reads.join("\n") });
+}
+
 /** grade.fragment.glsl's blotches for the shades' going: one octave of value noise on a hash. */
 export const SHADE_HELPERS_WGSL = wgsl(shadeHelpersSource);
 
@@ -320,10 +357,11 @@ export const STARE_BLOCK_WGSL = wgsl(stareBlockSource);
  * halation, read from `halationSampler`; without it the GLSL screens the
  * frame with black, which changes nothing, and nothing is read here. `finish`: the look's
  * bands, grain and edge (`GameLook.finish`), laid over the shown colour at the end, before the dither
- * and after the pixel's place is known; without it the text is the game's own.
+ * and after the pixel's place is known; without it the text is the game's own. `smooth`: the halo is read from a target smaller than a
+ * quarter of the frame (`glowShrink`), through a cubic B-spline (`gradeHalationSmooth.wgsl`), so its texels do not show.
  */
-export function gradeWgsl(halation: boolean, finish = false): string {
-  return fill(wgsl(gradeFragmentSource), { halationBinding: halation ? "@group(0)@binding(5)var halationSampler:texture_2d<f32>;" : "", compose: COMPOSE_WGSL, shadeHelpers: SHADE_HELPERS_WGSL, shadeBlock: SHADE_BLOCK_WGSL, halation: halation ? wgsl(gradeHalationSource) : "", stareBlock: STARE_BLOCK_WGSL, finish: finish ? `\n${wgsl(finishGradeSource)}` : "" });
+export function gradeWgsl(halation: boolean, finish = false, smooth = false): string {
+  return fill(wgsl(gradeFragmentSource), { halationBinding: halation ? "@group(0)@binding(5)var halationSampler:texture_2d<f32>;" : "", compose: COMPOSE_WGSL, shadeHelpers: SHADE_HELPERS_WGSL, shadeBlock: SHADE_BLOCK_WGSL, halation: halation ? wgsl(smooth ? gradeHalationSmoothSource : gradeHalationSource) : "", stareBlock: STARE_BLOCK_WGSL, finish: finish ? `\n${wgsl(finishGradeSource)}` : "" });
 }
 
 /** lens.fragment.glsl. */

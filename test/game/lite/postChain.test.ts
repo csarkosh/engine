@@ -33,12 +33,24 @@ describe("the post chain's glow", () => {
     expect(src).toContain("look.glow === undefined ? HALATION_EXTRACT_WGSL : halationExtractWgsl(glowParams(look.glow, 0).threshold, glowParams(look.glow, 0).cap, glowParams(look.glow, 0).warm)");
     // The gain is changed only for a look that has a glow, from the weather's mist of the frame.
     expect(src).toContain("mist = weather.mist;\n      if (look.glow !== undefined) record = {");
-    // The reach is the blur's step, not a tap more: the same kernel, a longer delta.
-    expect(src).toContain("write(\"halationBlurX\" as SectionName, { delta: [reach / w, 0] });");
-    expect(src).toContain("write(\"halationBlurY\" as SectionName, { delta: [0, reach / h] });");
+    // The reach is the blur's step, not a tap more: the same kernel, a longer delta, over the shrink (`halationStep`).
+    expect(src).toContain("const step = halationStep(glowParams(look.glow, mist).radius, shrink, sizes.blur);");
+    expect(src).toContain("write(\"halationBlurX\" as SectionName, { delta: [step[0], 0] });");
+    expect(src).toContain("write(\"halationBlurY\" as SectionName, { delta: [0, step[1]] });");
     expect(src).toContain("blurWgsl(HALATION_KERNEL)");
     // The records are the chain's own: no uniform is added for a glow.
     expect(src).toContain("halationBlurX: { delta: [0, 0] },");
+  });
+
+  it("blurs a wide glow on a target shrunk by its reach, its extract averaged down into it, and reads the halo back smooth", () => {
+    expect(src).toContain("const shrink = features.halation ? glowShrink(look.glow) : 1;");
+    expect(src).toContain("...(glowShrink(look.glow) > 1 ? { halationShrink: { delta: [0, 0] } } : {}),");
+    expect(src).toContain("smooth ? ask(\"halationShrink\" as SectionName, halationShrinkWgsl(shrink), POST_FORMAT) : none,");
+    expect(src).toContain("extracted = smooth ? target(\"halation_extract\", sizes.extract[0], sizes.extract[1], POST_FORMAT) : null;");
+    expect(src).toContain("draw(encoder, extracted.view, pipes.halationExtract, groups.halationExtract as GPUBindGroup);\n          draw(encoder, quarter[0].view, pipes.halationShrink, groups.halationShrink as GPUBindGroup);");
+    // The grade, and the grade for the lens, read the halo through the B-spline only where it is shrunk.
+    expect(src).toContain("gradeWgsl(features.halation, finishDrawsInGrade(look.finish), smooth), surface.format)");
+    expect(src).toContain("gradeWgsl(features.halation, finishDrawsInGrade(look.finish), smooth), POST_FORMAT)");
   });
 
   it("is asked for by the renderer from the look, so medium has the three passes when it is set", () => {

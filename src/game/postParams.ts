@@ -168,3 +168,32 @@ export function glowParams(glow: LookGlow | undefined, mist: number): { threshol
   if (glow === undefined) return { threshold: HALATION_THRESHOLD, cap: HALATION_CAP, strength: HALATION_BASE, radius: 1, warm: 0 };
   return { threshold: glow.threshold, cap: HALATION_CAP, strength: glow.strength, radius: glow.radius * (1 + glow.mist * mist), warm: glow.warm ?? 0 };
 }
+
+/**
+ * How many times smaller than a quarter of the frame the halation is blurred at: the glow's widest reach (its radius in the thickest
+ * mist, `glowParams` at a mist of 1) in whole texels, and 1 for a reach of 1 or less (the engine's own glow, and any look without one).
+ *
+ * The blur's taps are two texels apart at a reach of 1, each a linear read of the two, so every texel is read. Scaling the step by a
+ * wider reach on the same target would leave texels between the taps unread and print a grid of soft squares, one a tap apart, over
+ * every wide bright patch. So a wide glow is blurred on a target that is this many times smaller, its step the reach over this,
+ * never more than one texel: the glow is as wide on the screen and nothing is skipped.
+ */
+export function glowShrink(glow: LookGlow | undefined): number {
+  return Math.max(1, Math.ceil(glowParams(glow, 1).radius - 1e-9));
+}
+
+/**
+ * The halation's targets at a shrink of `shrink` (`glowShrink`), from the quarter of the frame `quarter` (`HALATION_RATIO` of each side,
+ * rounded down, at least 1): the extract's (the quarter cut down to a whole number of shrinks, so each of the blur's texels is exactly
+ * `shrink` by `shrink` of it) and the blur's (that over `shrink`). At a shrink of 1 both are the quarter.
+ */
+export function halationSizes(quarter: readonly [number, number], shrink: number): { extract: [number, number]; blur: [number, number] } {
+  if (shrink <= 1) return { extract: [quarter[0], quarter[1]], blur: [quarter[0], quarter[1]] };
+  const blur: [number, number] = [Math.max(1, Math.floor(quarter[0] / shrink)), Math.max(1, Math.floor(quarter[1] / shrink))];
+  return { extract: [blur[0] * shrink, blur[1] * shrink], blur };
+}
+
+/** The blur's step between taps along each axis, in UV, for a reach of `reach` on the blur's target of `size` at a shrink of `shrink`. */
+export function halationStep(reach: number, shrink: number, size: readonly [number, number]): [number, number] {
+  return [reach / shrink / size[0], reach / shrink / size[1]];
+}

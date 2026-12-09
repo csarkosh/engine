@@ -75,13 +75,13 @@ import {
   HALATION_KERNEL, HALATION_RATIO, composeUniforms, createLensGate, createPaletteFade, createTaaFrame, emptyFarSoftUniforms, emptyGradeUniforms,
   emptyTaaUniforms, extractUniforms, farSoftUniforms, gradeUniforms, lensUniforms, paintUniforms, paintUniformsDrawn, sharpenUniforms, type PostView,
 } from "../postFrame.js";
-import { MSAA_SAMPLES, glowParams, paintTargetSize, type PostFeatures } from "../postParams.js";
+import { MSAA_SAMPLES, glowParams, glowShrink, halationSizes, halationStep, paintTargetSize, type PostFeatures } from "../postParams.js";
 import type { StareLens } from "../stareLens.js";
 import { WEATHER_PRESETS, type WeatherParams } from "../weather.js";
 import { movedWords } from "./frameBlock.js";
 import type { FrameUploads } from "./frameUploads.js";
 import {
-  HALATION_EXTRACT_WGSL, LENS_WGSL, PAINT_WGSL, POST_VERTEX_WGSL, TAA_SHARPEN_WGSL, TAA_WGSL, blurWgsl, depthResolveWgsl, farSoftWgsl, gradeWgsl, halationExtractWgsl, passLayout,
+  HALATION_EXTRACT_WGSL, LENS_WGSL, PAINT_WGSL, POST_VERTEX_WGSL, TAA_SHARPEN_WGSL, TAA_WGSL, blurWgsl, depthResolveWgsl, farSoftWgsl, gradeWgsl, halationExtractWgsl, halationShrinkWgsl, passLayout,
   AIR_LIGHTS_BYTES, writePass, type PassLayout,
 } from "./postWgsl.js";
 import { askRenderPipeline } from "./pipelineAsk.js";
@@ -130,6 +130,8 @@ function sections(features: PostFeatures, look: GameLook, lineThrough: boolean, 
         halationExtract: { ...extractUniforms(gradeRecordUnder(WEATHER_PRESETS.clear, 12, 0, 1)), ...composeUniforms(2, 2), texel: [0, 0] },
         halationBlurX: { delta: [0, 0] },
         halationBlurY: { delta: [0, 0] },
+        // A look's wide glow is averaged down before its blur (`glowShrink`): the shrink reads a texel of the extract.
+        ...(glowShrink(look.glow) > 1 ? { halationShrink: { delta: [0, 0] } } : {}),
       }
       : {}),
   };
@@ -323,21 +325,26 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
     /** The grade's frame for the lens to read: half floats, as the game's. */
     gradeForLens: GPURenderPipeline | null; lens: GPURenderPipeline | null;
     halationExtract: GPURenderPipeline | null; halationBlurX: GPURenderPipeline | null; halationBlurY: GPURenderPipeline | null;
+    halationShrink: GPURenderPipeline | null;
   };
   /** The passes' pipelines once they are in; null until then. */
   let pipelines: Pipelines | null = null;
+  /** How many times smaller than a quarter of the frame the halation is blurred at (`glowShrink`): 1, the quarter itself, for a narrow glow. */
+  const shrink = features.halation ? glowShrink(look.glow) : 1;
+  const smooth = shrink > 1;
   const ready: Promise<void> = Promise.all([
     ask("depth", depthResolveWgsl(MSAA_SAMPLES), POST_DEPTH_RESOLVE_FORMAT),
     ask("farSoft", farSoftWgsl(finishDrawsLine(look.finish), lineThrough, lineWater, lit), POST_FORMAT),
     ask("taa", TAA_WGSL, POST_FORMAT),
     ask("taaSharpen", TAA_SHARPEN_WGSL, POST_FORMAT),
     ask("paint", PAINT_WGSL, POST_FORMAT),
-    ask("grade", gradeWgsl(features.halation, finishDrawsInGrade(look.finish)), surface.format),
+    ask("grade", gradeWgsl(features.halation, finishDrawsInGrade(look.finish), smooth), surface.format),
     features.halation ? ask("halationExtract" as SectionName, look.glow === undefined ? HALATION_EXTRACT_WGSL : halationExtractWgsl(glowParams(look.glow, 0).threshold, glowParams(look.glow, 0).cap, glowParams(look.glow, 0).warm), POST_FORMAT) : none,
     features.halation ? ask("halationBlurX" as SectionName, blurWgsl(HALATION_KERNEL), POST_FORMAT) : none,
     features.halation ? ask("halationBlurY" as SectionName, blurWgsl(HALATION_KERNEL), POST_FORMAT) : none,
-  ]).then(([depth, farSoft, taa, taaSharpen, paint, grade, halationExtract, halationBlurX, halationBlurY]) => {
-    pipelines = { depth, farSoft, taa, taaSharpen, paint, grade, gradeForLens: null, lens: null, halationExtract, halationBlurX, halationBlurY };
+    smooth ? ask("halationShrink" as SectionName, halationShrinkWgsl(shrink), POST_FORMAT) : none,
+  ]).then(([depth, farSoft, taa, taaSharpen, paint, grade, halationExtract, halationBlurX, halationBlurY, halationShrink]) => {
+    pipelines = { depth, farSoft, taa, taaSharpen, paint, grade, gradeForLens: null, lens: null, halationExtract, halationBlurX, halationBlurY, halationShrink };
   });
   const linear = device.createSampler({ label: "post", magFilter: "linear", minFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
   const repeat = device.createSampler({ label: "post repeat", magFilter: "linear", minFilter: "linear", addressModeU: "repeat", addressModeV: "repeat" });
@@ -350,7 +357,10 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
 
   // The chain's own targets, made when the frame's passes are recorded.
   let targets: Record<"depth" | "far" | "historyA" | "historyB" | "paint", Target> | null = null;
+  /** The halation's blur targets (the quarter of the frame, or that over the shrink): the halo is the first. */
   let quarter: [Target, Target] | null = null;
+  /** The halation's extract, before it is averaged down, where the glow is wide (`shrink` over 1); null where the extract is the first blur target. */
+  let extracted: Target | null = null;
   let depthSamples: GPUTextureView | null = null;
   /** The scene's depth and resolve the chain's targets and groups were made for (`chainTargetsStand`). */
   let madeFor: { depth: GPUTexture; resolve: GPUTextureView } | null = null;
@@ -360,7 +370,7 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
   let breaksSeen = 0;
   let groups: {
     depth: GPUBindGroup; farSoft: GPUBindGroup; taa: [GPUBindGroup, GPUBindGroup]; taaSharpen: [GPUBindGroup, GPUBindGroup]; paint: GPUBindGroup;
-    halationExtract: GPUBindGroup | null; halationBlurX: GPUBindGroup | null; halationBlurY: GPUBindGroup | null;
+    halationExtract: GPUBindGroup | null; halationBlurX: GPUBindGroup | null; halationBlurY: GPUBindGroup | null; halationShrink: GPUBindGroup | null;
   } | null = null;
   /** The grade's and the lens's groups, made again when the mask they read changes or the lens first runs. */
   let gradeGroup: GPUBindGroup | null = null;
@@ -400,8 +410,10 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
   const release = (): void => {
     if (targets !== null) for (const t of Object.values(targets)) t.texture.destroy();
     if (quarter !== null) for (const t of quarter) t.texture.destroy();
+    extracted?.texture.destroy();
     targets = null;
     quarter = null;
+    extracted = null;
     madeFor = null;
     madeKept = null;
     groups = null;
@@ -442,9 +454,9 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
     depthSamples = own.depthTexture.createView();
     const histories = [targets.historyA, targets.historyB] as const;
     if (features.halation) {
-      const w = Math.max(1, Math.floor(width * HALATION_RATIO));
-      const h = Math.max(1, Math.floor(height * HALATION_RATIO));
-      quarter = [target("halation_a", w, h, POST_FORMAT), target("halation_b", w, h, POST_FORMAT)];
+      const sizes = halationSizes([Math.max(1, Math.floor(width * HALATION_RATIO)), Math.max(1, Math.floor(height * HALATION_RATIO))], shrink);
+      quarter = [target("halation_a", sizes.blur[0], sizes.blur[1], POST_FORMAT), target("halation_b", sizes.blur[0], sizes.blur[1], POST_FORMAT)];
+      extracted = smooth ? target("halation_extract", sizes.extract[0], sizes.extract[1], POST_FORMAT) : null;
     }
     groups = {
       depth: group(made.depth, [uniforms("depth"), depthSamples]),
@@ -456,6 +468,7 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
       halationExtract: made.halationExtract === null ? null : group(made.halationExtract, [uniforms("halationExtract" as SectionName), linear, scene, targets.paint.view]),
       halationBlurX: made.halationBlurX === null || quarter === null ? null : group(made.halationBlurX, [uniforms("halationBlurX" as SectionName), linear, quarter[0].view]),
       halationBlurY: made.halationBlurY === null || quarter === null ? null : group(made.halationBlurY, [uniforms("halationBlurY" as SectionName), linear, quarter[1].view]),
+      halationShrink: made.halationShrink === null || extracted === null ? null : group(made.halationShrink, [uniforms("halationShrink" as SectionName), linear, extracted.view]),
     };
     shadeBound = undefined;
     taaFrame.reset();
@@ -465,6 +478,7 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
       { name: "the scene resolved, then the sharpened frame", width, height, format: POST_FORMAT, samples: 1 },
       ...Object.values(targets).map((t) => ({ name: t.name, width: t.width, height: t.height, format: t.format as string, samples: 1 })),
       ...(quarter ?? []).map((t) => ({ name: t.name, width: t.width, height: t.height, format: t.format as string, samples: 1 })),
+      ...(extracted === null ? [] : [{ name: extracted.name, width: extracted.width, height: extracted.height, format: extracted.format as string, samples: 1 }]),
     ];
   }
 
@@ -517,7 +531,12 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
       if (look.paint > 0) draw(encoder, targets.paint.view, pipes.paint, groups.paint);
       drawn += look.paint > 0 ? 5 : 4;
       if (quarter !== null && pipes.halationExtract !== null && pipes.halationBlurX !== null && pipes.halationBlurY !== null) {
-        draw(encoder, quarter[0].view, pipes.halationExtract, groups.halationExtract as GPUBindGroup);
+        // A wide glow's extract into its own target, averaged down into the first blur target; a narrow one's straight into it.
+        if (extracted !== null && pipes.halationShrink !== null) {
+          draw(encoder, extracted.view, pipes.halationExtract, groups.halationExtract as GPUBindGroup);
+          draw(encoder, quarter[0].view, pipes.halationShrink, groups.halationShrink as GPUBindGroup);
+          drawn += 1;
+        } else draw(encoder, quarter[0].view, pipes.halationExtract, groups.halationExtract as GPUBindGroup);
         draw(encoder, quarter[1].view, pipes.halationBlurX, groups.halationBlurX as GPUBindGroup);
         draw(encoder, quarter[0].view, pipes.halationBlurY, groups.halationBlurY as GPUBindGroup);
         drawn += 3;
@@ -531,7 +550,7 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
       }
       if (lensOn) {
         // The grade into the far softening's target, which nothing reads after the anti-aliasing, and the lens from it.
-        pipes.gradeForLens ??= pipeline("grade", gradeWgsl(features.halation, finishDrawsInGrade(look.finish)), POST_FORMAT);
+        pipes.gradeForLens ??= pipeline("grade", gradeWgsl(features.halation, finishDrawsInGrade(look.finish), smooth), POST_FORMAT);
         pipes.lens ??= pipeline("lens", LENS_WGSL, surface.format);
         if (droplets === null) {
           droplets = device.createTexture({ label: "lensDroplets", size: { width: LENS.size, height: LENS.size }, format: "rgba8unorm", usage: TEXTURE_BINDING | TEXTURE_COPY_DST });
@@ -645,13 +664,14 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
         extract.texel[0] = 1 / width;
         extract.texel[1] = 1 / height;
         write("halationExtract" as SectionName, extract);
-        // A texel of the quarter-size target along each blur's axis.
-        const w = Math.max(1, Math.floor(width * HALATION_RATIO));
-        const h = Math.max(1, Math.floor(height * HALATION_RATIO));
-        // The reach is the step between the taps, so a wider glow costs no tap more (`glowParams`; 1 with no glow).
-        const reach = glowParams(look.glow, mist).radius;
-        write("halationBlurX" as SectionName, { delta: [reach / w, 0] });
-        write("halationBlurY" as SectionName, { delta: [0, reach / h] });
+        // The blur's step between taps (`halationStep`): the reach (`glowParams`; 1 with no glow) in texels of the blur's target, over the
+        // shrink, so a wider glow costs no tap more and no texel goes unread.
+        const sizes = halationSizes([Math.max(1, Math.floor(width * HALATION_RATIO)), Math.max(1, Math.floor(height * HALATION_RATIO))], shrink);
+        const step = halationStep(glowParams(look.glow, mist).radius, shrink, sizes.blur);
+        write("halationBlurX" as SectionName, { delta: [step[0], 0] });
+        write("halationBlurY" as SectionName, { delta: [0, step[1]] });
+        // The shrink reads the extract a texel at a time.
+        if (smooth) write("halationShrink" as SectionName, { delta: [1 / sizes.extract[0], 1 / sizes.extract[1]] });
       }
       // The run of the buffer's words that moved, and nothing on a frame none did.
       send();
