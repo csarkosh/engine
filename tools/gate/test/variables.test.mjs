@@ -17,3 +17,11 @@ describe('the engine-named variables', () => {
     expect(script).toContain('or set ENGINE_LAB');
   });
 });
+
+describe('the cloud gate follows its run', () => {
+  it('reads the run rarely and never watches it', () => {
+    const gate = source('../../gate.mjs');
+    expect(gate).toContain("'--no-follow'");
+    expect(gate).not.toMatch(/'run',\s*'watch'/);
+  });
+});
