@@ -89,6 +89,17 @@ describe("what a session makes, kept for the next one", () => {
     expect(shell).toContain("      memoryGb: (navigator as { deviceMemory?: number }).deviceMemory,\n    });\n    if (refused !== null) {\n      KEPT_FOR_NEXT.refused(refused);\n      return false;\n    }\n    KEPT_FOR_NEXT.keep(true, touch);");
     // The ready row says what the session used of what was kept for it.
     expect(shell).toContain("          ...keptRow(KEPT_FOR_NEXT.used()),");
+    // The skinned models' clip tables and the model files.
+    const skinned = sourceText("game/lite/skinnedModels.ts");
+    expect(skinned).toContain('const keptTable = KEPT_FOR_NEXT.get<readonly PreparedVatBakeResult[]>("clipTable", null, tableKey);');
+    expect(skinned).toContain('KEPT_FOR_NEXT.put("clipTable", null, tableKey, prepared, preparedBytes(prepared));');
+    expect(skinned).toContain('readyMarksNow().used("clipTables");');
+    expect(skinned).toContain("const file = await keptModelFile(url, () => fetchRetried(");
+    const models = sourceText("game/lite/forestModels.ts");
+    expect(models).toContain('const kept = KEPT_FOR_NEXT.get<ArrayBuffer>("modelFile", null, url);');
+    expect(models).toContain('KEPT_FOR_NEXT.put("modelFile", null, url, file, file.byteLength);');
+    expect(models).toContain('readyMarksNow().used("modelFiles");');
+    expect(models).toContain("const file = await keptModelFile(url, () => fetchedOrAhead(");
   });
 
   it("lets go of what was kept at the ready of the session that took it, never at a late ready of the one that kept it", () => {
