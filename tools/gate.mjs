@@ -8,7 +8,10 @@
 //                                                light: only tooling, docs, branding or agent files:
 //                                                       lint and the tools suites, here
 //                                                cloud: anything else: the `test` workflow on GitHub's
-//                                                       runners for this branch, followed to its end
+//                                                       runners for this branch, followed to its end: no call
+//                                                       to GitHub for 20 minutes, then one read every 5
+//                                                       (GATE_FIRST_WAIT_S, GATE_POLL_S: never under 60 s)
+//   npm run gate -- --no-follow                dispatch, print the run's id and the command that reads it, exit 0
 //   npm run gate -- --plan                     only say which plan, and why
 //   npm run gate -- test/sim/a.test.ts ...     only these client test files, here, as the runners run
 //                                              them: time limits scaled by 3, wall-clock tests left out
@@ -22,6 +25,7 @@
 // builds it, on other machines and prints one report; it may take options of its own.
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { follow, waits } from './gate/follow.mjs';
 import { gatePlan, lightSuites } from './gate/plan.mjs';
 
 // The game's root: the gate is started from it (an npm script of the game's) and runs npm, git and gh there.
@@ -44,11 +48,11 @@ if (runner) {
   process.exit(/\.[cm]?js$/.test(runner) ? run(process.execPath, [runner, ...argv]) : run(runner, argv));
 }
 
-const OPTIONS = new Set(['--local', '--plan']);
+const OPTIONS = new Set(['--local', '--plan', '--no-follow']);
 const options = args.filter((a) => a.startsWith('-'));
 const unknown = options.filter((o) => !OPTIONS.has(o));
 if (unknown.length > 0) {
-  say(`${unknown.join(' ')} is the runner's (ENGINE_GATE), and none is set; here the gate takes --plan, --local or client test files`);
+  say(`${unknown.join(' ')} is the runner's (ENGINE_GATE), and none is set; here the gate takes --plan, --local, --no-follow or client test files`);
   process.exit(2);
 }
 const files = args.filter((a) => !a.startsWith('-'));
@@ -137,7 +141,20 @@ if (id === null) {
   say(`dispatched ${WORKFLOW} on ${branch}, but GitHub has not listed the run: gh run list --workflow ${WORKFLOW} --branch ${branch}`);
   process.exit(1);
 }
+if (options.includes('--no-follow')) {
+  say(`dispatched run ${id}; read it, once in a while: gh run view ${id} --json status,conclusion (its \`gates\` job is the result)`);
+  process.exit(0);
+}
 say(`following run ${id} (gh run view ${id} --web); its \`gates\` job is the result`);
-const code = run('gh', ['run', 'watch', id, '--exit-status', '--interval', '30']);
-if (code !== 0) say(`run ${id} failed: gh run view ${id} --log-failed`);
-process.exit(code);
+const ghRun = (argv) => {
+  const r = spawnSync('gh', argv, { cwd: GAME, encoding: 'utf8' });
+  return { status: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+};
+process.exit(follow({
+  id,
+  gh: ghRun,
+  sleep: (s) => spawnSync('sleep', [String(s)]),
+  say,
+  logFailed: () => run('gh', ['run', 'view', id, '--log-failed']),
+  ...waits(process.env),
+}));
