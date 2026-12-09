@@ -15,6 +15,7 @@
  * `globalThis.__engineReady()`, a copy. Nothing is written to the console, and nothing of it is sent.
  */
 import type { Makes } from "./deviceMakes.js";
+import { KEPT_FOR_NEXT, type KeptUsed } from "./keptForNext.js";
 
 /** The steps marked, in the order the wait reaches them. */
 export const READY_MARKS = [
@@ -40,10 +41,11 @@ export type ReadyMark = (typeof READY_MARKS)[number];
 /**
  * What the session found made ahead of it, by kind: the forest's first cells from the world made ahead
  * (`preparedScenery.ts`) or, where a few of them sampled again on the page were not what it found, their refusal
- * (`forestBandsRejected`: none of them was used), the clutter's first answer from it, the billboards' pictures and the rocks' cuts a session
- * before kept for it (`keptForNext.ts`), and the ground's images decoded on a worker (`groundDecode.ts`).
+ * (`forestBandsRejected`: none of them was used), the clutter's first answer from it, the billboards' pictures, the rocks' cuts, the skinned
+ * models' clip tables and the model files a session before kept for it (`keptForNext.ts`), and the ground's images decoded on a worker
+ * (`groundDecode.ts`).
  */
-export const AHEAD_KINDS = ["forestBands", "forestBandsRejected", "clutter", "impostors", "rockCuts", "groundWorker"] as const;
+export const AHEAD_KINDS = ["forestBands", "forestBandsRejected", "clutter", "impostors", "rockCuts", "clipTables", "modelFiles", "groundWorker"] as const;
 
 export type AheadKind = (typeof AHEAD_KINDS)[number];
 
@@ -61,6 +63,8 @@ export type ReadyRecord = {
   settle: { tries: number; waits: Record<SettleWait, number>; last: SettleWait | null };
   /** Whether the session used what was made ahead of it, by kind (`AHEAD_KINDS`): false until it does. */
   ahead: Record<AheadKind, boolean>;
+  /** What the session started last used of what the one before kept for it: how many things, their bytes, and why none where so (`keptForNext.ts`). */
+  kept: KeptUsed;
 };
 
 export type ReadyMarks = {
@@ -84,8 +88,11 @@ export function settleWaitOf(before: Readonly<Makes>, after: Readonly<Makes>, as
   return compiling > 0 ? "makes" : null;
 }
 
-/** A record for one session, by the clock `now`. */
-export function createReadyMarks(session: number, now: () => number): ReadyMarks {
+/** Nothing used from the keep. */
+const NOTHING_USED: KeptUsed = { hits: 0, bytes: 0, off: null };
+
+/** A record for one session, by the clock `now`; `kept` reads what it used from the keep. */
+export function createReadyMarks(session: number, now: () => number, kept: () => KeptUsed = () => NOTHING_USED): ReadyMarks {
   const began = now();
   const marks = Object.fromEntries(READY_MARKS.map((name) => [name, null])) as Record<ReadyMark, number | null>;
   const waits: Record<SettleWait, number> = { modules: 0, pipelines: 0, makes: 0 };
@@ -105,7 +112,7 @@ export function createReadyMarks(session: number, now: () => number): ReadyMarks
     used(kind) {
       ahead[kind] = true;
     },
-    read: () => ({ session, began, marks: { ...marks }, settle: { tries, waits: { ...waits }, last }, ahead: { ...ahead } }),
+    read: () => ({ session, began, marks: { ...marks }, settle: { tries, waits: { ...waits }, last }, ahead: { ...ahead }, kept: { ...kept() } }),
   };
 }
 
@@ -122,7 +129,7 @@ let current: ReadyMarks = NO_MARKS;
 
 /** Begins a session's record, the page's from now on, and lets the page read it (`globalThis.__engineReady`). */
 export function beginReadyMarks(now: () => number = () => performance.now()): ReadyMarks {
-  current = createReadyMarks(++sessions, now);
+  current = createReadyMarks(++sessions, now, () => KEPT_FOR_NEXT.used());
   const own = current;
   (globalThis as { __engineReady?: () => ReadyRecord }).__engineReady = () => own.read();
   return own;
