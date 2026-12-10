@@ -281,6 +281,13 @@ export type LookRain = {
    * spread out to 150 m the rings overlap on every far street and the town reads as flooded; at a tenth to a quarter it reads as rain.
    */
   readonly splashFar?: number;
+  /**
+   * How far past `SPLASH_LOOK.near` (20 m) a splash under a reach is drawn at half its strength, metres, 0 or 1 to 150 (0: none,
+   * every ring as strong out to the reach as near the eye, as they always were). A ring `d` metres past the near radius is drawn
+   * `1 / (1 + (d / fade)²)` as strong, so the near splashes are untouched and the far ones, each grown to a few pixels
+   * (`SPLASH_LOOK.minPixels`), fade toward nothing instead of lying over every far street as a speckle as strong as the nearest.
+   */
+  readonly splashFade?: number;
 };
 
 /** A look's rain as the rain's and the lens's code read it: every number said and held to its range. */
@@ -291,10 +298,12 @@ export type RainLook = {
   readonly splashLight: number | null;
   /** The splashes' spread past the near radius, as a share of the engine's (1: the engine's). */
   readonly splashFar: number;
+  /** The metres past the near radius at which a splash is at half its strength, or 0 for none. */
+  readonly splashFade: number;
 };
 
 /** A look's rain with every number the engine's own: the start a test or a caller fills in. */
-export const ENGINE_RAIN_LOOK: RainLook = { speed: 1, light: 0, near: RAIN_FADE_NEAR[0], lens: 1, length: 1, width: 1, alpha: 1, ripples: 0, splashes: 0, lensFloor: 0, splashLight: null, splashFar: 1 };
+export const ENGINE_RAIN_LOOK: RainLook = { speed: 1, light: 0, near: RAIN_FADE_NEAR[0], lens: 1, length: 1, width: 1, alpha: 1, ripples: 0, splashes: 0, lensFloor: 0, splashLight: null, splashFar: 1, splashFade: 0 };
 
 /** The rain's numbers of a look, held to their ranges; null where the look has none, or every number is the engine's own. */
 export function lookRain(rain: LookRain | undefined): RainLook | null {
@@ -314,7 +323,10 @@ export function lookRain(rain: LookRain | undefined): RainLook | null {
   const lensFloor = Math.min(Math.max(finite(rain.lensFloor, 0), 0), 1);
   const splashLight = rain.splashLight === undefined || !Number.isFinite(rain.splashLight) ? null : Math.min(Math.max(rain.splashLight, 0), 1);
   const splashFar = Math.min(Math.max(finite(rain.splashFar, 1), 0.02), 1);
-  const look = { speed, light, near, lens, length, width, alpha, ripples, splashes, lensFloor, splashLight, splashFar };
+  // A fade under a metre is none.
+  const fade = Math.min(Math.max(finite(rain.splashFade, 0), 0), 150);
+  const splashFade = fade < 1 ? 0 : fade;
+  const look = { speed, light, near, lens, length, width, alpha, ripples, splashes, lensFloor, splashLight, splashFar, splashFade };
   const own = ENGINE_RAIN_LOOK as Record<string, number | null>;
   return Object.entries(look).every(([name, value]) => own[name] === value) ? null : look;
 }

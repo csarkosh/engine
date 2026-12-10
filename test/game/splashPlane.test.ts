@@ -170,3 +170,30 @@ describe("a look's splashes thinned past the near radius", () => {
     expect(splashWgsl(reach, 1024, null, far).vertex).toContain(`${near}.0*sqrt(sH.x/`);
   });
 });
+
+describe("a look's splashes faded with distance", () => {
+  it("leave the text as it was where `splashFade` is 0 or absent", () => {
+    expect(lookRain({ splashes: 150 })?.splashFade).toBe(0);
+    expect(splashWgsl(150, 1024, null, 0.1, 0)).toEqual(splashWgsl(150, 1024, null, 0.1));
+    expect(splashWgsl(150, 1024, null, 0.1).vertex).not.toContain("sFade");
+    expect(splashWgsl(0, 1024, null, 1, 30)).toEqual(splashWgsl(0, 1024));
+  });
+
+  it("hold its range", () => {
+    expect(lookRain({ splashFade: 0.5 })).toBeNull();
+    expect(lookRain({ splashFade: -4 })).toBeNull();
+    expect(lookRain({ splashFade: 30 })?.splashFade).toBe(30);
+    expect(lookRain({ splashFade: 400 })?.splashFade).toBe(150);
+    expect(lookRain({ splashFade: Number.NaN })).toBeNull();
+  });
+
+  it("halve a ring's strength `fade` metres past the near radius, and leave the near rings alone", () => {
+    const { vertex } = splashWgsl(150, 1024, null, 0.1, 30);
+    expect(vertex).toContain(`let sFq=max(sDist-${SPLASH_LOOK.near}.0,0.0)/30.0;`);
+    expect(vertex).toContain("let sFade=1.0/(1.0+sFq*sFq);");
+    expect(vertex).toContain(`*${SPLASH_LOOK.alpha}.0*sFade;`);
+    // Defined after the distance it reads, before the strength that reads it.
+    expect(vertex.indexOf("let sDist=")).toBeLessThan(vertex.indexOf("let sFade="));
+    expect(vertex.indexOf("let sFade=")).toBeLessThan(vertex.indexOf("out.splashAlpha="));
+  });
+});

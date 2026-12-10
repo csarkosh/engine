@@ -253,7 +253,7 @@ describe("the splashes' stages", () => {
 
   it("ride the sea the renderer hands them, made after it", () => {
     const renderer = sourceText("game/lite/renderer.ts");
-    expect(renderer).toContain("createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained, rainLook === null ? 0 : rainLook.splashes, sea?.ride ?? null, rainLook === null ? 1 : rainLook.splashFar)");
+    expect(renderer).toContain("createLiteRainSplash(engine, scene, tier, rainMap, shared, uploads, chained, rainLook === null ? 0 : rainLook.splashes, sea?.ride ?? null, rainLook === null ? 1 : rainLook.splashFar, rainLook === null ? 0 : rainLook.splashFade)");
     expect(renderer.indexOf("createLiteRainSplash(engine")).toBeGreaterThan(renderer.indexOf("sea = createLiteSea("));
   });
 });
