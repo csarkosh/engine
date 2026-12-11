@@ -196,7 +196,7 @@ The game adds a development-only page (not part of its build) that makes the can
 
 A film's look is the game's `GameLook`; `GameLook.glow` (`LookGlow`: `threshold`, `strength`, `radius`, `mist`) turns on the halation chain so that lit windows throw a soft halo, at the medium tier too.
 
-A game hangs lights in the air with `renderer.setAirLights(lights | null)`, a list of `AirLight`s (`src/game/airLights.ts`) that may be a whole scene's: each frame the renderer keeps the ones that matter most from the camera, 16 on the high tier and 8 on medium, none on low, and the post chain draws them as a glow in the air and a tint on the ground cloud. The array is read each frame, so changing it in place takes effect too; pass null to clear. A look without `air` (`GameLook.air`) draws none.
+A game hangs lights in the air with `renderer.setAirLights(lights | null)`, a list of `AirLight`s (`src/game/airLights.ts`) that may be a whole scene's: each frame the renderer keeps the ones that matter most from the camera, 16 on the high tier and 8 on medium, none on low, and the post chain draws them as a glow in the air and a tint on the ground cloud. A light with a `width` and a `height` (and a facing) is a shaft: the air in front of an upright rectangle of that size, thrown straight out with rigid edges as far as the look's `air.reach` (20 m where it has none) and widening by `air.spread`; a light with no size is a soft round glow, which `air.reach` ends too. The array is read each frame, so changing it in place takes effect too; pass null to clear. A look without `air` (`GameLook.air`) draws none.
 
 ## Scripts
 
