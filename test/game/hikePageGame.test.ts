@@ -72,7 +72,8 @@ describe("the page's shell", () => {
     expect(host).toContain('  tier: QualityTier | "session" | null;\n');
     expect(host).toContain("  worker?: () => Worker;\n");
     expect(shell).toContain("    get nextWorld() { return nextWorld; },");
-    expect(host).toContain("  readonly keepForNext: (on: boolean) => boolean;\n");
+    expect(host).toContain("  readonly keepForNext: (on: boolean, options?: KeepForNextOptions) => boolean;\n");
+    expect(host).toContain("export type KeepForNextOptions = {");
     expect(shell).toContain("    get keepForNext() { return keepForNext; },");
   });
 });

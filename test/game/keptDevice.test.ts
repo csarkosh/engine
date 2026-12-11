@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { KEPT_DEVICE, KEPT_MAPS_BUDGET, KEPT_MAPS_BUDGET_LOW, createKeptDevice, deviceKeptRow, keepDeviceRefusal, keptMapsBudget, type DeviceToKeep } from "../../src/game/keptDevice.js";
+import { KEPT_DEVICE, KEPT_MAPS_BUDGET, KEPT_MAPS_BUDGET_LOW, createKeptDevice, deviceKeptRow, engineOnKept, keepDeviceRefusal, keptMapsBudget, type DeviceToKeep } from "../../src/game/keptDevice.js";
 import { KEPT_FOR_NEXT, createKeptForNext } from "../../src/game/keptForNext.js";
 import type { HeldCounts } from "../../src/game/deviceHeld.js";
 import type { QualityTier } from "../../src/game/quality.js";
@@ -29,14 +29,82 @@ function handed(name: string, tier: QualityTier = "low", leftover: HeldCounts | 
 }
 
 describe("the device a session lets go of, kept for the next", () => {
-  it("is kept where the game asked and not refused, the device not lost and not handed to the renderer letting go", () => {
-    expect(keepDeviceRefusal({ keeping: null, lost: false, handed: false })).toBeNull();
-    expect(keepDeviceRefusal({ keeping: "unasked", lost: false, handed: false })).toBe("unasked");
-    expect(keepDeviceRefusal({ keeping: "refused", lost: false, handed: false })).toBe("refused");
-    expect(keepDeviceRefusal({ keeping: "memory", lost: false, handed: false })).toBe("refused");
-    expect(keepDeviceRefusal({ keeping: null, lost: true, handed: false })).toBe("lost");
+  it("is kept where the game asked for the device and was not refused, the device not lost and not handed to the renderer letting go", () => {
+    expect(keepDeviceRefusal({ keeping: null, device: true, lost: false, handed: false })).toBeNull();
+    expect(keepDeviceRefusal({ keeping: "unasked", device: true, lost: false, handed: false })).toBe("unasked");
+    expect(keepDeviceRefusal({ keeping: "refused", device: true, lost: false, handed: false })).toBe("refused");
+    expect(keepDeviceRefusal({ keeping: "memory", device: true, lost: false, handed: false })).toBe("refused");
+    expect(keepDeviceRefusal({ keeping: null, device: true, lost: true, handed: false })).toBe("lost");
     // One hand-off only: a renderer handed its device destroys it, asked or not.
-    expect(keepDeviceRefusal({ keeping: null, lost: false, handed: true })).toBe("none");
+    expect(keepDeviceRefusal({ keeping: null, device: true, lost: false, handed: true })).toBe("none");
+  });
+
+  it("is never kept where the game did not ask for the device, whatever else: the row says unasked, as 0.2.70's would", () => {
+    for (const keeping of [null, "unasked", "refused", "memory"] as const) {
+      for (const lost of [false, true]) {
+        for (const handed of [false, true]) expect(keepDeviceRefusal({ keeping, device: false, lost, handed })).toBe("unasked");
+      }
+    }
+    const kept = createKeptDevice<string>();
+    kept.sessionStarts(1);
+    kept.notHeld("unasked");
+    kept.sessionStarts(2);
+    expect(kept.claim("low")).toBeNull();
+    expect(deviceKeptRow(kept.used())).toEqual({ deviceKept: false, deviceKeptOff: "unasked" });
+  });
+
+  it("keeps the device only with the keep's own option, and forgets it when the keeping is turned off or a session starts", () => {
+    const keep = createKeptForNext();
+    keep.sessionStarts();
+    keep.keep(true);
+    expect(keep.keepsDevice()).toBe(false);
+    expect(keep.deviceAsked()).toBe(false);
+    keep.keepDevice(true);
+    expect(keep.keepsDevice()).toBe(true);
+    // An ask again without the option withdraws the device's.
+    keep.keepDevice(false);
+    expect(keep.keepsDevice()).toBe(false);
+    keep.keepDevice(true);
+    keep.keep(false);
+    expect([keep.keepsDevice(), keep.deviceAsked()]).toEqual([false, false]);
+    keep.keepDevice(true);
+    keep.keep(true);
+    keep.sessionStarts();
+    expect([keep.keepsDevice(), keep.deviceAsked()]).toEqual([false, false]);
+    // Asked and refused: asked, not kept.
+    keep.keepDevice(true);
+    keep.refused("memory");
+    expect([keep.keepsDevice(), keep.deviceAsked()]).toEqual([false, true]);
+  });
+
+  it("makes the engine on a fresh device in the same make where the claimed one fails, and destroys the claimed one", async () => {
+    const asked: (string | null)[] = [];
+    const destroyed: string[] = [];
+    const make = (device: string | null): Promise<string> => {
+      asked.push(device);
+      return device === "kept" ? Promise.reject(new Error("claimed")) : Promise.resolve(`engine on ${device ?? "fresh"}`);
+    };
+    const warn = console.warn;
+    console.warn = () => undefined;
+    try {
+      expect(await engineOnKept("kept", make, (device) => void destroyed.push(device))).toEqual({ engine: "engine on fresh", handed: false });
+    } finally {
+      console.warn = warn;
+    }
+    expect(asked).toEqual(["kept", null]);
+    expect(destroyed).toEqual(["kept"]);
+    // A device that cannot be destroyed does not stop the fresh one.
+    console.warn = () => undefined;
+    try {
+      expect(await engineOnKept("kept", make, () => { throw new Error("gone"); })).toEqual({ engine: "engine on fresh", handed: false });
+    } finally {
+      console.warn = warn;
+    }
+    // On the claimed one where it can be, and on a fresh one where none was claimed.
+    expect(await engineOnKept("good", make, () => undefined)).toEqual({ engine: "engine on good", handed: true });
+    expect(await engineOnKept<string, string>(null, make, () => undefined)).toEqual({ engine: "engine on fresh", handed: false });
+    // A fresh device that fails fails the make, as ever.
+    await expect(engineOnKept<string, string>(null, () => Promise.reject(new Error("no adapter")), () => undefined)).rejects.toThrow("no adapter");
   });
 
   it("follows the keep's own ask: on, refused, under 4 GB, withdrawn", () => {
@@ -257,7 +325,7 @@ describe("the device kept, as the renderer and the shell use it", () => {
   it("is let go of with the engine's other resources and held, or destroyed with the engine as before", () => {
     const renderer = sourceText("game/lite/renderer.ts");
     const release = renderer.slice(renderer.indexOf("  function release(made: Standing): void {"), renderer.indexOf("  async function make(): Promise<void> {"));
-    expect(release).toContain("    const refusal = keepDeviceRefusal({ keeping: KEPT_FOR_NEXT.why(), lost: deviceLost, handed });");
+    expect(release).toContain("    const refusal = keepDeviceRefusal({ keeping: KEPT_FOR_NEXT.why(), device: KEPT_FOR_NEXT.deviceAsked(), lost: deviceLost, handed });");
     // The maps and the pipeline cache are held before anything that holds them goes.
     expect(release.indexOf("      const maps = holdSharedTextures(made.engine);")).toBeLessThan(release.indexOf("    made.chain?.dispose();"));
     expect(release.indexOf("      const letCacheGo = keepPbrPipelineCache();")).toBeLessThan(release.indexOf("    disposeScene(made.scene);"));
@@ -268,13 +336,13 @@ describe("the device kept, as the renderer and the shell use it", () => {
     expect(release).toContain("      leftover: held.counted ? held.counts : null,");
   });
 
-  it("is claimed by the session's first renderer alone, and given back to no one if its engine cannot be made", () => {
+  it("is claimed by the session's first renderer alone, which falls back to a fresh device where its engine cannot be made on it", () => {
     const renderer = sourceText("game/lite/renderer.ts");
-    expect(renderer).toContain("    const kept = options.usesKeptDevice === true ? (KEPT_DEVICE.claim(tier) as DeviceContext | null) : null;\n    handed = kept !== null;");
-    expect(renderer).toContain("maxDevicePixelRatio: 1 / QUALITY[tier].hardwareScaling, device: kept })");
-    expect(renderer).toContain("      if (kept !== null) disposeDevice(kept);\n      throw error;");
+    expect(renderer).toContain("    const kept = options.usesKeptDevice === true ? (KEPT_DEVICE.claim(tier) as DeviceContext | null) : null;");
+    expect(renderer).toContain("    const onDevice = await engineOnKept(\n      kept,");
+    expect(renderer).toContain("maxDevicePixelRatio: 1 / QUALITY[tier].hardwareScaling, device }),\n      disposeDevice,\n    );\n    const engine = onDevice.engine;\n    handed = onDevice.handed;");
     // Counted where it may outlive the renderer, or did outlive the one before.
-    expect(renderer).toContain("    } else if (handed || KEPT_FOR_NEXT.keeping()) {");
+    expect(renderer).toContain("    } else if (handed || KEPT_FOR_NEXT.keepsDevice()) {");
     const app = sourceText("app.ts");
     expect(app.split("usesKeptDevice: true").length - 1).toBe(1);
   });
@@ -283,6 +351,9 @@ describe("the device kept, as the renderer and the shell use it", () => {
     const shell = sourceText("shell.ts");
     expect(shell).toContain("    keptSession = KEPT_FOR_NEXT.sessionStarts();\n");
     expect(shell).toContain("    KEPT_DEVICE.sessionStarts(keptSession);\n");
+    // The device only on the game's own option, told before the refusal.
+    expect(shell).toContain("  function keepForNext(on: boolean, options?: KeepForNextOptions): boolean {");
+    expect(shell).toContain("    KEPT_FOR_NEXT.keepDevice(options?.device === true);\n    const refused = keepRefusal({");
     expect(shell).toContain("    const letDeviceGo = (): void => KEPT_DEVICE.sessionReady(keptFor);\n    void handle.ready.then(letDeviceGo, letDeviceGo);");
     expect(shell).toContain("          ...settleRow(readyMarksNow().read(), launchedAt),\n          ...deviceKeptRow(KEPT_DEVICE.used()),");
     // The ready row is written before the session's ready lets anything go.

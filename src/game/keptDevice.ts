@@ -4,7 +4,8 @@
  * Every session's renderer made a device of its own and destroyed it with itself, so a game that hands the page from one
  * session to the next (a cold open, then the drive in) had the second compile every pipeline the first had compiled
  * a moment before, and transcode and upload every model map again. Where the game asked to keep for the next session
- * (`PageHost.keepForNext`, the same ask and the same refusals as `keptForNext.ts`), the renderer lets its engine go and
+ * and asked for the device with it (`PageHost.keepForNext(true, { device: true })`: off unless given, with the same
+ * refusals as `keptForNext.ts`), the renderer lets its engine go and
  * hands the device here instead of destroying it (`disposeEngine` with `keepDevice`), with the page's hold on Lite's
  * PBR pipeline cache and one more holder on the model maps it shared (`holdSharedTextures`). The next session's first
  * renderer at the same tier makes its engine on it (`createEngine(canvas, { device })`), its pipelines and shader modules found
@@ -208,12 +209,37 @@ export function deviceKeptRow(used: DeviceKeptUsed): { deviceKept: boolean; devi
   return used.kept || used.off === null ? { deviceKept: used.kept } : { deviceKept: false, deviceKeptOff: used.off };
 }
 
-/** Why a renderer letting its device go does not keep it, or null where it keeps it: the keep's own word, a lost device, a device it was handed. */
-export function keepDeviceRefusal(at: { keeping: "unasked" | "refused" | "memory" | null; lost: boolean; handed: boolean }): DeviceKeptOff | null {
+/**
+ * Why a renderer letting its device go does not keep it, or null where it keeps it: the keep's own word, the device
+ * not asked for with it (`device`: `PageHost.keepForNext`'s option, off unless given), a lost device, a device it was handed.
+ */
+export function keepDeviceRefusal(at: { keeping: "unasked" | "refused" | "memory" | null; device: boolean; lost: boolean; handed: boolean }): DeviceKeptOff | null {
+  if (!at.device) return "unasked";
+  if (at.keeping === "refused" || at.keeping === "memory") return "refused";
+  if (at.keeping === "unasked") return "unasked";
   if (at.lost) return "lost";
   if (at.handed) return "none";
-  if (at.keeping === null) return null;
-  return at.keeping === "unasked" ? "unasked" : "refused";
+  return null;
+}
+
+/**
+ * The engine made on `kept`, a device claimed from the session before, or on a device of its own where none was: a
+ * kept device the engine cannot be made on is destroyed, and the engine is made again on a fresh one in the same call,
+ * so a claimed device never fails a session. `handed` says which it stands on.
+ */
+export async function engineOnKept<E, D>(kept: D | null, make: (device: D | null) => Promise<E>, destroy: (device: D) => void): Promise<{ engine: E; handed: boolean }> {
+  if (kept === null) return { engine: await make(null), handed: false };
+  try {
+    return { engine: await make(kept), handed: true };
+  } catch (error) {
+    console.warn("the device kept from the session before could not be used; a new one is made", error);
+    try {
+      destroy(kept);
+    } catch {
+      // A device that cannot be destroyed is no one's: the fresh one is made all the same.
+    }
+    return { engine: await make(null), handed: false };
+  }
 }
 
 /** The page's own: one for the page's life, which every session's renderer hands its device to and claims it from. */

@@ -85,11 +85,14 @@ used: `keptHits` (how many things), `keptMB` (their MiB) and, where it used none
 `keptOff` (`unasked`, `refused`, `memory`, `dropped`, `budget`, `empty` or `missed`); `__engineReady()` has the same
 as `kept`.
 
-The same ask keeps the GPU device for the next session (`src/game/keptDevice.ts`). The renderer that lets it go, where the
+`PageHost.keepForNext(true, { device: true })` keeps the GPU device for the next session too (`src/game/keptDevice.ts`):
+an option of the same ask, off unless given (`KeepForNextOptions.device`). Without it every session makes its own
+device, as before, and the next row says `deviceKept: false, deviceKeptOff: "unasked"`. With it, the renderer that lets it go, where the
 device is not lost and was not itself handed over, releases its engine but not the device (Lite's `disposeEngine` with
 `keepDevice`), holds Lite's PBR pipeline cache and one more holder on every model map it shared (`holdSharedTextures`),
 and hands the device on; the next session's first renderer, at the same tier, makes its engine on it, so its pipelines and
-shader modules are found compiled and its model maps found by their bytes. One hand-off only: a renderer handed its
+shader modules are found compiled and its model maps found by their bytes. Where its engine cannot be made on the kept device,
+the device is destroyed and the engine is made on a fresh one in the same make: a kept device never fails a session. One hand-off only: a renderer handed its
 device destroys it as it lets go. A device kept at another tier, kept within the session still running (a renderer
 switched there), lost while held, or not claimed by the session it was kept for by its ready, is destroyed; so is one
 held at `keepForNext(false)`, `nextWorld(null)`, the landing page and a visitor turned away. The maps' holders and the

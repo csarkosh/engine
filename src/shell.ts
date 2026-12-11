@@ -80,7 +80,7 @@ import {
   type TierSource,
 } from "./game/tierChoice.js";
 import { createVeil } from "./game/veil.js";
-import type { NextWorldAsk, Opening, PageGame, TurnedAway } from "./game/pageGame.js";
+import type { KeepForNextOptions, NextWorldAsk, Opening, PageGame, TurnedAway } from "./game/pageGame.js";
 import type { AmbientAudio } from "./game/ambientAudio.js";
 import type { RenderPlayer, RenderState } from "./game/lite/renderGame.js";
 import type { PageHud, PageRenderer, PageWorld } from "./game/sessionGame.js";
@@ -414,11 +414,13 @@ export function startShell<
    */
   /** The number of the session started last (`KEPT_FOR_NEXT.sessionStarts`), which its launch hands its ready. */
   let keptSession = 0;
-  function keepForNext(on: boolean): boolean {
+  function keepForNext(on: boolean, options?: KeepForNextOptions): boolean {
     if (!on) {
       KEPT_FOR_NEXT.keep(false);
       return true;
     }
+    // The device too, only where the game asks for it (`keptDevice.ts`): told before the refusal, which the next row then says.
+    KEPT_FOR_NEXT.keepDevice(options?.device === true);
     const refused = keepRefusal({
       sessionAddress: parseRoute(location.pathname).kind === "game" && !side.landingUp(),
       canPlay: verdict !== null && verdict.play,

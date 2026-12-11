@@ -420,7 +420,7 @@ import {
 } from "../cloudParams.js";
 import type { EngineHandle } from "../engineHandle.js";
 import { createDeviceHeld, textureBytes, type HeldDevice, type TextureShape } from "../deviceHeld.js";
-import { KEPT_DEVICE, keepDeviceRefusal, keptMapsBudget } from "../keptDevice.js";
+import { KEPT_DEVICE, engineOnKept, keepDeviceRefusal, keptMapsBudget } from "../keptDevice.js";
 import { KEPT_FOR_NEXT } from "../keptForNext.js";
 import { createDeviceMakes, type Makes, type MakesDevice } from "../deviceMakes.js";
 import { createDrawnFrames, whenDrawnSettled, whenListedDrawn } from "../drawnSettle.js";
@@ -1063,7 +1063,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
    * before the scene that holds it goes, and the engine lets go of everything but the device.
    */
   function release(made: Standing): void {
-    const refusal = keepDeviceRefusal({ keeping: KEPT_FOR_NEXT.why(), lost: deviceLost, handed });
+    const refusal = keepDeviceRefusal({ keeping: KEPT_FOR_NEXT.why(), device: KEPT_FOR_NEXT.deviceAsked(), lost: deviceLost, handed });
     let carry: { maps: number; mapsBytes: number; letGo(): void } | null = null;
     if (refusal === null) {
       const maps = holdSharedTextures(made.engine);
@@ -1132,14 +1132,16 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     // A chain's scene is multisampled in its own target: the canvas then takes the grade's one sample a pixel.
     // The session's first renderer starts on the device the session before let go of, where it kept one at this tier.
     const kept = options.usesKeptDevice === true ? (KEPT_DEVICE.claim(tier) as DeviceContext | null) : null;
-    handed = kept !== null;
-    const engine = await (kept === null
-      ? createEngine(canvas, { msaaSamples: chained ? 1 : FRAME_SAMPLES, maxDevicePixelRatio: 1 / QUALITY[tier].hardwareScaling })
-      : createEngine(canvas, { msaaSamples: chained ? 1 : FRAME_SAMPLES, maxDevicePixelRatio: 1 / QUALITY[tier].hardwareScaling, device: kept })
-    ).catch((error: unknown) => {
-      if (kept !== null) disposeDevice(kept);
-      throw error;
-    });
+    // One it cannot make its engine on is destroyed, and the engine made on a fresh device in the same make.
+    const onDevice = await engineOnKept(
+      kept,
+      (device) => device === null
+        ? createEngine(canvas, { msaaSamples: chained ? 1 : FRAME_SAMPLES, maxDevicePixelRatio: 1 / QUALITY[tier].hardwareScaling })
+        : createEngine(canvas, { msaaSamples: chained ? 1 : FRAME_SAMPLES, maxDevicePixelRatio: 1 / QUALITY[tier].hardwareScaling, device }),
+      disposeDevice,
+    );
+    const engine = onDevice.engine;
+    handed = onDevice.handed;
     if (disposed) {
       disposeEngine(engine);
       return;
@@ -1154,7 +1156,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     if (heard?.counting === true) {
       holds = true;
       held.count(getGpuDevice(engine) as unknown as HeldDevice);
-    } else if (handed || KEPT_FOR_NEXT.keeping()) {
+    } else if (handed || KEPT_FOR_NEXT.keepsDevice()) {
       // And where the device may outlive the renderer, or did outlive the one before (`keptDevice.ts`): what a renderer
       // that keeps it leaves made on it is read at the next session's ready. No loss's row says it.
       held.count(getGpuDevice(engine) as unknown as HeldDevice);

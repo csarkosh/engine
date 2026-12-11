@@ -75,6 +75,12 @@ export type KeptForNext = {
   keeping(): boolean;
   /** Turns the keeping on (`lean`: on a touch device, the smaller budget); off lets go of everything held too. */
   keep(on: boolean, lean?: boolean): void;
+  /** Whether the session's ask asks for the GPU device too (`PageHost.keepForNext`'s `device`), granted or not. */
+  keepDevice(on: boolean): void;
+  /** Whether the session's ask asked for the device, granted or not; false once the keeping is turned off or a session starts. */
+  deviceAsked(): boolean;
+  /** Whether the GPU device is kept for the next session: the keeping on, and the device asked for (`keptDevice.ts`). */
+  keepsDevice(): boolean;
   /** The shell refused the session's ask, for `why`: said to the next session as its `off`. */
   refused(why: "refused" | "memory"): void;
   /** What is held of `kind` at `tier` under `key`, or undefined; a kind of no tier is read at any tier. */
@@ -113,6 +119,7 @@ type Held = { kind: KeptKind; value: unknown; bytes: number };
 export function createKeptForNext(): KeptForNext {
   let on = false;
   let lean = false;
+  let device = false;
   /** The tier of what is held of a tier; null while none is. */
   let tier: QualityTier | null = null;
   /** Sessions started, and the number of the one in which what is held was last kept. */
@@ -159,10 +166,16 @@ export function createKeptForNext(): KeptForNext {
         off = null;
       } else {
         if (held.size > 0 || off === null) off = "dropped";
+        device = false;
         drop();
         for (const fn of [...letGo]) fn();
       }
     },
+    keepDevice(next) {
+      device = next;
+    },
+    keepsDevice: () => on && device,
+    deviceAsked: () => device,
     refused(why) {
       off = why;
     },
@@ -206,6 +219,7 @@ export function createKeptForNext(): KeptForNext {
       offered = { off: on ? null : off, budget: overBudget, any: held.size > 0 };
       if (on && !putAny && held.size === 0) offered.off = "empty";
       on = false;
+      device = false;
       off = "unasked";
       overBudget = false;
       putAny = false;
