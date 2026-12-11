@@ -26,7 +26,7 @@ import { createRouteAnnouncer } from "./game/routeAnnounce.js";
 import { worldInputs } from "./game/worldInputs.js";
 import { sceneLine, startWorldPrep, worldPrepLine, type WorldPrep, type WorldPrepOutcome } from "./game/worldPrep.js";
 import { askedTier, createWorldAhead, type WorldMadeFrom } from "./game/worldAhead.js";
-import { KEPT_FOR_NEXT, keepRefused } from "./game/keptForNext.js";
+import { KEPT_FOR_NEXT, keepRefusal, keptRow } from "./game/keptForNext.js";
 import type { PatchWork } from "./game/patchWork.js";
 import type { RingWork } from "./game/ringWork.js";
 import type { ClutterWork } from "./game/clutterWork.js";
@@ -406,8 +406,9 @@ export function startShell<
 
   /**
    * A session's ask to keep what it makes for the next session at its address (`PageHost.keepForNext`,
-   * `keptForNext.ts`). Off is always taken, and lets go of what is held. On is refused off a session's address, on a
-   * touch device (as a game keeps its own heavier things), for a follower and under a verdict that is not "can".
+   * `keptForNext.ts`). Off is always granted, and lets go of what is held. On is refused off a session's address, for a
+   * follower, under a verdict that is not "can" and on a device that says it has under 4 GB; on a touch device it is
+   * granted with the smaller budget. A refusal is told to the keep, for the next session's `ready` row to say.
    */
   /** The number of the session started last (`KEPT_FOR_NEXT.sessionStarts`), which its launch hands its ready. */
   let keptSession = 0;
@@ -416,14 +417,17 @@ export function startShell<
       KEPT_FOR_NEXT.keep(false);
       return true;
     }
-    const refused = keepRefused({
+    const refused = keepRefusal({
       sessionAddress: parseRoute(location.pathname).kind === "game" && !side.landingUp(),
-      touch,
       canPlay: verdict !== null && verdict.play,
       follower: lobby !== null && lobby.state.role === "client",
+      memoryGb: (navigator as { deviceMemory?: number }).deviceMemory,
     });
-    if (refused) return false;
-    KEPT_FOR_NEXT.keep(true);
+    if (refused !== null) {
+      KEPT_FOR_NEXT.refused(refused);
+      return false;
+    }
+    KEPT_FOR_NEXT.keep(true, touch);
     return true;
   }
 
@@ -1470,6 +1474,8 @@ export function startShell<
           ...(played === null ? {} : { playMs: Math.round(now - played) }),
           ...times?.read(launchedAt),
           ...loadNet(performance.getEntriesByType("resource") as PerformanceResourceTiming[], played ?? launchedAt),
+          // What this session used of what the one before kept for it, and why nothing where so (`keptForNext.ts`).
+          ...keptRow(KEPT_FOR_NEXT.used()),
         }, gameHook(() => opening?.told?.())));
       },
       () => undefined,

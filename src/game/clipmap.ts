@@ -14,7 +14,7 @@
  */
 import { GROUND_COVER, groundCoverInto } from "../sim/clutter.js";
 import { FACE_SLOPE_HI } from "../sim/faceRelief.js";
-import { elevationSampleAt } from "../sim/terrain.js";
+import { activeTerrainVariant, elevationSampleAt } from "../sim/terrain.js";
 import { forestDensity } from "../sim/vegetation.js";
 import { classifySurface } from "./terrainSurface.js";
 import { waterGroundAt } from "./waterGround.js";
@@ -227,8 +227,9 @@ export function createRingSamples(seed: number, level: number, camX: number, cam
     }
   }
   const { a } = target;
+  const paved = activeTerrainVariant().pavedGround;
   for (let iz = 0; iz < SIDE; iz++) {
-    for (let ix = 0; ix < SIDE; ix++) a.lift[iz * SIDE + ix] = liftOf(a.h, a.hh, ix, iz);
+    for (let ix = 0; ix < SIDE; ix++) liftInto(target, seed, paved, ix, iz);
   }
   return { level, spacing, originX, originZ, ...a, lifted: SIDE * SIDE, moves: 0 };
 }
@@ -267,12 +268,12 @@ export function* createRingSamplesSlices(seed: number, level: number, camX: numb
       }
     }
   }
-  const { a } = target;
+  const paved = activeTerrainVariant().pavedGround;
   for (let iz = 0; iz < SIDE; iz++) {
-    for (let ix = 0; ix < SIDE; ix++) a.lift[iz * SIDE + ix] = liftOf(a.h, a.hh, ix, iz);
+    for (let ix = 0; ix < SIDE; ix++) liftInto(target, seed, paved, ix, iz);
     if (sliceDue(LIFT_ROW_UNITS)) yield;
   }
-  return { level, spacing, originX, originZ, ...a, lifted: SIDE * SIDE, moves: 0 };
+  return { level, spacing, originX, originZ, ...target.a, lifted: SIDE * SIDE, moves: 0 };
 }
 
 /**
@@ -432,6 +433,7 @@ function* ringMoveSlices(ring: RingSamples, seed: number, ox: number, oz: number
   // elsewhere, from the new samples.
   let lifted = 0;
   let liftedAtYield = 0;
+  const paved = activeTerrainVariant().pavedGround;
   const cxLo = Math.max(1, 1 - sx);
   const cxHi = Math.min(RING_CELLS - 1, RING_CELLS - 1 - sx);
   for (let iz = 0; iz < SIDE; iz++) {
@@ -446,7 +448,7 @@ function* ringMoveSlices(ring: RingSamples, seed: number, ox: number, oz: number
         ix = cxHi;
         continue;
       }
-      to.lift[iz * SIDE + ix] = liftOf(to.h, to.hh, ix, iz);
+      liftInto(target, seed, paved, ix, iz);
       lifted++;
     }
     // Checked a row at a time: a row's lifts are a few microseconds each.
@@ -534,7 +536,74 @@ const LIFT_EDGES: readonly (readonly [number, number])[] = [
  * overridden by the coarser ring in ringGeometry.
  */
 export function liftedHeight(ring: RingSamples, ix: number, iz: number): number {
-  return liftOf(ring.h, ring.hh, ix, iz);
+  return ring.lift[iz * SIDE + ix] as number;
+}
+
+/**
+ * The paved-side test's reach, in cells' diagonals: a vertex is paved-side when the metres to paved ground
+ * (`TerrainVariant.pavedGround`) are at most `spacing` times this. A triangle with a point on paved ground has
+ * every vertex within one cell diagonal of it, so all three are paved-side; an edge with an unflagged end
+ * cannot reach paved ground.
+ */
+const PAVED_SIDE_REACH = Math.SQRT2;
+
+/**
+ * A vertex's stored height (`RingSamples.lift`) into `t.a.lift`: `liftOf` (the upper envelope), or `sunkOf` (a lower
+ * one) where the vertex is paved-side. The flag depends only on the vertex's world position and its ring's spacing,
+ * so a lift copied by a move (the same world position, the same spacing) is still right. Where `paved` is
+ * undefined no ground is paved and nothing differs from `liftOf`.
+ */
+function liftInto(t: Target, seed: number, paved: ((seed: number, x: number, z: number) => number) | undefined, ix: number, iz: number): void {
+  const { a, spacing } = t;
+  let lift: number;
+  if (paved === undefined) lift = liftOf(a.h, a.hh, ix, iz);
+  else {
+    const d = paved(seed, t.originX + ix * spacing, t.originZ + iz * spacing);
+    lift = d <= spacing * PAVED_SIDE_REACH ? sunkOf(t, seed, paved, d, ix, iz) : liftOf(a.h, a.hh, ix, iz);
+  }
+  a.lift[iz * SIDE + ix] = lift;
+}
+
+/**
+ * The lower envelope for a paved-side vertex P (`d` metres from paved ground): its exact height less the most the
+ * chord stands above the field at the midpoint of any of its drawn edges that can touch paved ground (`liftOf`'s
+ * mirror: the same six edges, the same deadband, the same skipped edges). An edge P-Q can hold a point of paved
+ * ground (distance <= 0) only if d(P) + d(Q) <= |PQ|, because the distance changes no faster than one metre a metre:
+ * a point m of it with d(m) <= 0 has d(P) <= |Pm| and d(Q) <= |mQ|. |PQ| is the spacing for an axis edge and its
+ * root 2 times for the diagonal. The test is the same from both ends (the same two numbers), and an edge that passes
+ * it has both ends within |PQ| <= spacing * root 2 of paved ground, so both are paved-side. Where no edge passes, the
+ * vertex is `liftOf`'s as it was: nothing drawn from it touches paving.
+ *
+ * Why the drawn surface then lies at or below the field at every half-lattice point on paved ground: such a point is
+ * the midpoint of an edge (or the cell centre, the midpoint of the drawn diagonal), and that edge touches paved
+ * ground, so it passes the test at both ends. Each end sinks by at least the edge's excess
+ * e = (h(P) + h(Q))/2 - hh(m) when e is over the deadband, so the drawn midpoint (the mean of the two sunk heights)
+ * is at most (h(P) + h(Q))/2 - e = hh(m); under the deadband the chord stands at most `LIFT_DEADBAND` over the field,
+ * the same slack the upper envelope has below it. A vertex with some edges that pass must not be lifted for the
+ * ones that do not (that would raise the chords that pass), so it is `own - sink` from the passing edges alone,
+ * `own` where none is over the deadband. An edge that does not pass never bounds a point of paving, but a triangle
+ * whose interior holds paving smaller than a cell, clear of its three edges, is not bounded at all, as the field's
+ * excursions between half-lattice points are not.
+ */
+function sunkOf(t: Target, seed: number, paved: (seed: number, x: number, z: number) => number, d: number, ix: number, iz: number): number {
+  const { h, hh } = t.a;
+  const { spacing } = t;
+  const own = h[iz * SIDE + ix] as number;
+  let sink = LIFT_DEADBAND;
+  let touching = false;
+  for (const [ex, ez] of LIFT_EDGES) {
+    const qx = ix + ex;
+    const qz = iz + ez;
+    if (qx < 0 || qx > RING_CELLS || qz < 0 || qz > RING_CELLS) continue;
+    const length = ex !== 0 && ez !== 0 ? spacing * Math.SQRT2 : spacing;
+    if (d + paved(seed, t.originX + qx * spacing, t.originZ + qz * spacing) > length) continue;
+    touching = true;
+    const mid = hh[(2 * iz + ez) * HALF_SIDE + (2 * ix + ex)] as number;
+    const excess = (own + (h[qz * SIDE + qx] as number)) / 2 - mid;
+    if (excess > sink) sink = excess;
+  }
+  if (!touching) return liftOf(h, hh, ix, iz);
+  return sink > LIFT_DEADBAND ? own - sink : own;
 }
 
 /** `liftedHeight` on a ring's two height arrays. */

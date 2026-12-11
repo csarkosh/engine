@@ -26,6 +26,8 @@ import { ktx2Urls } from "./ktx2Urls.js";
 import { fetchedOrAhead } from "../filesAhead.js";
 import { pageTurns } from "../downloadTurns.js";
 import { modelLoadTold } from "../loadReport.js";
+import { KEPT_FOR_NEXT } from "../keptForNext.js";
+import { readyMarksNow } from "../readyMarks.js";
 
 /** One primitive of a LOD: its geometry at the origin, what its file says of its material, and the loader's textures of it. */
 export type ModelPart = {
@@ -101,8 +103,7 @@ export function loadModelFile(
 async function readModelFile(
   engine: EngineContext, url: string, lods: readonly string[], signal: AbortSignal, fetched: (bytes: number) => void, textures: LoadGltfOptions | undefined,
 ): Promise<{ model: LoadedModel; file: ArrayBuffer }> {
-  // The copy asked for at the session's start, where the game named this file among its first (`filesAhead.ts`).
-  const file = await fetchedOrAhead(url, signal, (response) => response.arrayBuffer());
+  const file = await keptModelFile(url, () => fetchedOrAhead(url, signal, (response) => response.arrayBuffer()));
   fetched(file.byteLength);
   // A model's textures are KTX2 (`KHR_texture_basisu`): Lite reads them with the decoder, which must know where its files are.
   pointKtx2Decoder();
@@ -143,6 +144,26 @@ async function readModelFile(
     for (const mesh of all) disposeMeshGpu(mesh);
   }
   return { model, file };
+}
+
+/**
+ * A model's file: the one a session before kept for this one (`keptForNext.ts`), else `fetch`'s, kept for the next
+ * session where the game asked. A file is the same at every tier and in every world. Nothing reads it whole but
+ * the loader and `glbParts`, which only read it, and it is never handed to a worker (a texture's bytes are copied
+ * out of it first), so the one buffer serves both sessions. A file kept and found empty (let go by something else)
+ * is fetched again. The copy the game asked for ahead, if any, is let go of where the kept one is read.
+ */
+export async function keptModelFile(url: string, fetch: () => Promise<ArrayBuffer>): Promise<ArrayBuffer> {
+  const kept = KEPT_FOR_NEXT.get<ArrayBuffer>("modelFile", null, url);
+  if (kept !== undefined && kept.byteLength > 0) {
+    readyMarksNow().used("modelFiles");
+    // (Nobody reads the copy asked for ahead now: it is let go of with the rest at the session's ready.)
+    return kept;
+  }
+  // The copy asked for at the session's start, where the game named this file among its first (`filesAhead.ts`).
+  const file = await fetch();
+  KEPT_FOR_NEXT.put("modelFile", null, url, file, file.byteLength);
+  return file;
 }
 
 let decoderPointed = false;

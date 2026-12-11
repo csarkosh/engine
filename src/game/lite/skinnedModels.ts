@@ -41,10 +41,10 @@
  * (`elsewhere`) stays hidden whatever the bodies.
  */
 import {
-  acquireTexture, addToScene, attachVat, bakeVatMany, bakeVatSteps, disposeMeshGpu, getContainerMeshes, getGpuDevice, loadGltf, releaseTexture, removeFromScene, setMeshVisible,
-  setThinInstanceCount, setThinInstances,
-  type AssetContainer, type EngineContext, type Mesh, type PbrMaterialProps, type SceneContext, type SceneNode, type Texture2D, type VatHandle,
-  type LoadGltfOptions, type VatLayout, type VatTableOptions,
+  acquireTexture, addToScene, attachVat, bakeVatMany, bakeVatSteps, createVatBakeResults, disposeMeshGpu, getContainerMeshes, getGpuDevice, loadGltf, prepareVatMany,
+  releaseTexture, removeFromScene, setMeshVisible, setThinInstanceCount, setThinInstances,
+  type AnimationGroup, type AssetContainer, type EngineContext, type Mesh, type PbrMaterialProps, type PreparedVatBakeResult, type SceneContext, type SceneNode,
+  type Texture2D, type VatBakeResult, type VatBakeTarget, type VatHandle, type LoadGltfOptions, type VatLayout, type VatTableOptions,
 } from "@babylonjs/lite";
 import { glbEmissive } from "../glbParts.js";
 import { CLIP_FLOATS, SKIN_CLOCK_FOLD, type BakedClip } from "../skinInstances.js";
@@ -53,6 +53,9 @@ import { fetchRetried } from "../fetchRetry.js";
 import type { BakeTurns } from "../bakeTurns.js";
 import { modelLoadTold } from "../loadReport.js";
 import { MATRIX_BYTES } from "./listMeshes.js";
+import { KEPT_FOR_NEXT } from "../keptForNext.js";
+import { readyMarksNow } from "../readyMarks.js";
+import { keptModelFile } from "./forestModels.js";
 
 /** The clock every baked mesh's rows are read by, seconds, folded. */
 export type SkinClock = {
@@ -226,6 +229,113 @@ export function tableOptions(layout: VatLayout | undefined, clipBake?: (name: st
   return { ...(layout === undefined ? {} : { layout }), rowMix: true, frameRate: (name) => clipBake(name)?.fps };
 }
 
+/** Rows a second Lite bakes a clip at where it is told none (`VatTableOptions.frameRate`). */
+const LITE_CLIP_FPS = 60;
+
+/** The rows a second `table` bakes the clip `group` at, as Lite reads it. */
+function clipFps(group: AnimationGroup, table: VatTableOptions | undefined): number {
+  return table?.frameRate?.(group.name) ?? (group.frameRate || LITE_CLIP_FPS);
+}
+
+/** What a kept clip table is held under: the file, and each of its clips with the rows a second it is baked at. The layout is the upload's, not the table's. */
+export function clipTableKey(url: string, groups: readonly AnimationGroup[], table: VatTableOptions | undefined): string {
+  return `${url}|${groups.map((group) => `${group.name}@${clipFps(group, table)}`).join(",")}`;
+}
+
+/** Whether a kept table is the meshes' own: one a primitive, each of its bones. */
+function tableFits(kept: readonly PreparedVatBakeResult[], meshes: readonly Mesh[]): boolean {
+  return kept.length === meshes.length && kept.every((entry, i) => entry.boneCount === meshes[i]?.skeleton?.boneCount);
+}
+
+/** The bytes of a table's matrices, each array once (primitives that share them hold one). */
+export function preparedBytes(prepared: readonly PreparedVatBakeResult[]): number {
+  return [...new Set(prepared.map((entry) => entry.data))].reduce((sum, data) => sum + data.byteLength, 0);
+}
+
+/** Lite's `prepareVatMany`, told the rows a second of each clip: it reads them as `bakeVatMany` does, though its type names no third argument. */
+const prepareClips = prepareVatMany as (targets: readonly VatBakeTarget[], groups: readonly AnimationGroup[], table?: VatTableOptions) => PreparedVatBakeResult[];
+
+/**
+ * The meshes' clip table as matrices, a clip a step (what `bakeVatMany` uploads; `createVatBakeResults` uploads it the same), for a session
+ * after to upload as it is. Primitives whose matrices are the same hold one array. Null where Lite baked a clip at other rows a second than
+ * asked: the caller bakes as it always has.
+ */
+export function* preparedClipSteps(
+  targets: readonly VatBakeTarget[], groups: readonly AnimationGroup[], table: VatTableOptions | undefined, prepare = prepareClips,
+): Generator<number, PreparedVatBakeResult[] | null, void> {
+  const parts: PreparedVatBakeResult[][] = [];
+  for (const group of groups) {
+    const part = prepare(targets, [group], table);
+    if (part.some((entry) => entry.clips[group.name]?.fps !== clipFps(group, table))) return null;
+    parts.push(part);
+    yield parts.length;
+  }
+  return joinClips(targets.length, parts);
+}
+
+/** Clips prepared one at a time, joined into one table a primitive, clip after clip, with their rows where they landed. */
+export function joinClips(count: number, parts: readonly (readonly PreparedVatBakeResult[])[]): PreparedVatBakeResult[] {
+  const joined: PreparedVatBakeResult[] = [];
+  for (let i = 0; i < count; i++) {
+    const own = parts.map((part) => part[i] as PreparedVatBakeResult);
+    const boneCount = own[0]?.boneCount ?? 0;
+    const frameCount = Math.max(1, own.reduce((rows, part) => rows + part.frameCount, 0));
+    const data = new Float32Array(frameCount * boneCount * 16);
+    const clips: Record<string, { fromRow: number; frameCount: number; fps: number }> = {};
+    let row = 0;
+    for (const part of own) {
+      data.set(part.data, row * boneCount * 16);
+      for (const [name, clip] of Object.entries(part.clips)) clips[name] = { fromRow: row + clip.fromRow, frameCount: clip.frameCount, fps: clip.fps };
+      row += part.frameCount;
+    }
+    // A primitive whose matrices are an earlier one's holds that one's array.
+    const same = joined.find((other) => other.boneCount === boneCount && sameBits(other.data, data));
+    joined.push({ boneCount, frameCount, data: same?.data ?? data, clips });
+  }
+  return joined;
+}
+
+function sameBits(a: Float32Array, b: Float32Array): boolean {
+  if (a.length !== b.length) return false;
+  const x = new Uint32Array(a.buffer, a.byteOffset, a.length);
+  const y = new Uint32Array(b.buffer, b.byteOffset, b.length);
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+  return true;
+}
+
+/**
+ * The clip table from the keep (`keptForNext.ts`): the one a session before baked of this file's clips, uploaded as it
+ * is with nothing baked; else, where the game asked to keep for the next session, baked here as matrices a clip at a
+ * time (in `turns` where given), uploaded, and kept. Null where neither is so, or where Lite baked a clip at other rows
+ * a second than asked: the caller bakes as it always has.
+ */
+async function keptClipTable(
+  engine: EngineContext, url: string, meshes: readonly Mesh[], groups: readonly AnimationGroup[], table: VatTableOptions | undefined,
+  turns: BakeTurns | undefined, signal: AbortSignal,
+): Promise<VatBakeResult[] | null> {
+  const tableKey = clipTableKey(url, groups, table);
+  const keptTable = KEPT_FOR_NEXT.get<readonly PreparedVatBakeResult[]>("clipTable", null, tableKey);
+  if (keptTable !== undefined && tableFits(keptTable, meshes)) {
+    readyMarksNow().used("clipTables");
+    return createVatBakeResults(engine, keptTable, table);
+  }
+  if (!KEPT_FOR_NEXT.keeping()) return null;
+  const targets = meshes.map((mesh) => ({ mesh }));
+  const prepared = turns === undefined ? runSteps(preparedClipSteps(targets, groups, table)) : await turns.run(preparedClipSteps(targets, groups, table), signal);
+  if (prepared === null) return null;
+  const made = createVatBakeResults(engine, prepared, table);
+  KEPT_FOR_NEXT.put("clipTable", null, tableKey, prepared, preparedBytes(prepared));
+  return made;
+}
+
+/** Works a generator through at once, for a model with no turns to bake in. */
+function runSteps<T>(steps: Generator<unknown, T, void>): T {
+  for (;;) {
+    const step = steps.next();
+    if (step.done === true) return step.value;
+  }
+}
+
 /** The textures a loader's material reads. */
 function texturesOf(material: PbrMaterialProps): Texture2D[] {
   return [material.baseColorTexture, material.normalTexture, material.ormTexture, material.emissiveTexture, material.occlusionTexture].filter(
@@ -246,7 +356,7 @@ export function loadSkinnedModel(engine: EngineContext, scene: SceneContext, url
 async function makeSkinnedModel(
   engine: EngineContext, scene: SceneContext, url: string, options: SkinnedModelOptions, fetched: (bytes: number) => void,
 ): Promise<SkinnedModel> {
-  const file = await fetchRetried(url, options.signal, (response) => response.arrayBuffer());
+  const file = await keptModelFile(url, () => fetchRetried(url, options.signal, (response) => response.arrayBuffer()));
   fetched(file.byteLength);
   const emissive = glbEmissive(file);
   const container: AssetContainer = await loadGltf(engine, file, options.textures);
@@ -258,12 +368,14 @@ async function makeSkinnedModel(
     for (const mesh of meshes) disposeMeshGpu(mesh);
     throw new Error(`${url}: ${meshes.length} meshes and ${groups.length} clips, where a skinned model has both`);
   }
+  const unbaked = (error: unknown): never => {
+    for (const mesh of meshes) disposeMeshGpu(mesh);
+    throw error;
+  };
+  const kept = await keptClipTable(engine, url, meshes, groups, tableOptions(options.clipLayout, options.clipBake), options.bakeTurns, options.signal).catch(unbaked);
   const baked = options.bakeTurns === undefined
-    ? bakeVatMany(engine, meshes.map((mesh) => ({ mesh })), groups, tableOptions(options.clipLayout, options.clipBake))
-    : await options.bakeTurns.run(bakeVatSteps(engine, meshes.map((mesh) => ({ mesh })), groups, tableOptions(options.clipLayout, options.clipBake)), options.signal).catch((error: unknown) => {
-        for (const mesh of meshes) disposeMeshGpu(mesh);
-        throw error;
-      });
+    ? kept ?? bakeVatMany(engine, meshes.map((mesh) => ({ mesh })), groups, tableOptions(options.clipLayout, options.clipBake))
+    : kept ?? await options.bakeTurns.run(bakeVatSteps(engine, meshes.map((mesh) => ({ mesh })), groups, tableOptions(options.clipLayout, options.clipBake)), options.signal).catch(unbaked);
   const clips = new Map<string, BakedClip>();
   for (const [name, clip] of Object.entries(baked[0]?.clips ?? {})) {
     const group = groups.find((candidate) => candidate.name === name);

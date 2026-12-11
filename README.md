@@ -33,7 +33,7 @@ A release attaches a packed tarball. A game depends on that and not on the Git r
 the shipped files are in Git LFS and a git dependency would get pointers in place of them:
 
 ```json
-"@csarkosh/engine": "https://github.com/csarkosh/engine/releases/download/v0.2.66/csarkosh-engine-0.2.66.tgz"
+"@csarkosh/engine": "https://github.com/csarkosh/engine/releases/download/v0.2.69/csarkosh-engine-0.2.69.tgz"
 ```
 
 The game imports the engine's modules by path under the package name, for example
@@ -71,20 +71,26 @@ which the next session's forest and clutter take before their first lists, if th
 a few of the cells again and uses none of them if any differs. Late or missing, the scenery costs only its saving.
 
 `PageHost.keepForNext(true)`, asked as a session starts, keeps for the next session at the address what this one makes
-that the next would make again the same way: the far trees' billboard pictures and the rocks' cuts, the CPU's copy,
-about 20 MiB (`src/game/keptForNext.ts`). The next session makes its cards from the pictures with no bake, and takes
-the cuts as they are. It returns false, and nothing is kept, off a session's address, on a touch device, for a
-follower or for a visitor who cannot play; nothing is kept on the low tier; one tier is held at a time. A session
-that starts stops the keeping (it asks again for the one after); what was kept goes once the session that took it is
-ready (a late ready of the session that kept it lets nothing go), and at `keepForNext(false)`, `nextWorld(null)`, the
-landing page and a visitor turned away.
+that the next would make again the same way, the CPU's copy (`src/game/keptForNext.ts`): the skinned models' clip tables,
+the far trees' billboard pictures, the rocks' cuts and the model files. The next session uploads the tables as they are,
+makes its cards from the pictures with no bake, uses the cuts as they are, and reads the files from the page in place of
+the browser's cache. It returns false, and nothing is kept, off a session's address, for a follower, for a visitor who
+cannot play, and on a device that says it has under 4 GB (`navigator.deviceMemory`; one that says nothing is granted).
+What is held is at most 160 MiB on the low tier or a touch device and 320 MiB elsewhere; over it the clip tables are
+kept first, then the pictures, the cuts and the files, and what does not fit is not kept. The pictures and the cuts are
+held one tier at a time. A session that starts stops the keeping (it asks again for the one after); what was kept goes
+once the session that used it is ready (a late ready of the session that kept it lets nothing go), and at
+`keepForNext(false)`, `nextWorld(null)`, the landing page and a visitor turned away. A session's `ready` row says what it
+used: `keptHits` (how many things), `keptMB` (their MiB) and, where it used none or the budget turned some away,
+`keptOff` (`unasked`, `refused`, `memory`, `dropped`, `budget`, `empty` or `missed`); `__engineReady()` has the same
+as `kept`.
 
 `globalThis.__engineReady()` reads, for the session started last, when each step of its wait for its world first came
 (`performance.now()`: `clipmapBuilt`, `skyHeld`, `loopStarted`, `forestReady`, `clutterReady`, `cliffsReady`,
 `sideReady`, `forestDrawn`, `clutterDrawn` (their first lists round the start in a frame drawn, which a session's
 `ready` waits for), `sceneryReady`, `drawnSettled`, `firstSynced`, `drained`, `gate`, `ready`), how many frames the settling
 looked at and what kept them waiting (`settle`), and which of what was made ahead it used (`ahead`: `forestBands`,
-`forestBandsRejected`, `clutter`, `impostors`, `rockCuts`, `groundWorker`) (`src/game/readyMarks.ts`). Nothing of it is
+`forestBandsRejected`, `clutter`, `impostors`, `rockCuts`, `clipTables`, `modelFiles`, `groundWorker`) (`src/game/readyMarks.ts`). Nothing of it is
 logged or sent. The ground's images (`decodeGroundLayer`, a game's own among them) are decoded on one worker for the
 page, any number in flight, and on the page where it cannot (`src/game/groundDecode.ts`).
 
@@ -148,7 +154,7 @@ A game's server is a package of the engine's, released as a second tarball besid
 that running a server needs none of the engine's 116 MB of game files:
 
 ```json
-"@csarkosh/engine-server": "https://github.com/csarkosh/engine/releases/download/v0.2.66/csarkosh-engine-server-0.2.66.tgz"
+"@csarkosh/engine-server": "https://github.com/csarkosh/engine/releases/download/v0.2.69/csarkosh-engine-server-0.2.69.tgz"
 ```
 
 It holds compiled JavaScript and is told which game it serves by the game's own `game.json`. A game's

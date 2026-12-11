@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sharedFirst, tableOptions } from "../../../src/game/lite/skinnedModels.js";
+import { clipTableKey, joinClips, preparedBytes, preparedClipSteps, sharedFirst, tableOptions } from "../../../src/game/lite/skinnedModels.js";
 import { sourceText } from "../../helpers/source.js";
 
 const src = sourceText("game/lite/skinnedModels.ts");
@@ -97,5 +97,62 @@ describe("a primitive with bodies of its own", () => {
     // No primitive is taken to be the first by its place in the file.
     expect(src).not.toContain("handles[0]");
     expect(src).not.toContain("meshes[0] as Mesh");
+  });
+});
+
+describe("a skinned model's clip table, kept as matrices", () => {
+  const clip = (name: string, fps: number, frames: number, bones: number, fill: number): PreparedClip => ({
+    boneCount: bones, frameCount: frames, data: new Float32Array(frames * bones * 16).fill(fill), clips: { [name]: { fromRow: 0, frameCount: frames, fps } },
+  });
+  type PreparedClip = { boneCount: number; frameCount: number; data: Float32Array; clips: Record<string, { fromRow: number; frameCount: number; fps: number }> };
+  const groups = [{ name: "walk", duration: 1, frameRate: 60 }, { name: "idle", duration: 2 }] as never[];
+
+  it("is read from the keep before any bake, and baked as it always was where the keep has none", () => {
+    expect(src).toContain("const kept = await keptClipTable(engine, url, meshes, groups, tableOptions(options.clipLayout, options.clipBake), options.bakeTurns, options.signal).catch(unbaked);");
+    expect(src).toContain("    ? kept ?? bakeVatMany(");
+    expect(src).toContain("    : kept ?? await options.bakeTurns.run(bakeVatSteps(");
+    expect(src).toContain("  if (!KEPT_FOR_NEXT.keeping()) return null;");
+  });
+
+  it("is held under the file and each clip's rows a second, as the bake reads them", () => {
+    const table = { layout: "rigid" as const, rowMix: true, frameRate: (name: string) => (name === "walk" ? 30 : undefined) };
+    expect(clipTableKey("people/a.glb", groups, table)).toBe("people/a.glb|walk@30,idle@60");
+    expect(clipTableKey("people/a.glb", groups, undefined)).toBe("people/a.glb|walk@60,idle@60");
+  });
+
+  it("is baked a clip a step, joined clip after clip, and a primitive with the same matrices holds the same array", () => {
+    const asked: string[] = [];
+    const prepare = (targets: readonly unknown[], only: readonly { name: string }[]): PreparedClip[] => {
+      const name = (only[0] as { name: string }).name;
+      asked.push(name);
+      const fill = name === "walk" ? 1 : 2;
+      return targets.map(() => clip(name, 60, name === "walk" ? 3 : 5, 2, fill));
+    };
+    const steps = preparedClipSteps([{}, {}] as never[], groups, undefined, prepare as never);
+    expect(steps.next()).toEqual({ done: false, value: 1 });
+    expect(asked).toEqual(["walk"]);
+    expect(steps.next()).toEqual({ done: false, value: 2 });
+    const last = steps.next();
+    expect(last.done).toBe(true);
+    const joined = last.value as PreparedClip[];
+    expect(joined).toHaveLength(2);
+    expect(joined[0]?.frameCount).toBe(8);
+    expect(joined[0]?.clips).toEqual({ walk: { fromRow: 0, frameCount: 3, fps: 60 }, idle: { fromRow: 3, frameCount: 5, fps: 60 } });
+    expect(joined[0]?.data[3 * 2 * 16 - 1]).toBe(1);
+    expect(joined[0]?.data[3 * 2 * 16]).toBe(2);
+    expect(joined[1]?.data).toBe(joined[0]?.data);
+    expect(preparedBytes(joined as never)).toBe(8 * 2 * 16 * 4);
+  });
+
+  it("is baked as it always was where a clip came back at other rows a second than asked", () => {
+    const prepare = (targets: readonly unknown[], only: readonly { name: string }[]): PreparedClip[] => targets.map(() => clip((only[0] as { name: string }).name, 60, 2, 1, 0));
+    const steps = preparedClipSteps([{}] as never[], groups, { frameRate: () => 30 }, prepare as never);
+    expect(steps.next()).toEqual({ done: true, value: null });
+  });
+
+  it("keeps apart primitives whose matrices differ", () => {
+    const joined = joinClips(2, [[clip("walk", 60, 1, 1, 1), clip("walk", 60, 1, 1, 3)]] as never);
+    expect(joined[0]?.data).not.toBe(joined[1]?.data);
+    expect(preparedBytes(joined)).toBe(2 * 16 * 4);
   });
 });
