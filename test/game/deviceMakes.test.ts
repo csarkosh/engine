@@ -158,4 +158,26 @@ describe("what a device is asked to make", () => {
     // And the devices still answer by their own calls.
     expect(b.ran).toEqual(["module y"]);
   });
+
+  it("never stands twice on one device: a count that begins on a device another wears removes that one first", () => {
+    // A device kept from one session's renderer for the next (`keptDevice.ts`) is counted by the second's.
+    const { device, ran } = fakeDevice();
+    const first = createDeviceMakes();
+    const second = createDeviceMakes();
+    first.count(device);
+    second.count(device);
+    device.createShaderModule({ code: "x" } as never);
+    expect(first.total.modules).toBe(0);
+    expect(second.total.modules).toBe(1);
+    expect(ran).toEqual(["module x"]);
+    // The first's stop is its own: it removes nothing of the second's.
+    first.stop();
+    device.createShaderModule({ code: "y" } as never);
+    expect(second.total.modules).toBe(2);
+    second.stop();
+    expect(Object.keys(device)).toEqual([]);
+    device.createShaderModule({ code: "z" } as never);
+    expect(second.total.modules).toBe(2);
+    expect(ran).toEqual(["module x", "module y", "module z"]);
+  });
 });

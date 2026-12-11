@@ -79,16 +79,27 @@ export type DeviceHeld = {
   count(device: HeldDevice): void;
   /** Takes the count off the device. What it made keeps its own `destroy` stood on it, which then counts for nobody. */
   stop(): void;
+  /** Whether a device was ever counted: `counts` then go on falling as what it made is let go of, after `stop` too. */
+  readonly counted: boolean;
 };
+
+/**
+ * The count that wears each device now, by its function that removes it: a device kept for the next session's
+ * renderer (`keptDevice.ts`) is counted by the second's, and a count that begins on a device another wears removes that
+ * one first, so two never stand on one device. What the first made keeps its own `destroy`, counted by the first.
+ */
+const WORN = new WeakMap<object, () => void>();
 
 export function createDeviceHeld(): DeviceHeld {
   const counts: HeldCounts = { buffers: 0, bufferBytes: 0, textures: 0, textureBytes: 0 };
   let counted: HeldDevice | null = null;
+  let ever = false;
   const off = (): void => {
     if (counted === null) return;
     const own = counted as unknown as Record<string, unknown>;
     delete own.createBuffer;
     delete own.createTexture;
+    if (WORN.get(counted) === off) WORN.delete(counted);
     counted = null;
   };
   // One function a kind, stood on each thing made: it takes itself off, so the thing's own `destroy` runs, once.
@@ -108,7 +119,10 @@ export function createDeviceHeld(): DeviceHeld {
     counts,
     count(device) {
       off();
+      WORN.get(device)?.();
       counted = device;
+      ever = true;
+      WORN.set(device, off);
       const own = device as unknown as Record<string, (descriptor: never) => unknown>;
       // The device's own calls, found through its prototype: the functions stood here are taken off again by `stop`.
       const createBuffer = own.createBuffer as (descriptor: never) => unknown;
@@ -130,5 +144,8 @@ export function createDeviceHeld(): DeviceHeld {
       };
     },
     stop: off,
+    get counted() {
+      return ever;
+    },
   };
 }

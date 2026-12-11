@@ -35,6 +35,13 @@ export type Makes = { modules: number; pipelines: number; pipelinesAsync: number
 
 const NAMES = ["createShaderModule", "createRenderPipeline", "createRenderPipelineAsync", "createComputePipeline", "createComputePipelineAsync"] as const;
 
+/**
+ * The count that wears each device now, by its function that removes it: a device kept from one session's renderer
+ * for the next (`keptDevice.ts`) is counted by the second's, and a count that never stopped would otherwise be
+ * worn under it, the two counting every call. A count that begins on a device another wears removes that one first.
+ */
+const WORN = new WeakMap<object, () => void>();
+
 export type DeviceMakes = {
   /** Everything asked for since the count began. */
   readonly total: Readonly<Makes>;
@@ -76,6 +83,7 @@ export function createDeviceMakes(now: () => number = () => performance.now()): 
     if (counted === null) return;
     const own = counted as unknown as Record<string, unknown>;
     for (const name of NAMES) delete own[name];
+    if (WORN.get(counted) === off) WORN.delete(counted);
     counted = null;
   };
   return {
@@ -95,7 +103,9 @@ export function createDeviceMakes(now: () => number = () => performance.now()): 
     },
     count(device) {
       off();
+      WORN.get(device)?.();
       counted = device;
+      WORN.set(device, off);
       const own = device as unknown as Record<string, (descriptor: never) => unknown>;
       for (const name of NAMES) {
         // The device's own call, found through its prototype: the function stood here is taken off again by `stop`.

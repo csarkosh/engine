@@ -90,6 +90,7 @@ export function createSkinClock(engine: EngineContext): SkinClock {
   let seconds = 0;
   let folds = 0;
   let sent = Number.NaN;
+  let gone = false;
   return {
     get seconds() {
       return seconds;
@@ -118,7 +119,11 @@ export function createSkinClock(engine: EngineContext): SkinClock {
       vat.settingsBuffer = buffer;
       own.destroy();
     },
+    // Once: on a device kept for the next session (`keptDevice.ts`) the buffer is the renderer's to let go of, and
+    // every renderer makes its own clock.
     dispose() {
+      if (gone) return;
+      gone = true;
       buffer.destroy();
     },
   };

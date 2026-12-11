@@ -204,7 +204,18 @@ export function readPictureSmall(canvas: unknown, make: () => unknown): PictureR
  */
 export function hearErrorScopes(device: unknown, hear: (error: unknown) => void): () => void {
   const own = device as Record<string, unknown>;
+  // One hearing a device: a device kept for the next session's renderer (`keptDevice.ts`) is heard by the second's, and
+  // one still standing from the first is removed before, so an error is never heard twice.
+  SCOPES_HEARD.get(own)?.();
   const pop = own.popErrorScope as (this: unknown) => Promise<unknown>;
+  let on = true;
+  const stop = (): void => {
+    if (!on) return;
+    on = false;
+    delete own.popErrorScope;
+    if (SCOPES_HEARD.get(own) === stop) SCOPES_HEARD.delete(own);
+  };
+  SCOPES_HEARD.set(own, stop);
   own.popErrorScope = (): Promise<unknown> => {
     const popped = pop.call(device);
     popped.then(
@@ -215,8 +226,11 @@ export function hearErrorScopes(device: unknown, hear: (error: unknown) => void)
     );
     return popped;
   };
-  return () => void delete own.popErrorScope;
+  return stop;
 }
+
+/** The hearing that stands on each device now, by its function that removes it (`hearErrorScopes`). */
+const SCOPES_HEARD = new WeakMap<object, () => void>();
 
 /** What a renderer knows of itself when a row is made; read then, kept by no frame. */
 export type RendererFacts = {

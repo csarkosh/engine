@@ -117,4 +117,30 @@ describe("what a device holds", () => {
     second.device.createBuffer({ size: 7 });
     expect(held.counts.bufferBytes).toBe(7);
   });
+
+  it("never stands twice on one device, and goes on counting what it made after another counted the device", () => {
+    // A device kept from one session's renderer for the next (`keptDevice.ts`) is counted by the second's.
+    const { device } = fakeDevice();
+    const first = createDeviceHeld();
+    const second = createDeviceHeld();
+    expect(first.counted).toBe(false);
+    first.count(device);
+    const leaked = device.createBuffer({ size: 5 });
+    const freed = device.createBuffer({ size: 3 });
+    second.count(device);
+    expect(first.counted).toBe(true);
+    device.createBuffer({ size: 7 });
+    expect(first.counts.bufferBytes).toBe(8);
+    expect(second.counts.bufferBytes).toBe(7);
+    // The first's stop leaves the second's count on the device.
+    first.stop();
+    device.createBuffer({ size: 11 });
+    expect(second.counts.bufferBytes).toBe(18);
+    // What the first made is still its own to count as it goes: what is left is what it never let go of.
+    freed.destroy();
+    expect(first.counts).toEqual({ buffers: 1, bufferBytes: 5, textures: 0, textureBytes: 0 });
+    expect(leaked.size).toBe(5);
+    second.stop();
+    expect(Object.keys(device)).toEqual([]);
+  });
 });
