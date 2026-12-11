@@ -28,7 +28,7 @@ import { sceneLine, startWorldPrep, worldPrepLine, type WorldPrep, type WorldPre
 import { askedTier, createWorldAhead, type WorldMadeFrom } from "./game/worldAhead.js";
 import { KEPT_FOR_NEXT, keepRefusal, keptRow } from "./game/keptForNext.js";
 import { KEPT_DEVICE, deviceKeptRow } from "./game/keptDevice.js";
-import { readyMarksNow, settleRow } from "./game/readyMarks.js";
+import { readyMarksNow, settleRow, stallRow } from "./game/readyMarks.js";
 import type { PatchWork } from "./game/patchWork.js";
 import type { RingWork } from "./game/ringWork.js";
 import type { ClutterWork } from "./game/clutterWork.js";
@@ -1485,6 +1485,8 @@ export function startShell<
           // settling, the pipelines made (`readyMarks.ts`); and whether it started on the device the one before kept (`keptDevice.ts`).
           ...settleRow(readyMarksNow().read(), launchedAt),
           ...deviceKeptRow(KEPT_DEVICE.used()),
+          // And what a stall before it was made of: the pipelines' making and the main thread's blocks (`readyMarks.ts`).
+          ...stallRow(readyMarksNow().read(), launchedAt),
         }, gameHook(() => opening?.told?.())));
       },
       () => undefined,

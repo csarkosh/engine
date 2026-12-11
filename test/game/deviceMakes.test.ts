@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createDeviceMakes, type MakesDevice } from "../../src/game/deviceMakes.js";
+import { COMPILE_LABEL_MAX, compileLabel, createDeviceMakes, type MakesDevice } from "../../src/game/deviceMakes.js";
 
 /** A device as the count meets one: its calls on a prototype, as a browser's are, each saying it ran. */
 function fakeDevice(): { device: MakesDevice; ran: string[]; settle: (() => void)[] } {
@@ -179,5 +179,38 @@ describe("what a device is asked to make", () => {
     device.createShaderModule({ code: "z" } as never);
     expect(second.total.modules).toBe(2);
     expect(ran).toEqual(["module x", "module y", "module z"]);
+  });
+
+  it("times each pipeline from its ask to its answer, and names the last to come back", async () => {
+    const { device, settle } = fakeDevice();
+    let now = 100;
+    const makes = createDeviceMakes(() => now);
+    makes.count(device);
+    expect(makes.compile).toEqual({ sumMs: 0, maxMs: 0, last: null, lastAt: null });
+    void device.createRenderPipelineAsync({ label: "pbr opaque" } as never);
+    now = 110;
+    void device.createComputePipelineAsync({} as never);
+    // A shader module is no pipeline.
+    device.createShaderModule({ code: "x" } as never);
+    now = 400;
+    settle[1]?.();
+    await turn();
+    expect(makes.compile).toEqual({ sumMs: 290, maxMs: 290, last: "compute", lastAt: 400 });
+    now = 600;
+    settle[0]?.();
+    await turn();
+    expect(makes.compile).toEqual({ sumMs: 790, maxMs: 500, last: "pbr opaque", lastAt: 600 });
+    // One made while the caller waits: from the call to its return, which this fake makes at once.
+    device.createRenderPipeline({ label: "sky" } as never);
+    expect(makes.compile).toEqual({ sumMs: 790, maxMs: 500, last: "sky", lastAt: 600 });
+  });
+
+  it("names a pipeline by its label, else its kind, at most 40 characters", () => {
+    expect(compileLabel({ label: "rain splash" }, "render")).toBe("rain splash");
+    expect(compileLabel({ label: "" }, "render")).toBe("render");
+    expect(compileLabel({}, "compute")).toBe("compute");
+    expect(compileLabel(undefined, "compute")).toBe("compute");
+    expect(compileLabel({ label: "x".repeat(60) }, "render")).toBe("x".repeat(COMPILE_LABEL_MAX));
+    expect(COMPILE_LABEL_MAX).toBe(40);
   });
 });

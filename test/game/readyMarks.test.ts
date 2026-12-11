@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Makes } from "../../src/game/deviceMakes.js";
-import { READY_MARKS, beginReadyMarks, createReadyMarks, readyMarksNow, settleRow, settleWaitOf, type ReadyRecord } from "../../src/game/readyMarks.js";
+import { READY_MARKS, beginReadyMarks, createReadyMarks, readyMarksNow, settleRow, settleWaitOf, stallRow, type ReadyRecord } from "../../src/game/readyMarks.js";
+import type { BlockSummary, BlockWatch } from "../../src/game/mainBlocks.js";
+import type { CompileTimes } from "../../src/game/deviceMakes.js";
 import { sourceText } from "../helpers/source.js";
 
 const page = globalThis as { __engineReady?: () => ReadyRecord };
@@ -136,7 +138,72 @@ describe("when each step of a session's wait for its world came", () => {
   });
 
   it("is counted by each renderer of the session, and read on the ready row", () => {
-    expect(sourceText("game/lite/renderer.ts")).toContain("  const readyMarks = readyMarksNow();\n  // The pipelines this renderer makes, for the session's `compiles`.\n  readyMarks.countCompiles(() => makes.made);");
-    expect(sourceText("game/readyMarks.ts")).toContain("current = createReadyMarks(++sessions, now, () => KEPT_FOR_NEXT.used(), () => KEPT_DEVICE.used());");
+    expect(sourceText("game/lite/renderer.ts")).toContain("  const readyMarks = readyMarksNow();\n  // The pipelines this renderer makes, for the session's `compiles`, and how long each took, for its `stall`.\n  readyMarks.countCompiles(() => makes.made, () => makes.compile);");
+    expect(sourceText("game/readyMarks.ts")).toContain("current = createReadyMarks(++sessions, now, () => KEPT_FOR_NEXT.used(), () => KEPT_DEVICE.used(), blocks());");
+  });
+
+  it("says what a stall was made of: the pipelines' times over every renderer, the last of all, and the main thread's blocks", () => {
+    let clock = 1000;
+    const windows: [number | null, number | null][] = [];
+    let stops = 0;
+    const blocks: BlockWatch = {
+      by: "longtask",
+      read(from, to): BlockSummary {
+        windows.push([from, to]);
+        return { blockMs: 900, blockMaxMs: 400, settleBlockMs: 600, blockBy: "longtask" };
+      },
+      stop: () => void stops++,
+    };
+    const marks = createReadyMarks(1, () => clock, undefined, undefined, blocks);
+    const first: CompileTimes = { sumMs: 300.4, maxMs: 120, last: "sky", lastAt: 5000 };
+    const second: CompileTimes = { sumMs: 1000, maxMs: 450.6, last: "pbr opaque thin", lastAt: 8500.2 };
+    marks.countCompiles(() => 3, () => first);
+    marks.countCompiles(() => 9, () => second);
+    // Neither mark yet: no window.
+    expect(marks.read().stall).toEqual({
+      compileMs: 1300, compileMaxMs: 451, compileLast: "pbr opaque thin", compileLastMs: 7500, blockMs: 900, blockMaxMs: 400, settleBlockMs: 600, blockBy: "longtask",
+    });
+    expect(windows.at(-1)).toEqual([null, null]);
+    clock = 7400;
+    marks.mark("sceneryReady");
+    marks.read();
+    expect(windows.at(-1)).toEqual([7400, Infinity]);
+    clock = 9100;
+    marks.mark("drawnSettled");
+    marks.read();
+    expect(windows.at(-1)).toEqual([7400, 9100]);
+    // The watch stops at the ready, once.
+    expect(stops).toBe(0);
+    marks.mark("ready");
+    marks.mark("ready");
+    expect(stops).toBe(1);
+    // On the ready row, the last pipeline's time is from the launch.
+    expect(stallRow(marks.read(), 940)).toEqual({
+      compileMs: 1300, compileMaxMs: 451, compileLast: "pbr opaque thin", compileLastMs: 7560, blockMs: 900, blockMaxMs: 400, settleBlockMs: 600, blockBy: "longtask",
+    });
+  });
+
+  it("leaves out the last pipeline where none came, and says no blocks with no watch", () => {
+    const marks = createReadyMarks(1, () => 0);
+    marks.countCompiles(() => 0, () => ({ sumMs: 0, maxMs: 0, last: null, lastAt: null }));
+    expect(marks.read().stall).toEqual({ compileMs: 0, compileMaxMs: 0, blockMs: 0, blockMaxMs: 0, settleBlockMs: 0, blockBy: "frames" });
+    expect(stallRow(marks.read(), 0)).not.toHaveProperty("compileLastMs");
+  });
+
+  it("watches the main thread one session at a time: a record begun stops the one before", () => {
+    let stopped = 0;
+    const watch = (): BlockWatch => ({ by: "frames", read: () => ({ blockMs: 0, blockMaxMs: 0, settleBlockMs: 0, blockBy: "frames" }), stop: () => void stopped++ });
+    const first = beginReadyMarks(() => 0, watch);
+    expect(stopped).toBe(0);
+    beginReadyMarks(() => 0, watch);
+    expect(stopped).toBe(1);
+    // A session that goes before its ready stops its own.
+    first.stop();
+    expect(stopped).toBe(2);
+  });
+
+  it("is started at the launch, stopped as the session goes, and read on the ready row", () => {
+    expect(sourceText("app.ts")).toContain("  const readyMarks = beginReadyMarks();\n  // Its watch on the page's main thread stops at its ready, or here as the session goes before it.\n  made(() => readyMarks.stop());");
+    expect(sourceText("shell.ts")).toContain("          ...stallRow(readyMarksNow().read(), launchedAt),");
   });
 });

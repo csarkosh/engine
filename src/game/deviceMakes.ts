@@ -42,9 +42,28 @@ const NAMES = ["createShaderModule", "createRenderPipeline", "createRenderPipeli
  */
 const WORN = new WeakMap<object, () => void>();
 
+/**
+ * How long the pipelines took, each from its ask to its answer (a pipeline made while the caller waits, from the call to
+ * its return; one asked for off the page's thread, from the ask to the promise's resolving): their sum, the longest,
+ * and the last to come back, by its descriptor's `label` (else its kind, `render` or `compute`), cut to 40 characters,
+ * with when it came (the count's clock). Null while none has.
+ */
+export type CompileTimes = { sumMs: number; maxMs: number; last: string | null; lastAt: number | null };
+
+/** Most characters of a pipeline's name kept (`CompileTimes.last`). */
+export const COMPILE_LABEL_MAX = 40;
+
+/** The name a pipeline is kept under: its descriptor's label, else its kind; at most `COMPILE_LABEL_MAX` characters. */
+export function compileLabel(descriptor: unknown, kind: "render" | "compute"): string {
+  const label = (descriptor as { label?: unknown } | null | undefined)?.label;
+  return (typeof label === "string" && label.length > 0 ? label : kind).slice(0, COMPILE_LABEL_MAX);
+}
+
 export type DeviceMakes = {
   /** Everything asked for since the count began. */
   readonly total: Readonly<Makes>;
+  /** How long the pipelines made took (`CompileTimes`). */
+  readonly compile: Readonly<CompileTimes>;
   /** Pipelines asked for off the page's thread that have not come back yet. */
   readonly pending: number;
   /** Pipelines made: those made while the caller waited, and those asked for off the page's thread that came back made. */
@@ -70,6 +89,16 @@ export type DeviceMakes = {
 /** `now` is the clock the making is timed by, in milliseconds. */
 export function createDeviceMakes(now: () => number = () => performance.now()): DeviceMakes {
   const total: Makes = { modules: 0, pipelines: 0, pipelinesAsync: 0 };
+  const compile: CompileTimes = { sumMs: 0, maxMs: 0, last: null, lastAt: null };
+  /** A pipeline back: its time from `from`, named by its descriptor. Never throws into the caller. */
+  const timed = (from: number, descriptor: unknown, kind: "render" | "compute"): void => {
+    const at = now();
+    const took = at - from;
+    compile.sumMs += took;
+    if (took > compile.maxMs) compile.maxMs = took;
+    compile.last = compileLabel(descriptor, kind);
+    compile.lastAt = at;
+  };
   const heard = new Set<(made: number) => void>();
   /** Whether anything was asked for since the last `frameEnd`. */
   let asked = false;
@@ -88,6 +117,7 @@ export function createDeviceMakes(now: () => number = () => performance.now()): 
   };
   return {
     total,
+    compile,
     get pending() {
       return pending;
     },
@@ -123,6 +153,7 @@ export function createDeviceMakes(now: () => number = () => performance.now()): 
             // Timed only with nothing out: a pipeline out already has the time counted.
             if (pending === 0) busyMs += now() - from;
             made++;
+            timed(from, descriptor, name === "createRenderPipeline" ? "render" : "compute");
             return answer;
           }
           total.pipelinesAsync++;
@@ -140,6 +171,7 @@ export function createDeviceMakes(now: () => number = () => performance.now()): 
           answer.then(
             () => {
               made++;
+              timed(from, descriptor, name === "createRenderPipelineAsync" ? "render" : "compute");
               back();
             },
             back,

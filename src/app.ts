@@ -276,6 +276,8 @@ function buildGame<
   // This session's record of its wait for the world (`readyMarks.ts`), begun before its first renderer is made: that
   // renderer, and any made after it in the session, marks into it.
   const readyMarks = beginReadyMarks();
+  // Its watch on the page's main thread stops at its ready, or here as the session goes before it.
+  made(() => readyMarks.stop());
   // The renderer and its canvas are replaced when the tier changes mid-session
   // (`applyTier`); everything reads them through these bindings when it runs.
   let canvas = firstCanvas;

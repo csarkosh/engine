@@ -14,7 +14,8 @@
  * that goes to its own session's record, which nothing reads. A page reads it as
  * `globalThis.__engineReady()`, a copy. Nothing is written to the console, and nothing of it is sent.
  */
-import type { Makes } from "./deviceMakes.js";
+import type { CompileTimes, Makes } from "./deviceMakes.js";
+import { watchBlocks, type BlockBy, type BlockWatch } from "./mainBlocks.js";
 import { KEPT_FOR_NEXT, type KeptUsed } from "./keptForNext.js";
 import { KEPT_DEVICE, type DeviceKeptUsed } from "./keptDevice.js";
 
@@ -70,6 +71,25 @@ export type ReadyRecord = {
   compiles: number;
   /** Whether it started on the device the session before let go of, and why not, with what that carried (`keptDevice.ts`). */
   device: DeviceKeptUsed;
+  /** What a stall before its ready was made of (`ReadyStall`). */
+  stall: ReadyStall;
+};
+
+/**
+ * What a stall before a session's ready was made of, ms: its pipelines' making, each from its ask to its answer (the sum,
+ * the longest, the last to come back by its label and when, ms from the record's start; those two left out where none
+ * came), and the page's main thread blocked 50 ms or more at a time from its start to its ready (`mainBlocks.ts`: the
+ * sum, the longest, the sum between `sceneryReady` and `drawnSettled`, and whether long tasks or frames measured it).
+ */
+export type ReadyStall = {
+  compileMs: number;
+  compileMaxMs: number;
+  compileLast?: string;
+  compileLastMs?: number;
+  blockMs: number;
+  blockMaxMs: number;
+  settleBlockMs: number;
+  blockBy: BlockBy;
 };
 
 export type ReadyMarks = {
@@ -79,8 +99,13 @@ export type ReadyMarks = {
   settleTry(wait: SettleWait | null): void;
   /** The session used something of `kind` made ahead of it. */
   used(kind: AheadKind): void;
-  /** A renderer of the session counts its pipelines by `made`: the record's `compiles` sums every one handed. */
-  countCompiles(made: () => number): void;
+  /**
+   * A renderer of the session counts its pipelines by `made`, and times them by `compile`: the record's `compiles` sums
+   * every one handed, and its `stall` sums their times, the longest of all and the last of all.
+   */
+  countCompiles(made: () => number, compile?: () => Readonly<CompileTimes>): void;
+  /** Stops watching the page's main thread (at the session's ready, or as it goes): what was heard stays to read. */
+  stop(): void;
   /** A copy of the record. */
   read(): ReadyRecord;
 };
@@ -100,8 +125,13 @@ const NOTHING_USED: KeptUsed = { hits: 0, bytes: 0, off: null };
 /** No kept device. */
 const NO_DEVICE: DeviceKeptUsed = { kept: false, off: null, maps: 0, mapsBytes: 0, leftover: null };
 
-/** A record for one session, by the clock `now`; `kept` reads what it used from the keep, `device` what it had of a kept device. */
-export function createReadyMarks(session: number, now: () => number, kept: () => KeptUsed = () => NOTHING_USED, device: () => DeviceKeptUsed = () => NO_DEVICE): ReadyMarks {
+/**
+ * A record for one session, by the clock `now`; `kept` reads what it used from the keep, `device` what it had of a kept
+ * device, `blocks` is the watch on the page's main thread (none: no blocks, by frames). The watch stops at `ready`.
+ */
+export function createReadyMarks(
+  session: number, now: () => number, kept: () => KeptUsed = () => NOTHING_USED, device: () => DeviceKeptUsed = () => NO_DEVICE, blocks: BlockWatch | null = null,
+): ReadyMarks {
   const began = now();
   const marks = Object.fromEntries(READY_MARKS.map((name) => [name, null])) as Record<ReadyMark, number | null>;
   const waits: Record<SettleWait, number> = { modules: 0, pipelines: 0, makes: 0 };
@@ -109,9 +139,35 @@ export function createReadyMarks(session: number, now: () => number, kept: () =>
   let tries = 0;
   let last: SettleWait | null = null;
   const compiled: (() => number)[] = [];
+  const timings: (() => Readonly<CompileTimes>)[] = [];
+  const stall = (): ReadyStall => {
+    let sum = 0;
+    let max = 0;
+    let last: string | null = null;
+    let lastAt: number | null = null;
+    for (const read of timings) {
+      const times = read();
+      sum += times.sumMs;
+      if (times.maxMs > max) max = times.maxMs;
+      if (times.lastAt !== null && (lastAt === null || times.lastAt >= lastAt)) {
+        lastAt = times.lastAt;
+        last = times.last;
+      }
+    }
+    const scenery = marks.sceneryReady;
+    const watched = blocks?.read(scenery, scenery === null ? null : (marks.drawnSettled ?? Infinity)) ?? { blockMs: 0, blockMaxMs: 0, settleBlockMs: 0, blockBy: "frames" as const };
+    return {
+      compileMs: Math.round(sum),
+      compileMaxMs: Math.round(max),
+      ...(last === null || lastAt === null ? {} : { compileLast: last, compileLastMs: Math.round(lastAt - began) }),
+      ...watched,
+    };
+  };
   return {
     mark(name) {
-      if (marks[name] === null) marks[name] = now();
+      if (marks[name] !== null) return;
+      marks[name] = now();
+      if (name === "ready") blocks?.stop();
     },
     settleTry(wait) {
       tries++;
@@ -122,12 +178,16 @@ export function createReadyMarks(session: number, now: () => number, kept: () =>
     used(kind) {
       ahead[kind] = true;
     },
-    countCompiles(made) {
+    countCompiles(made, compile) {
       compiled.push(made);
+      if (compile !== undefined) timings.push(compile);
+    },
+    stop() {
+      blocks?.stop();
     },
     read: () => ({
       session, began, marks: { ...marks }, settle: { tries, waits: { ...waits }, last }, ahead: { ...ahead }, kept: { ...kept() },
-      compiles: compiled.reduce((sum, made) => sum + made(), 0), device: device(),
+      compiles: compiled.reduce((sum, made) => sum + made(), 0), device: device(), stall: stall(),
     }),
   };
 }
@@ -138,6 +198,7 @@ const NO_MARKS: ReadyMarks = {
   settleTry: () => undefined,
   used: () => undefined,
   countCompiles: () => undefined,
+  stop: () => undefined,
   read: () => createReadyMarks(0, () => 0).read(),
 };
 
@@ -145,8 +206,10 @@ let sessions = 0;
 let current: ReadyMarks = NO_MARKS;
 
 /** Begins a session's record, the page's from now on, and lets the page read it (`globalThis.__engineReady`). */
-export function beginReadyMarks(now: () => number = () => performance.now()): ReadyMarks {
-  current = createReadyMarks(++sessions, now, () => KEPT_FOR_NEXT.used(), () => KEPT_DEVICE.used());
+export function beginReadyMarks(now: () => number = () => performance.now(), blocks: () => BlockWatch | null = () => watchBlocks()): ReadyMarks {
+  // One watch on the main thread for the page: the session before's stops as this one's starts.
+  current.stop();
+  current = createReadyMarks(++sessions, now, () => KEPT_FOR_NEXT.used(), () => KEPT_DEVICE.used(), blocks());
   const own = current;
   (globalThis as { __engineReady?: () => ReadyRecord }).__engineReady = () => own.read();
   return own;
@@ -178,4 +241,13 @@ export function settleRow(record: ReadyRecord, launchedAt: number): {
     waitMakes: record.settle.waits.makes,
     compiles: record.compiles,
   };
+}
+
+/**
+ * What a stall before the session's ready was made of, for its `ready` row (`ReadyStall`), with `compileLastMs` from
+ * `launchedAt`, the row's clock.
+ */
+export function stallRow(record: ReadyRecord, launchedAt: number): ReadyStall {
+  const { compileLastMs, ...rest } = record.stall;
+  return compileLastMs === undefined ? rest : { ...rest, compileLastMs: Math.round(record.began - launchedAt) + compileLastMs };
 }

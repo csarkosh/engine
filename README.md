@@ -99,17 +99,33 @@ not start on a kept device, `deviceKeptOff` (`unasked`, `refused`, `tier`, `lost
 has it as `device`, with the maps carried and `leftover`: what the session before made on the device and still had alive
 at this one's ready (its leaks, and the maps this one used again), where it was counted.
 
-A session's `ready` row also carries its wait after the build, in ms from its launch as the row's other times: `sceneryMs`
-(its scenery in) and `settledMs` (the first frame drawn with no pipeline asked for or compiling), each left out where it
-did not come; `waitModules`, `waitPipelines` and `waitMakes`, the frames the settling looked at that a shader module, a
-pipeline asked for or landed, or pipelines still out kept from settling; and `compiles`, the pipelines its renderers
-made (a readout's own count, where an opening tells one, stands in its place).
+A session's `ready` row also says what its wait after the build was made of (all ms; times from its launch, as the
+row's other times):
+
+| field | what it is |
+|---|---|
+| `sceneryMs` | its scenery in (`sceneryReady`); left out where it did not come |
+| `settledMs` | the first frame drawn with no pipeline asked for or compiling (`drawnSettled`); left out where it did not come |
+| `waitModules`, `waitPipelines`, `waitMakes` | the frames the settling looked at that a shader module, a pipeline asked for or landed, or pipelines still out kept from settling |
+| `compiles` | the pipelines its renderers made (a readout's own count, where an opening tells one, stands in its place) |
+| `compileMs` | the sum over its pipelines (PBR and shader materials alike) of each one's time from its ask to its answer |
+| `compileMaxMs` | the longest of them |
+| `compileLast` | the last pipeline to come back before its ready, by its descriptor's `label` (else `render` or `compute`), at most 40 characters; left out where none came |
+| `compileLastMs` | when that one came back |
+| `blockMs` | the main thread blocked 50 ms or more at a time, from its launch to its ready, summed (`src/game/mainBlocks.ts`) |
+| `blockMaxMs` | the longest block |
+| `settleBlockMs` | the blocks' sum between `sceneryReady` and `drawnSettled` |
+| `blockBy` | `longtask` (the browser's long tasks) or `frames` (gaps between animation frames over 50 ms, less 16 ms) |
+| `deviceKept`, `deviceKeptOff` | whether it started on a kept device, and why not (above) |
+
+`__engineReady()` has the stall's eight as `stall` (`compileLastMs` there is from the record's start). The watch on the
+main thread is an observer only, one for the page, started with a session's record and stopped at its ready or as it goes.
 
 `globalThis.__engineReady()` reads, for the session started last, when each step of its wait for its world first came
 (`performance.now()`: `clipmapBuilt`, `skyHeld`, `loopStarted`, `forestReady`, `clutterReady`, `cliffsReady`,
 `sideReady`, `forestDrawn`, `clutterDrawn` (their first lists round the start in a frame drawn, which a session's
 `ready` waits for), `sceneryReady`, `drawnSettled`, `firstSynced`, `drained`, `gate`, `ready`), how many frames the settling
-looked at and what kept them waiting (`settle`), the pipelines its renderers made (`compiles`), what it had of a kept
+looked at and what kept them waiting (`settle`), the pipelines its renderers made (`compiles`), what a stall was made of (`stall`), what it had of a kept
 device (`device`), and which of what was made ahead it used (`ahead`: `forestBands`,
 `forestBandsRejected`, `clutter`, `impostors`, `rockCuts`, `clipTables`, `modelFiles`, `groundWorker`) (`src/game/readyMarks.ts`). Nothing of it is
 logged or sent. The ground's images (`decodeGroundLayer`, a game's own among them) are decoded on one worker for the
