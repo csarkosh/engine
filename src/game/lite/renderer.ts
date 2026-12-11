@@ -1813,6 +1813,8 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   const forestReady: Promise<void> = made.then(() => standing?.forest?.ready);
   /** The session's record of its wait for the world (`readyMarks.ts`): each step below marked the first time it comes. */
   const readyMarks = readyMarksNow();
+  // The pipelines this renderer makes, for the session's `compiles`.
+  readyMarks.countCompiles(() => makes.made);
   /** `step`, marked as `name` once it has come (a step that fails is not marked). */
   const marked = <T>(step: Promise<T> | T | undefined, name: "forestReady" | "clutterReady" | "cliffsReady" | "sideReady"): Promise<T | undefined> =>
     Promise.resolve(step).then((value) => {

@@ -65,6 +65,8 @@ export type ReadyRecord = {
   ahead: Record<AheadKind, boolean>;
   /** What the session started last used of what the one before kept for it: how many things, their bytes, and why none where so (`keptForNext.ts`). */
   kept: KeptUsed;
+  /** Pipelines its renderers made (`DeviceMakes.made`), every renderer of the session counted. */
+  compiles: number;
 };
 
 export type ReadyMarks = {
@@ -74,6 +76,8 @@ export type ReadyMarks = {
   settleTry(wait: SettleWait | null): void;
   /** The session used something of `kind` made ahead of it. */
   used(kind: AheadKind): void;
+  /** A renderer of the session counts its pipelines by `made`: the record's `compiles` sums every one handed. */
+  countCompiles(made: () => number): void;
   /** A copy of the record. */
   read(): ReadyRecord;
 };
@@ -90,7 +94,6 @@ export function settleWaitOf(before: Readonly<Makes>, after: Readonly<Makes>, as
 
 /** Nothing used from the keep. */
 const NOTHING_USED: KeptUsed = { hits: 0, bytes: 0, off: null };
-
 /** A record for one session, by the clock `now`; `kept` reads what it used from the keep. */
 export function createReadyMarks(session: number, now: () => number, kept: () => KeptUsed = () => NOTHING_USED): ReadyMarks {
   const began = now();
@@ -99,6 +102,7 @@ export function createReadyMarks(session: number, now: () => number, kept: () =>
   const ahead = Object.fromEntries(AHEAD_KINDS.map((kind) => [kind, false])) as Record<AheadKind, boolean>;
   let tries = 0;
   let last: SettleWait | null = null;
+  const compiled: (() => number)[] = [];
   return {
     mark(name) {
       if (marks[name] === null) marks[name] = now();
@@ -112,7 +116,13 @@ export function createReadyMarks(session: number, now: () => number, kept: () =>
     used(kind) {
       ahead[kind] = true;
     },
-    read: () => ({ session, began, marks: { ...marks }, settle: { tries, waits: { ...waits }, last }, ahead: { ...ahead }, kept: { ...kept() } }),
+    countCompiles(made) {
+      compiled.push(made);
+    },
+    read: () => ({
+      session, began, marks: { ...marks }, settle: { tries, waits: { ...waits }, last }, ahead: { ...ahead }, kept: { ...kept() },
+      compiles: compiled.reduce((sum, made) => sum + made(), 0),
+    }),
   };
 }
 
@@ -121,6 +131,7 @@ const NO_MARKS: ReadyMarks = {
   mark: () => undefined,
   settleTry: () => undefined,
   used: () => undefined,
+  countCompiles: () => undefined,
   read: () => createReadyMarks(0, () => 0).read(),
 };
 
@@ -138,4 +149,27 @@ export function beginReadyMarks(now: () => number = () => performance.now()): Re
 /** The record of the session begun last: what a renderer made now marks into for its whole life. */
 export function readyMarksNow(): ReadyMarks {
   return current;
+}
+
+/**
+ * The session's wait for its world, for its `ready` row, in milliseconds from `launchedAt` (the row's clock): when its
+ * scenery was in (`sceneryMs`) and when a frame was first drawn with no pipeline asked for or compiling (`settledMs`),
+ * each left out where it has not come; the frames the settling looked at that a shader module (`waitModules`), a
+ * pipeline asked for or landed (`waitPipelines`) or pipelines still out (`waitMakes`) kept from settling; and the
+ * pipelines its renderers made (`compiles`).
+ */
+export function settleRow(record: ReadyRecord, launchedAt: number): {
+  sceneryMs?: number; settledMs?: number; waitModules: number; waitPipelines: number; waitMakes: number; compiles: number;
+} {
+  const at = (mark: number | null): number | undefined => (mark === null ? undefined : Math.round(mark - launchedAt));
+  const scenery = at(record.marks.sceneryReady);
+  const settled = at(record.marks.drawnSettled);
+  return {
+    ...(scenery === undefined ? {} : { sceneryMs: scenery }),
+    ...(settled === undefined ? {} : { settledMs: settled }),
+    waitModules: record.settle.waits.modules,
+    waitPipelines: record.settle.waits.pipelines,
+    waitMakes: record.settle.waits.makes,
+    compiles: record.compiles,
+  };
 }

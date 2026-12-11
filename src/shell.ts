@@ -27,6 +27,7 @@ import { worldInputs } from "./game/worldInputs.js";
 import { sceneLine, startWorldPrep, worldPrepLine, type WorldPrep, type WorldPrepOutcome } from "./game/worldPrep.js";
 import { askedTier, createWorldAhead, type WorldMadeFrom } from "./game/worldAhead.js";
 import { KEPT_FOR_NEXT, keepRefusal, keptRow } from "./game/keptForNext.js";
+import { readyMarksNow, settleRow } from "./game/readyMarks.js";
 import type { PatchWork } from "./game/patchWork.js";
 import type { RingWork } from "./game/ringWork.js";
 import type { ClutterWork } from "./game/clutterWork.js";
@@ -1476,6 +1477,9 @@ export function startShell<
           ...loadNet(performance.getEntriesByType("resource") as PerformanceResourceTiming[], played ?? launchedAt),
           // What this session used of what the one before kept for it, and why nothing where so (`keptForNext.ts`).
           ...keptRow(KEPT_FOR_NEXT.used()),
+          // Its wait for its world after the build: the scenery in, the first frame with nothing compiling, what held the
+          // settling, the pipelines made (`readyMarks.ts`).
+          ...settleRow(readyMarksNow().read(), launchedAt),
         }, gameHook(() => opening?.told?.())));
       },
       () => undefined,

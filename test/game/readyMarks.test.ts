@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Makes } from "../../src/game/deviceMakes.js";
-import { READY_MARKS, beginReadyMarks, createReadyMarks, readyMarksNow, settleWaitOf, type ReadyRecord } from "../../src/game/readyMarks.js";
+import { READY_MARKS, beginReadyMarks, createReadyMarks, readyMarksNow, settleRow, settleWaitOf, type ReadyRecord } from "../../src/game/readyMarks.js";
 import { sourceText } from "../helpers/source.js";
 
 const page = globalThis as { __engineReady?: () => ReadyRecord };
@@ -99,5 +99,39 @@ describe("when each step of a session's wait for its world came", () => {
     expect(renderer).toContain('return whenDrawnSettled(drawnFrames, () => makes.pending, whenPbrPipelinesIdle, settleLooked).then(() => readyMarks.mark("drawnSettled"));');
     // Nothing of it is said on the console.
     expect(sourceText("game/readyMarks.ts")).not.toMatch(/console\./);
+  });
+
+  it("sums the pipelines every renderer of the session made", () => {
+    let a = 3;
+    let b = 0;
+    const marks = createReadyMarks(1, () => 0);
+    expect(marks.read().compiles).toBe(0);
+    marks.countCompiles(() => a);
+    marks.countCompiles(() => b);
+    a = 5;
+    b = 2;
+    expect(marks.read().compiles).toBe(7);
+  });
+
+  it("puts the wait after the build on the ready row, from the launch: scenery in, settled, what held the settling, compiles", () => {
+    let clock = 100;
+    const marks = createReadyMarks(1, () => clock);
+    marks.countCompiles(() => 59);
+    marks.settleTry("modules");
+    marks.settleTry("pipelines");
+    marks.settleTry("pipelines");
+    marks.settleTry("makes");
+    marks.settleTry(null);
+    // Neither come yet: no time is said.
+    expect(settleRow(marks.read(), 40)).toEqual({ waitModules: 1, waitPipelines: 2, waitMakes: 1, compiles: 59 });
+    clock = 7440.4;
+    marks.mark("sceneryReady");
+    clock = 9142.6;
+    marks.mark("drawnSettled");
+    expect(settleRow(marks.read(), 40)).toEqual({ sceneryMs: 7400, settledMs: 9103, waitModules: 1, waitPipelines: 2, waitMakes: 1, compiles: 59 });
+  });
+
+  it("is counted by each renderer of the session, and read on the ready row", () => {
+    expect(sourceText("game/lite/renderer.ts")).toContain("  const readyMarks = readyMarksNow();\n  // The pipelines this renderer makes, for the session's `compiles`.\n  readyMarks.countCompiles(() => makes.made);");
   });
 });

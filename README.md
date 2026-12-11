@@ -85,11 +85,18 @@ used: `keptHits` (how many things), `keptMB` (their MiB) and, where it used none
 `keptOff` (`unasked`, `refused`, `memory`, `dropped`, `budget`, `empty` or `missed`); `__engineReady()` has the same
 as `kept`.
 
+A session's `ready` row also carries its wait after the build, in ms from its launch as the row's other times: `sceneryMs`
+(its scenery in) and `settledMs` (the first frame drawn with no pipeline asked for or compiling), each left out where it
+did not come; `waitModules`, `waitPipelines` and `waitMakes`, the frames the settling looked at that a shader module, a
+pipeline asked for or landed, or pipelines still out kept from settling; and `compiles`, the pipelines its renderers
+made (a readout's own count, where an opening tells one, stands in its place).
+
 `globalThis.__engineReady()` reads, for the session started last, when each step of its wait for its world first came
 (`performance.now()`: `clipmapBuilt`, `skyHeld`, `loopStarted`, `forestReady`, `clutterReady`, `cliffsReady`,
 `sideReady`, `forestDrawn`, `clutterDrawn` (their first lists round the start in a frame drawn, which a session's
 `ready` waits for), `sceneryReady`, `drawnSettled`, `firstSynced`, `drained`, `gate`, `ready`), how many frames the settling
-looked at and what kept them waiting (`settle`), and which of what was made ahead it used (`ahead`: `forestBands`,
+looked at and what kept them waiting (`settle`), the pipelines its renderers made (`compiles`), and which of what was
+made ahead it used (`ahead`: `forestBands`,
 `forestBandsRejected`, `clutter`, `impostors`, `rockCuts`, `clipTables`, `modelFiles`, `groundWorker`) (`src/game/readyMarks.ts`). Nothing of it is
 logged or sent. The ground's images (`decodeGroundLayer`, a game's own among them) are decoded on one worker for the
 page, any number in flight, and on the page where it cannot (`src/game/groundDecode.ts`).
