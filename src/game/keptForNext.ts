@@ -3,8 +3,8 @@
  *
  * A game that hands the page from one session to the next at the same address (a cold open, then the drive in)
  * has the second remake what the first made. Four things of it depend on neither the world's seed nor the hour, and
- * are kept here where the game asks (`PageHost.keepForNext`), the CPU's copy only (every session has a device of its
- * own), for the next session to use in place of making them:
+ * are kept here where the game asks (`PageHost.keepForNext`), the CPU's copy (the same ask keeps the GPU device too,
+ * for one hand-off: `keptDevice.ts`), for the next session to use in place of making them:
  *
  * - `clipTable`: a skinned model's clips baked into tables of bone matrices (`skinnedModels.ts`), a few frames' work
  *   at a time while the model waits; of the file's clips and the rows a second asked of each.
@@ -95,6 +95,13 @@ export type KeptForNext = {
   used(): KeptUsed;
   /** Lets go of everything held. */
   drop(): void;
+  /**
+   * Why the keeping is off for the session that makes things now: `unasked`, or the shell's refusal (`refused`, `memory`);
+   * null while it is on. What else is kept for the next session (its device, `keptDevice.ts`) follows the same ask.
+   */
+  why(): "unasked" | "refused" | "memory" | null;
+  /** Calls `fn` each time the keeping is turned off (`keep(false)`): what is kept beside the keep goes with it. Returns the unsubscribe. */
+  onLetGo(fn: () => void): () => void;
   /** The bytes held. */
   bytes(): number;
   /** How many things are held. */
@@ -120,6 +127,7 @@ export function createKeptForNext(): KeptForNext {
   /** What the session started last found: why, and whether anything was held for it; and what it used, by name. */
   let offered: { off: KeptOff | null; budget: boolean; any: boolean } = { off: "unasked", budget: false, any: false };
   const usedNow = new Map<string, number>();
+  const letGo = new Set<() => void>();
 
   const forget = (name: string): void => {
     const was = held.get(name);
@@ -152,6 +160,7 @@ export function createKeptForNext(): KeptForNext {
       } else {
         if (held.size > 0 || off === null) off = "dropped";
         drop();
+        for (const fn of [...letGo]) fn();
       }
     },
     refused(why) {
@@ -216,6 +225,11 @@ export function createKeptForNext(): KeptForNext {
       return { hits, bytes: sum, off: why };
     },
     drop,
+    why: () => (on ? null : off === "refused" || off === "memory" ? off : "unasked"),
+    onLetGo(fn) {
+      letGo.add(fn);
+      return () => void letGo.delete(fn);
+    },
     bytes: () => bytes,
     get size() {
       return held.size;

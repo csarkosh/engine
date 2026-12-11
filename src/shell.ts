@@ -27,6 +27,7 @@ import { worldInputs } from "./game/worldInputs.js";
 import { sceneLine, startWorldPrep, worldPrepLine, type WorldPrep, type WorldPrepOutcome } from "./game/worldPrep.js";
 import { askedTier, createWorldAhead, type WorldMadeFrom } from "./game/worldAhead.js";
 import { KEPT_FOR_NEXT, keepRefusal, keptRow } from "./game/keptForNext.js";
+import { KEPT_DEVICE, deviceKeptRow } from "./game/keptDevice.js";
 import { readyMarksNow, settleRow } from "./game/readyMarks.js";
 import type { PatchWork } from "./game/patchWork.js";
 import type { RingWork } from "./game/ringWork.js";
@@ -915,8 +916,9 @@ export function startShell<
    * A session's canvas, made now: a fresh one, with no engine on it. The session's renderer
    * makes its own engine from its canvas (`createHikeRenderer`), so the page
    * makes none for a session, at its start or for a switch of tier or a rebuild
-   * later, and none is kept from one session for the next: a session's renderer
-   * lets its engine go with itself. No canvas is made
+   * later, and no engine is kept from one session for the next: a session's renderer
+   * lets its engine go with itself (where the game asked to keep for the next, its
+   * device alone is kept for the next session's first renderer, `keptDevice.ts`). No canvas is made
    * where the load check's verdict is "cannot": no route reaches here then
    * (`render` shows the page for those turned away first), and a renderer a
    * running session asks for after a verdict that came late is refused.
@@ -1163,6 +1165,8 @@ export function startShell<
     // A session starts: what is made from here is kept for the one after only if it asks again (`keepForNext`); what a
     // session before kept is this one's to read until it is ready.
     keptSession = KEPT_FOR_NEXT.sessionStarts();
+    // And the device the session before let go of, where it kept it (`keptDevice.ts`): this session's first renderer's to claim.
+    KEPT_DEVICE.sessionStarts(keptSession);
     // The intro Play started, over the session from here: its bar is the one the
     // loads report to, and the download waits for its buffer (`before`). A
     // follower is brought here by the host's Play, with no click of its own,
@@ -1478,8 +1482,9 @@ export function startShell<
           // What this session used of what the one before kept for it, and why nothing where so (`keptForNext.ts`).
           ...keptRow(KEPT_FOR_NEXT.used()),
           // Its wait for its world after the build: the scenery in, the first frame with nothing compiling, what held the
-          // settling, the pipelines made (`readyMarks.ts`).
+          // settling, the pipelines made (`readyMarks.ts`); and whether it started on the device the one before kept (`keptDevice.ts`).
           ...settleRow(readyMarksNow().read(), launchedAt),
+          ...deviceKeptRow(KEPT_DEVICE.used()),
         }, gameHook(() => opening?.told?.())));
       },
       () => undefined,
@@ -1491,6 +1496,9 @@ export function startShell<
     const keptFor = keptSession;
     const letKeptGo = (): void => KEPT_FOR_NEXT.sessionReady(keptFor);
     void handle.ready.then(letKeptGo, letKeptGo);
+    // The same for a device kept for this session and not claimed, and for what a claimed one carried (`keptDevice.ts`).
+    const letDeviceGo = (): void => KEPT_DEVICE.sessionReady(keptFor);
+    void handle.ready.then(letDeviceGo, letDeviceGo);
     // Under an opening the session is covered until its cut (`Opening.launched`).
     opening?.launched(handle);
     announcer.afterPaint();

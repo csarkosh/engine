@@ -67,6 +67,12 @@
  * letting go destroys the device too and is told to no one. A frame with
  * no error does none of it: one count of frames drawn is all a frame adds.
  *
+ * **The device can outlive the renderer, once** (`keptDevice.ts`): where the
+ * game asked to keep for the next session, the renderer lets its engine go
+ * and hands the device, its shared model maps and Lite's PBR pipeline cache
+ * to the next session's first renderer at the same tier, which makes its
+ * engine on it (`usesKeptDevice`). A renderer handed its device destroys it.
+ *
  * **What the game hears of shaders is told in WebGPU's terms.** A
  * shader's compile is no event in WGSL: a module is handed to the device,
  * which compiles it when a pipeline first needs it, and a pipeline made the
@@ -390,11 +396,11 @@
  */
 import {
   NeutralToneMapping, addTask, addToScene, createBankedFreeCamera, createTexture2DFromPixels, createDirectionalLight, createEngine, createHemisphericLight, createPbrMaterial, createSpotLight,
-  createPluginUniformBlock, createRenderTarget, createRenderTask, createSceneContext, disposeEngine, disposeScene, enableAsyncPbrPipelines, enableRenderTaskBreak, enableAsyncShaderMaterialPipelines,
-  enableMaterialPlugins, enablePbrLinearOutput, enablePbrMaterialPluginVertexData, getGpuDevice, getProjectionMatrix,
+  createPluginUniformBlock, createRenderTarget, createRenderTask, createSceneContext, disposeDevice, disposeEngine, disposeScene, enableAsyncPbrPipelines, enableRenderTaskBreak, enableAsyncShaderMaterialPipelines,
+  enableMaterialPlugins, enablePbrLinearOutput, enablePbrMaterialPluginVertexData, getGpuDevice, getProjectionMatrix, holdSharedTextures, keepPbrPipelineCache,
   markLightDirty, markMaterialUboDirty, onEngineDeviceLost, onEngineGpuError, registerScene, renderFrame, setPipelineAsksPerFrame, setSurfaceSize, vec3, waitForGpuIdle,
   whenPbrPipelinesIdle, writePluginUniformBlock,
-  type BankedFreeCamera, type DirectionalLight, type EngineContext, type HemisphericLight, type MaterialPlugin, type Mesh, type PbrMaterialProps,
+  type BankedFreeCamera, type DeviceContext, type DirectionalLight, type EngineContext, type HemisphericLight, type MaterialPlugin, type Mesh, type PbrMaterialProps,
   type PluginUniformBlock, type RenderTaskBreak, type SceneContext, type SpotLight,
 } from "@babylonjs/lite";
 import { gameIdentity } from "../../identity.js";
@@ -413,7 +419,9 @@ import {
   cloudStepsFor, cloudUniforms, emptyCloudUniforms, newCloudGroundPlan, noCloud,
 } from "../cloudParams.js";
 import type { EngineHandle } from "../engineHandle.js";
-import { createDeviceHeld, type HeldDevice } from "../deviceHeld.js";
+import { createDeviceHeld, textureBytes, type HeldDevice, type TextureShape } from "../deviceHeld.js";
+import { KEPT_DEVICE, keepDeviceRefusal, keptMapsBudget } from "../keptDevice.js";
+import { KEPT_FOR_NEXT } from "../keptForNext.js";
 import { createDeviceMakes, type Makes, type MakesDevice } from "../deviceMakes.js";
 import { createDrawnFrames, whenDrawnSettled, whenListedDrawn } from "../drawnSettle.js";
 import { readyMarksNow, settleWaitOf } from "../readyMarks.js";
@@ -1008,6 +1016,8 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   const held = createDeviceHeld();
   let holds = false;
   let stopScopes: () => void = () => undefined;
+  /** Whether the renderer started on the device the session before let go of (`keptDevice.ts`): it destroys it as it lets go, one hand-off only. */
+  let handed = false;
   /** What the renderer says of itself when the hike's record makes a row; read then, and kept by no frame. */
   const gpuFaults: FaultSource = {
     tell(listener) {
@@ -1046,8 +1056,31 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     markSynced = resolve;
   });
 
-  /** Lets go of what stands: the meshes, the scene, the engine and its device. */
+  /**
+   * Lets go of what stands: the meshes, the scene, the engine and its device. Where the game asked to keep for the next
+   * session, the device was not lost and was not handed to this renderer, the device is kept for the next session's
+   * renderer instead (`keptDevice.ts`): the model maps it shares are held once more first, and the PBR pipeline cache,
+   * before the scene that holds it goes, and the engine lets go of everything but the device.
+   */
   function release(made: Standing): void {
+    const refusal = keepDeviceRefusal({ keeping: KEPT_FOR_NEXT.why(), lost: deviceLost, handed });
+    let carry: { maps: number; mapsBytes: number; letGo(): void } | null = null;
+    if (refusal === null) {
+      const maps = holdSharedTextures(made.engine);
+      const bytes = maps.textures.reduce((sum, map) => sum + textureBytes(map.texture as unknown as TextureShape), 0);
+      // Over the budget the maps go as they would have, and the device alone is kept.
+      const within = bytes <= keptMapsBudget(tier);
+      if (!within) maps.release();
+      const letCacheGo = keepPbrPipelineCache();
+      carry = {
+        maps: within ? maps.textures.length : 0,
+        mapsBytes: within ? bytes : 0,
+        letGo: () => {
+          maps.release();
+          letCacheGo();
+        },
+      };
+    }
     made.chain?.dispose();
     made.line?.dispose();
     made.panorama?.dispose();
@@ -1078,14 +1111,35 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     made.forest?.dispose();
     made.terrain?.dispose();
     disposeScene(made.scene);
-    disposeEngine(made.engine);
+    if (carry === null) {
+      disposeEngine(made.engine);
+      KEPT_DEVICE.notHeld(refusal ?? "none");
+      return;
+    }
+    const device: DeviceContext = made.engine.device;
+    const lost = getGpuDevice(made.engine).lost;
+    disposeEngine(made.engine, { keepDevice: true });
+    KEPT_DEVICE.hold({
+      device, tier, lost, destroy: () => disposeDevice(device), letGo: carry.letGo, maps: carry.maps, mapsBytes: carry.mapsBytes,
+      // What this renderer made on it and has not let go of goes on being counted: the next session reads it at its ready.
+      leftover: held.counted ? held.counts : null,
+    });
   }
 
   async function make(): Promise<void> {
     // The tier's scaling of the canvas's pixels: Lite sizes its surface by the
     // device's pixel ratio, held at the ratio the tier draws at.
     // A chain's scene is multisampled in its own target: the canvas then takes the grade's one sample a pixel.
-    const engine = await createEngine(canvas, { msaaSamples: chained ? 1 : FRAME_SAMPLES, maxDevicePixelRatio: 1 / QUALITY[tier].hardwareScaling });
+    // The session's first renderer starts on the device the session before let go of, where it kept one at this tier.
+    const kept = options.usesKeptDevice === true ? (KEPT_DEVICE.claim(tier) as DeviceContext | null) : null;
+    handed = kept !== null;
+    const engine = await (kept === null
+      ? createEngine(canvas, { msaaSamples: chained ? 1 : FRAME_SAMPLES, maxDevicePixelRatio: 1 / QUALITY[tier].hardwareScaling })
+      : createEngine(canvas, { msaaSamples: chained ? 1 : FRAME_SAMPLES, maxDevicePixelRatio: 1 / QUALITY[tier].hardwareScaling, device: kept })
+    ).catch((error: unknown) => {
+      if (kept !== null) disposeDevice(kept);
+      throw error;
+    });
     if (disposed) {
       disposeEngine(engine);
       return;
@@ -1099,6 +1153,10 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     // What the device is asked to hold is counted from its first buffer, for a hike that sends a loss's row on.
     if (heard?.counting === true) {
       holds = true;
+      held.count(getGpuDevice(engine) as unknown as HeldDevice);
+    } else if (handed || KEPT_FOR_NEXT.keeping()) {
+      // And where the device may outlive the renderer, or did outlive the one before (`keptDevice.ts`): what a renderer
+      // that keeps it leaves made on it is read at the next session's ready. No loss's row says it.
       held.count(getGpuDevice(engine) as unknown as HeldDevice);
     }
     onEngineGpuError(engine, (error) => {

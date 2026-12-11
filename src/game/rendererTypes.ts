@@ -359,4 +359,9 @@ export type RendererOptions = {
   /** Draw at most 60 frames a second, evenly (`framePace.ts`): a phone's, whose display runs at
    * 120 Hz under a finger. Absent or false, every frame the browser asks for is drawn. */
   paced?: boolean;
+  /**
+   * May start on the GPU device the session before let go of at the same tier (`keptDevice.ts`): the session's first
+   * renderer alone, never a tier check's or one switched in later. Absent or false, the renderer makes its own device.
+   */
+  usesKeptDevice?: boolean;
 };

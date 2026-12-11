@@ -85,6 +85,20 @@ used: `keptHits` (how many things), `keptMB` (their MiB) and, where it used none
 `keptOff` (`unasked`, `refused`, `memory`, `dropped`, `budget`, `empty` or `missed`); `__engineReady()` has the same
 as `kept`.
 
+The same ask keeps the GPU device for the next session (`src/game/keptDevice.ts`). The renderer that lets it go, where the
+device is not lost and was not itself handed over, releases its engine but not the device (Lite's `disposeEngine` with
+`keepDevice`), holds Lite's PBR pipeline cache and one more holder on every model map it shared (`holdSharedTextures`),
+and hands the device on; the next session's first renderer, at the same tier, makes its engine on it, so its pipelines and
+shader modules are found compiled and its model maps found by their bytes. One hand-off only: a renderer handed its
+device destroys it as it lets go. A device kept at another tier, kept within the session still running (a renderer
+switched there), lost while held, or not claimed by the session it was kept for by its ready, is destroyed; so is one
+held at `keepForNext(false)`, `nextWorld(null)`, the landing page and a visitor turned away. The maps' holders and the
+cache's hold go at the ready of the session that claimed it. The maps carried are at most 96 MiB on the low tier and 256
+MiB elsewhere (over it the device is kept and its maps go). A session's `ready` row says `deviceKept` and, where it did
+not start on a kept device, `deviceKeptOff` (`unasked`, `refused`, `tier`, `lost`, `switch` or `none`); `__engineReady()`
+has it as `device`, with the maps carried and `leftover`: what the session before made on the device and still had alive
+at this one's ready (its leaks, and the maps this one used again), where it was counted.
+
 A session's `ready` row also carries its wait after the build, in ms from its launch as the row's other times: `sceneryMs`
 (its scenery in) and `settledMs` (the first frame drawn with no pipeline asked for or compiling), each left out where it
 did not come; `waitModules`, `waitPipelines` and `waitMakes`, the frames the settling looked at that a shader module, a
@@ -95,8 +109,8 @@ made (a readout's own count, where an opening tells one, stands in its place).
 (`performance.now()`: `clipmapBuilt`, `skyHeld`, `loopStarted`, `forestReady`, `clutterReady`, `cliffsReady`,
 `sideReady`, `forestDrawn`, `clutterDrawn` (their first lists round the start in a frame drawn, which a session's
 `ready` waits for), `sceneryReady`, `drawnSettled`, `firstSynced`, `drained`, `gate`, `ready`), how many frames the settling
-looked at and what kept them waiting (`settle`), the pipelines its renderers made (`compiles`), and which of what was
-made ahead it used (`ahead`: `forestBands`,
+looked at and what kept them waiting (`settle`), the pipelines its renderers made (`compiles`), what it had of a kept
+device (`device`), and which of what was made ahead it used (`ahead`: `forestBands`,
 `forestBandsRejected`, `clutter`, `impostors`, `rockCuts`, `clipTables`, `modelFiles`, `groundWorker`) (`src/game/readyMarks.ts`). Nothing of it is
 logged or sent. The ground's images (`decodeGroundLayer`, a game's own among them) are decoded on one worker for the
 page, any number in flight, and on the page where it cannot (`src/game/groundDecode.ts`).

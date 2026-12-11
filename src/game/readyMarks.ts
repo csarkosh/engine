@@ -16,6 +16,7 @@
  */
 import type { Makes } from "./deviceMakes.js";
 import { KEPT_FOR_NEXT, type KeptUsed } from "./keptForNext.js";
+import { KEPT_DEVICE, type DeviceKeptUsed } from "./keptDevice.js";
 
 /** The steps marked, in the order the wait reaches them. */
 export const READY_MARKS = [
@@ -67,6 +68,8 @@ export type ReadyRecord = {
   kept: KeptUsed;
   /** Pipelines its renderers made (`DeviceMakes.made`), every renderer of the session counted. */
   compiles: number;
+  /** Whether it started on the device the session before let go of, and why not, with what that carried (`keptDevice.ts`). */
+  device: DeviceKeptUsed;
 };
 
 export type ReadyMarks = {
@@ -94,8 +97,11 @@ export function settleWaitOf(before: Readonly<Makes>, after: Readonly<Makes>, as
 
 /** Nothing used from the keep. */
 const NOTHING_USED: KeptUsed = { hits: 0, bytes: 0, off: null };
-/** A record for one session, by the clock `now`; `kept` reads what it used from the keep. */
-export function createReadyMarks(session: number, now: () => number, kept: () => KeptUsed = () => NOTHING_USED): ReadyMarks {
+/** No kept device. */
+const NO_DEVICE: DeviceKeptUsed = { kept: false, off: null, maps: 0, mapsBytes: 0, leftover: null };
+
+/** A record for one session, by the clock `now`; `kept` reads what it used from the keep, `device` what it had of a kept device. */
+export function createReadyMarks(session: number, now: () => number, kept: () => KeptUsed = () => NOTHING_USED, device: () => DeviceKeptUsed = () => NO_DEVICE): ReadyMarks {
   const began = now();
   const marks = Object.fromEntries(READY_MARKS.map((name) => [name, null])) as Record<ReadyMark, number | null>;
   const waits: Record<SettleWait, number> = { modules: 0, pipelines: 0, makes: 0 };
@@ -121,7 +127,7 @@ export function createReadyMarks(session: number, now: () => number, kept: () =>
     },
     read: () => ({
       session, began, marks: { ...marks }, settle: { tries, waits: { ...waits }, last }, ahead: { ...ahead }, kept: { ...kept() },
-      compiles: compiled.reduce((sum, made) => sum + made(), 0),
+      compiles: compiled.reduce((sum, made) => sum + made(), 0), device: device(),
     }),
   };
 }
@@ -140,7 +146,7 @@ let current: ReadyMarks = NO_MARKS;
 
 /** Begins a session's record, the page's from now on, and lets the page read it (`globalThis.__engineReady`). */
 export function beginReadyMarks(now: () => number = () => performance.now()): ReadyMarks {
-  current = createReadyMarks(++sessions, now, () => KEPT_FOR_NEXT.used());
+  current = createReadyMarks(++sessions, now, () => KEPT_FOR_NEXT.used(), () => KEPT_DEVICE.used());
   const own = current;
   (globalThis as { __engineReady?: () => ReadyRecord }).__engineReady = () => own.read();
   return own;

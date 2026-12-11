@@ -101,16 +101,20 @@ describe("when each step of a session's wait for its world came", () => {
     expect(sourceText("game/readyMarks.ts")).not.toMatch(/console\./);
   });
 
-  it("sums the pipelines every renderer of the session made", () => {
+  it("sums the pipelines every renderer of the session made, and says what it had of a kept device", () => {
     let a = 3;
     let b = 0;
-    const marks = createReadyMarks(1, () => 0);
+    const device = { kept: true, off: null, maps: 4, mapsBytes: 2048, leftover: null };
+    const marks = createReadyMarks(1, () => 0, undefined, () => device);
     expect(marks.read().compiles).toBe(0);
     marks.countCompiles(() => a);
     marks.countCompiles(() => b);
     a = 5;
     b = 2;
     expect(marks.read().compiles).toBe(7);
+    expect(marks.read().device).toEqual(device);
+    // With no kept device to read, none.
+    expect(createReadyMarks(1, () => 0).read().device).toEqual({ kept: false, off: null, maps: 0, mapsBytes: 0, leftover: null });
   });
 
   it("puts the wait after the build on the ready row, from the launch: scenery in, settled, what held the settling, compiles", () => {
@@ -133,5 +137,6 @@ describe("when each step of a session's wait for its world came", () => {
 
   it("is counted by each renderer of the session, and read on the ready row", () => {
     expect(sourceText("game/lite/renderer.ts")).toContain("  const readyMarks = readyMarksNow();\n  // The pipelines this renderer makes, for the session's `compiles`.\n  readyMarks.countCompiles(() => makes.made);");
+    expect(sourceText("game/readyMarks.ts")).toContain("current = createReadyMarks(++sessions, now, () => KEPT_FOR_NEXT.used(), () => KEPT_DEVICE.used());");
   });
 });

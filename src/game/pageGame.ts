@@ -159,7 +159,8 @@ export type PageHost = {
    * device that says it has under 4 GB. Off (false) lets go of what is held. A session that starts stops the keeping (ask
    * again in it for the one after), and what was held goes once it is ready, unless it asked; the landing page, a
    * withdrawn `nextWorld` and a visitor turned away let it go too. Ask as the session starts: what it made before is
-   * not kept.
+   * not kept. The GPU device is kept with it, for the next session's first renderer at the same tier, its compiled
+   * pipelines and shared model maps with it (`keptDevice.ts`), for one hand-off.
    */
   readonly keepForNext: (on: boolean) => boolean;
   /** Whether this build can reach a signaling server: development, or a build given an address. */
