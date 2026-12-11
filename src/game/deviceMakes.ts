@@ -43,7 +43,7 @@ const NAMES = ["createShaderModule", "createRenderPipeline", "createRenderPipeli
 const WORN = new WeakMap<object, () => void>();
 
 /**
- * How long the pipelines took, each from its ask to its answer (a pipeline made while the caller waits, from the call to
+ * The pipelines' making times, each from its ask to its answer (a pipeline made while the caller waits, from the call to
  * its return; one asked for off the page's thread, from the ask to the promise's resolving): their sum, the longest,
  * and the last to come back, by its descriptor's `label` (else its kind, `render` or `compute`), cut to 40 characters,
  * with when it came (the count's clock). Null while none has.
@@ -62,7 +62,7 @@ export function compileLabel(descriptor: unknown, kind: "render" | "compute"): s
 export type DeviceMakes = {
   /** Everything asked for since the count began. */
   readonly total: Readonly<Makes>;
-  /** How long the pipelines made took (`CompileTimes`). */
+  /** The pipelines' making times (`CompileTimes`). */
   readonly compile: Readonly<CompileTimes>;
   /** Pipelines asked for off the page's thread that have not come back yet. */
   readonly pending: number;
@@ -93,9 +93,9 @@ export function createDeviceMakes(now: () => number = () => performance.now()): 
   /** A pipeline back: its time from `from`, named by its descriptor. Never throws into the caller. */
   const timed = (from: number, descriptor: unknown, kind: "render" | "compute"): void => {
     const at = now();
-    const took = at - from;
-    compile.sumMs += took;
-    if (took > compile.maxMs) compile.maxMs = took;
+    const spent = at - from;
+    compile.sumMs += spent;
+    if (spent > compile.maxMs) compile.maxMs = spent;
     compile.last = compileLabel(descriptor, kind);
     compile.lastAt = at;
   };

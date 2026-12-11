@@ -138,7 +138,7 @@ describe("when each step of a session's wait for its world came", () => {
   });
 
   it("is counted by each renderer of the session, and read on the ready row", () => {
-    expect(sourceText("game/lite/renderer.ts")).toContain("  const readyMarks = readyMarksNow();\n  // The pipelines this renderer makes, for the session's `compiles`, and how long each took, for its `stall`.\n  readyMarks.countCompiles(() => makes.made, () => makes.compile);");
+    expect(sourceText("game/lite/renderer.ts")).toContain("  const readyMarks = readyMarksNow();\n  // The pipelines this renderer makes, for the session's `compiles`, and each one's making time, for its `stall`.\n  readyMarks.countCompiles(() => makes.made, () => makes.compile);");
     expect(sourceText("game/readyMarks.ts")).toContain("current = createReadyMarks(++sessions, now, () => KEPT_FOR_NEXT.used(), () => KEPT_DEVICE.used(), blocks());");
   });
 
