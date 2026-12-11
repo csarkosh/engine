@@ -426,7 +426,7 @@ export function lookWater(water: LookWater | undefined): SeaWaterLook | null {
 }
 
 /**
- * How the air answers the lights a game sets (`setAirLights`), three numbers. Absent, the default: no light is drawn in the air and the far
+ * How the air answers the lights a game sets (`setAirLights`), three numbers and a reach. Absent, the default: no light is drawn in the air and the far
  * softening's text is the engine's own.
  */
 export type LookAir = {
@@ -436,6 +436,14 @@ export type LookAir = {
   readonly fog: number;
   /** How far a facing light is thrown forward: 0 lights its whole side evenly, 1 falls off by the cosine from straight out. */
   readonly lobe: number;
+  /**
+   * How far a light reaches, metres: its strength falls to nothing there (its inverse square less what that is at the reach), so it lights
+   * the air near it and none of the far frame. Absent or 0, no reach: the inverse square alone, as far as the ray goes. A shaft (a light
+   * with a width and a height) goes as far as the reach, 20 m where there is none.
+   */
+  readonly reach?: number;
+  /** How fast a shaft widens as it goes, metres a metre, 0 to 1. Absent, 0: it keeps its rectangle's size. */
+  readonly spread?: number;
 };
 
 /** Whether a look gives the air its lights (`LookAir`). */
@@ -445,15 +453,15 @@ export function lookLightsAir(air: LookAir | undefined): air is LookAir {
 
 /**
  * The look with the air's and the haze's numbers held to their ranges, as the GPU takes them: `scatter` and `fog` at least 0, `lobe` within 0 to
- * 1 (a number that is not finite is 0), `haze` at least 0 (not finite: 1). The look itself where every number already is, else a copy.
+ * 1, `reach` at least 0 and `spread` within 0 to 1 where given (a number that is not finite is 0), `haze` at least 0 (not finite: 1). The look itself where every number already is, else a copy.
  */
 export function lookChecked(look: GameLook): GameLook {
   const air = look.air;
   const hold = (value: number, least: number, most: number, own: number): number => (Number.isFinite(value) ? Math.min(Math.max(value, least), most) : own);
   const checked = air === undefined ? undefined
-    : { scatter: hold(air.scatter, 0, Infinity, 0), fog: hold(air.fog, 0, Infinity, 0), lobe: hold(air.lobe, 0, 1, 0) };
+    : { scatter: hold(air.scatter, 0, Infinity, 0), fog: hold(air.fog, 0, Infinity, 0), lobe: hold(air.lobe, 0, 1, 0), ...(air.reach === undefined ? {} : { reach: hold(air.reach, 0, Infinity, 0) }), ...(air.spread === undefined ? {} : { spread: hold(air.spread, 0, 1, 0) }) };
   const haze = look.haze === undefined ? undefined : hold(look.haze, 0, Infinity, 1);
-  const sameAir = air === undefined || (checked!.scatter === air.scatter && checked!.fog === air.fog && checked!.lobe === air.lobe);
+  const sameAir = air === undefined || (checked!.scatter === air.scatter && checked!.fog === air.fog && checked!.lobe === air.lobe && checked!.reach === air.reach && checked!.spread === air.spread);
   if (sameAir && haze === look.haze) return look;
   return { ...look, ...(checked === undefined ? {} : { air: checked }), ...(haze === undefined ? {} : { haze }) };
 }

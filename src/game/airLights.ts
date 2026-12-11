@@ -17,12 +17,18 @@ export type AirLight = {
   readonly radius: number;
   readonly r: number; readonly g: number; readonly b: number;
   readonly strength: number;
+  /**
+   * A shaft: with both given (metres, over 0) and a facing, the light is the air in front of an upright rectangle of this width and height
+   * centred on its place, thrown straight out along the facing as far as the look's reach, and its `radius` is not read.
+   */
+  readonly width?: number;
+  readonly height?: number;
 };
 
 /** The most lights a frame ever keeps, whatever the tier. */
 export const AIR_LIGHTS_MOST = 16;
-/** Floats a kept light takes in the buffer: place + radius, facing + whether it faces, colour + strength. */
-export const AIR_LIGHT_FLOATS = 12;
+/** Floats a kept light takes in the buffer: place + radius, facing + whether it faces, colour + strength, a shaft's half width and half height + two spare. */
+export const AIR_LIGHT_FLOATS = 16;
 /** The smallest soft size, metres, so a light at the eye or of no size stays finite. */
 export const AIR_LIGHT_RADIUS_LEAST = 0.25;
 /** How far above the cut (as a share of it) a light's score must be to shine at full strength. */
@@ -111,6 +117,8 @@ export function keepAirLights(
     out[o + 7] = facing ? 1 : 0;
     out[o + 8] = l.r > 0 ? l.r : 0; out[o + 9] = l.g > 0 ? l.g : 0; out[o + 10] = l.b > 0 ? l.b : 0;
     out[o + 11] = l.strength * fade;
+    const shaft = facing && l.width !== undefined && l.height !== undefined && l.width > 0 && l.height > 0 && Number.isFinite(l.width) && Number.isFinite(l.height);
+    out[o + 12] = shaft ? l.width / 2 : 0; out[o + 13] = shaft ? l.height / 2 : 0; out[o + 14] = 0; out[o + 15] = 0;
   }
   return kept;
 }

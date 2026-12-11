@@ -29,6 +29,17 @@ describe("the lights a frame keeps", () => {
     expect(keep([light(3)], 0).n).toBe(0);
   });
 
+  it("packs a facing light with a width and a height as a shaft, by half its size, and any other light with none", () => {
+    const shaft = light(2, { nx: 1, width: 1.2, height: 2 });
+    const noFacing = light(4, { width: 1.2, height: 2 });
+    const halfGiven = light(6, { nx: 1, width: 1.2 });
+    const bad = light(8, { nx: 1, width: -1, height: NaN });
+    const { n, out } = keep([shaft, noFacing, halfGiven, bad], 8);
+    expect(n).toBe(4);
+    expect(Array.from(out.subarray(12, 16))).toEqual([expect.closeTo(0.6, 6), 1, 0, 0]);
+    for (let k = 1; k < 4; k++) expect(Array.from(out.subarray(k * AIR_LIGHT_FLOATS + 12, k * AIR_LIGHT_FLOATS + 16))).toEqual([0, 0, 0, 0]);
+  });
+
   it("packs each light's place, size, facing, colour and strength, uncut when fewer than the cap plus one are given", () => {
     const a = light(2, { x: 1, y: 2, radius: 0.1, nx: 0, ny: 1, nz: 0, r: 0.5, g: 0.6, b: 0.7, strength: 3 });
     const b = light(4, { radius: 2 });
@@ -36,10 +47,10 @@ describe("the lights a frame keeps", () => {
     const { n, out } = keep([a, b, c], 8);
     expect(n).toBe(3);
     expect(Array.from(out.subarray(0, 12))).toEqual([1, 2, 2, 0.25, 0, 1, 0, 1, expect.closeTo(0.5, 5), expect.closeTo(0.6, 5), expect.closeTo(0.7, 5), 3]);
-    expect(out[12 + 3]).toBe(2);
-    expect(out[12 + 7]).toBe(0);
-    expect(out[12 + 11]).toBe(1);
-    expect(out[24 + 11]).toBe(1);
+    expect(out[AIR_LIGHT_FLOATS + 3]).toBe(2);
+    expect(out[AIR_LIGHT_FLOATS + 7]).toBe(0);
+    expect(out[AIR_LIGHT_FLOATS + 11]).toBe(1);
+    expect(out[2 * AIR_LIGHT_FLOATS + 11]).toBe(1);
   });
 
   it("keeps the eight nearest of twenty equal lights, the eighth dimmer than the first", () => {

@@ -52,6 +52,13 @@ describe("a game's look over the engine's", () => {
     expect(lookChecked(gameLook({ air: { scatter: NaN, fog: -3, lobe: 7 }, haze: -1 })).air).toEqual({ scatter: 0, fog: 0, lobe: 1 });
     expect(lookChecked(gameLook({ air: { scatter: Infinity, fog: NaN, lobe: NaN }, haze: NaN })).air).toEqual({ scatter: 0, fog: 0, lobe: 0 });
     expect(lookChecked(gameLook({ air: { scatter: 1, fog: 1, lobe: -2 } })).air?.lobe).toBe(0);
+    const reached = gameLook({ air: { scatter: 1, fog: 1, lobe: 1, reach: 6 } });
+    expect(lookChecked(reached)).toBe(reached);
+    expect(lookChecked(gameLook({ air: { scatter: 1, fog: 1, lobe: 1, reach: -4 } })).air?.reach).toBe(0);
+    expect(lookChecked(gameLook({ air: { scatter: 1, fog: 1, lobe: 1, reach: NaN } })).air?.reach).toBe(0);
+    expect(lookChecked(gameLook({ air: { scatter: 1, fog: 1, lobe: 1 } })).air).not.toHaveProperty("reach");
+    expect(lookChecked(gameLook({ air: { scatter: 1, fog: 1, lobe: 1, spread: 3 } })).air?.spread).toBe(1);
+    expect(lookChecked(gameLook({ air: { scatter: 1, fog: 1, lobe: 1 } })).air).not.toHaveProperty("spread");
     expect(lookChecked(gameLook({ haze: NaN })).haze).toBe(1);
     expect(lookChecked(gameLook({ haze: -2 })).haze).toBe(0);
     expect(lookChecked(gameLook({ haze: 3 })).haze).toBe(3);
@@ -312,9 +319,14 @@ describe("a game's look over the engine's", () => {
     expect(seen).not.toContain("@binding(6)var<uniform>air");
     expect(seen.indexOf("col+=air.k.y*airGlowAt(vUV,d);")).toBeLessThan(seen.indexOf("col=finishLineThrough(vUV,col);"));
     expect(farSoftWgsl(true, false, false, true)).toContain("@binding(6)var<uniform>air:AirLights");
-    expect(AIR_LIGHTS_BYTES).toBe(784);
-    expect(AIR_LIGHTS_BYTES).toBe(AIR_LIGHTS_MOST * AIR_LIGHT_FLOATS * 4 + 16);
-    expect(air).toContain("l:array<AirLight,16>}");
+    expect(AIR_LIGHTS_BYTES).toBe(1056);
+    expect(AIR_LIGHTS_BYTES).toBe(AIR_LIGHTS_MOST * AIR_LIGHT_FLOATS * 4 + 32);
+    expect(air).toContain("l:array<AirLight,16>,m:vec4<f32>}");
+    // A light with a size is a shaft, in the glow and in the cloud's march alike; any other is the soft light it was.
+    expect(air).toContain("if(l.s.x>0.0){ sum+=l.c.rgb*airShaftAir(u.farEye,rd,t,l); } else { sum+=l.c.rgb*airLightAir(u.farEye,rd,t,l); }");
+    expect(air).toContain("if(l.s.x>0.0){ g+=l.c.rgb*airShaftAt(x,l); } else { g+=l.c.rgb*airLightAt(x,l); }");
+    // A shaft's rectangle holds: soft only over the last tenth to each edge.
+    expect(air).toContain("(1.0-smoothstep(0.9,1.0,a))*(1.0-smoothstep(0.9,1.0,b))");
     expect(air).toContain("let count=min(i32(air.k.x),16);");
     // The lobe is weighed at the median of the Cauchy weight over the clipped stretch, not at the stretch's clamp of the nearest point.
     expect(air).toContain("let sm=b+h*tan(0.5*(atan((s0-b)/h)+atan((s1-b)/h)));");

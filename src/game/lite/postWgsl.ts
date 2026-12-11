@@ -130,8 +130,8 @@ export function depthResolveWgsl(samples: number): string {
 /** The statement that marches the cloud's depth, as the far softening has it with no lights in the air. */
 export const FAR_SOFT_CLOUD_MARCH = wgsl(farSoftCloudMarchSource);
 
-/** The bytes of the lights-in-the-air uniform: a vec4 of the look's terms, then sixteen lights of three vec4s. */
-export const AIR_LIGHTS_BYTES = AIR_LIGHTS_MOST * AIR_LIGHT_FLOATS * 4 + 16;
+/** The bytes of the lights-in-the-air uniform: a vec4 of the look's terms, then sixteen lights of four vec4s, then a vec4 of the look's reach and its shafts' spread. */
+export const AIR_LIGHTS_BYTES = AIR_LIGHTS_MOST * AIR_LIGHT_FLOATS * 4 + 32;
 
 /**
  * farSoft.fragment.glsl. `line`: the look's finish draws a line (`GameLook.finish.line`); without it the text is

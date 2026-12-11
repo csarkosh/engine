@@ -74,6 +74,7 @@ describe("the post chain's lights in the air", () => {
     expect(src).toContain("airData[1] = look.air.scatter;");
     expect(src).toContain("airData[2] = look.air.fog;");
     expect(src).toContain("airData[3] = look.air.lobe;");
+    expect(src).toContain("airData[4 + AIR_LIGHTS_MOST * AIR_LIGHT_FLOATS] = look.air.reach ?? 0;");
     expect(src).toContain("if (movedWords(airBits, airSent, airMoved)) {");
     expect(src).toContain("setAirLights(rows, count) {\n      if (airBuffer === null) return;");
   });

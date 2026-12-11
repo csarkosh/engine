@@ -292,7 +292,7 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
     device.queue.writeBuffer(buffer, dataMoved.from * 4, data.buffer, dataMoved.from * 4, (dataMoved.to - dataMoved.from) * 4);
     options.uploads?.count("uniforms", (dataMoved.to - dataMoved.from) * 4);
   };
-  // The lights in the air, in a buffer of their own, only where the look has them: `k` (the count, scatter, fog, lobe) and a row a light.
+  // The lights in the air, in a buffer of their own, only where the look has them: `k` (the count, scatter, fog, lobe), a row a light, and `m` (the reach and a shaft's spread).
   const lit = lookLightsAir(look.air);
   const airBuffer = lit ? device.createBuffer({ label: "post air lights", size: AIR_LIGHTS_BYTES, usage: UNIFORM | COPY_DST }) : null;
   const airData = new Float32Array(AIR_LIGHTS_BYTES / 4);
@@ -680,6 +680,8 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
         airData[1] = look.air.scatter;
         airData[2] = look.air.fog;
         airData[3] = look.air.lobe;
+        airData[4 + AIR_LIGHTS_MOST * AIR_LIGHT_FLOATS] = look.air.reach ?? 0;
+        airData[5 + AIR_LIGHTS_MOST * AIR_LIGHT_FLOATS] = look.air.spread ?? 0;
         if (movedWords(airBits, airSent, airMoved)) {
           device.queue.writeBuffer(airBuffer, airMoved.from * 4, airData.buffer, airMoved.from * 4, (airMoved.to - airMoved.from) * 4);
           options.uploads?.count("uniforms", (airMoved.to - airMoved.from) * 4);
