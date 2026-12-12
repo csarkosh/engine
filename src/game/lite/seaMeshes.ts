@@ -22,6 +22,12 @@
  * - **A ring that moves sends the depths under its vertices** (a layer of
  *   one table, 66 KB) and nothing else: where it and its hole stand are the
  *   frame's (`frameBlock.ts`).
+ * - **Given the world's worker, the rings' moves are sampled there**
+ *   (`seaRingMoves.ts`, `seaRingWork.ts`): a frame on which a ring would move
+ *   asks for the samples that enter the rings that move, and the frame the
+ *   reply arrives commits them all at once; until then the rings stay where
+ *   they are. With no worker, or once it has failed, a ring that moves is
+ *   sampled on the page's thread, as before.
  * - **What moves every frame is the frame's block**: the swell's phases,
  *   the wind sea's numbers, the clock, the bump's drift. The material's own
  *   buffer is written when the bed's square moves.
@@ -75,7 +81,9 @@ import { SEA_SIDE, seaBedDepths, seaLattice, seaRingRecords, seaWetBounds, seaWe
 import { emptySeaFrameUniforms, emptySeaUniforms, seaFrameUniforms, seaUniforms, type SeaFrameUniforms } from "../seaUniforms.js";
 import { SWASH_FACE_LIFT_M } from "../swashRunUp.js";
 import { SWASH_COLUMNS } from "../swashTable.js";
-import { WATER_RING_COUNT, createWaterRingSamples, seaFaceZ, updateWaterRingSamples, waterHoleCellsFor, type WaterRingSamples } from "../water.js";
+import { createSeaRingMover } from "../seaRingMoves.js";
+import type { SeaRingWork } from "../seaRingWork.js";
+import { WATER_RING_COUNT, createWaterRingSamples, seaFaceZ, waterHoleCellsFor, type WaterRingSamples } from "../water.js";
 import { WATER_BUMP_SIZE, waterBumpData } from "../waterBump.js";
 import { WATER_ROWS, roughnessFor, waterSkinOffset } from "../waterShading.js";
 import { advanceWater, createBumpDrift, createWaterSurface, setWaterCove, setWaterWind } from "../waterSurface.js";
@@ -128,6 +136,9 @@ export type SeaOptions = {
   /** The rain's far rings (`LookRain.ripples`, `SEA_RAIN_FAR`); absent or 0, the sea's text is the engine's. */
   ripples?: number;
   uploads?: FrameUploads;
+  /** The session's client of the world's worker for the rings' moves (`seaRingWork.ts`): given it, and while it has not
+   * failed, the samples that enter a ring that moves are asked of the worker (`seaRingMoves.ts`). The sea never ends it. */
+  seaWork?: SeaRingWork | null;
 };
 
 /** A frame as the sea reads it. */
@@ -335,6 +346,7 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
   }
   const boxes: (ReturnType<typeof seaWetBounds>)[] = rings.map(() => null);
   const moved: boolean[] = rings.map(() => true);
+  const mover = createSeaRingMover(rings, seed, options.seaWork ?? null);
   const wet = new Uint8Array(SEA_SIDE * SEA_SIDE);
   const faceZ = seaFaceZ(seed);
   let wetRings = 0;
@@ -439,7 +451,7 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
     },
     update(f) {
       if (disposed) return;
-      for (let level = 0; level < WATER_RING_COUNT; level++) moved[level] = updateWaterRingSamples(rings[level] as WaterRingSamples, seed, f.centreX, f.centreZ);
+      mover.step(f.centreX, f.centreZ, moved);
       placeRings();
       if (bedSeen !== bed.sent) {
         bedSeen = bed.sent;
@@ -513,6 +525,8 @@ export function createLiteSea(engine: EngineContext, scene: SceneContext, seed: 
     dispose() {
       if (disposed) return;
       disposed = true;
+      // A set out for these rings is dropped; the client is the session's.
+      mover.stop();
       field.dispose();
       lip?.dispose();
       options.cover?.remove(mesh);

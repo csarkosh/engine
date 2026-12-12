@@ -495,6 +495,7 @@ import { FADE_ROWS_NAME, FRAME_BLOCK, FRAME_PROJECTION_NAME, frameFields, movedW
 import { createFrameUploads, uploadCountsCopy, type FrameUploadCounts } from "./frameUploads.js";
 import type { PatchWorkRecord } from "../patchWork.js";
 import type { RingWorkRecord } from "../ringWork.js";
+import type { SeaRingWorkRecord } from "../seaRingWork.js";
 import type { ClutterWorkRecord } from "../clutterWork.js";
 import type { WorldWorkRead } from "../worldRoutes.js";
 import { createLiteGpuTime } from "./gpuTimeReadout.js";
@@ -889,13 +890,14 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   // each time: the record is written in place every frame.
   // `__syncJobsReset()` forgets the longest slices recorded, so a reading's are those since the call.
   // `__patchWork()` beside them: the counts of the rock faces asked of the world's worker (`PatchWork.record`), or
-  // null where the session has no client of it. `__ringWork()` likewise for the rings (`RingWork.record`), and
+  // null where the session has no client of it. `__ringWork()` likewise for the rings (`RingWork.record`),
+  // `__seaWork()` for the sea's rings' moves (`SeaRingWork.record`, the rings' client's `sea`), and
   // `__clutterWork()` for the clutter's cells (`ClutterWork.record` with the clutter's own counts, `clutterRecord`).
   // Before the clutter's meshes stand `__clutterWork()` is the client's record alone.
   // `__worldWork()` reads the session's workers: how many, which kind is on which, and the second's preparation.
   const measured = globalThis as {
     __syncJobs?: () => SyncJobsLast; __syncJobsReset?: () => void; __frameUploads?: () => FrameUploadCounts;
-    __patchWork?: () => PatchWorkRecord | null; __ringWork?: () => RingWorkRecord | null;
+    __patchWork?: () => PatchWorkRecord | null; __ringWork?: () => RingWorkRecord | null; __seaWork?: () => SeaRingWorkRecord | null;
     __clutterWork?: () => (ClutterWorkRecord & Partial<NonNullable<ReturnType<ClutterMeshes["clutterRecord"]>>>) | null;
     __worldWork?: () => WorldWorkRead | null;
   };
@@ -906,6 +908,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     measured.__syncJobsReset = () => jobs.resetLongest();
     measured.__patchWork = () => options.patchWork?.record() ?? null;
     measured.__ringWork = () => options.ringWork?.record() ?? null;
+    measured.__seaWork = () => options.ringWork?.sea.record() ?? null;
     measured.__clutterWork = () => (options.clutterWork == null ? null : { ...options.clutterWork.record(), ...(standing?.clutter?.clutterRecord() ?? {}) });
     measured.__worldWork = () => options.worldRead?.() ?? null;
   }
@@ -1529,6 +1532,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
         start, waterLevel, bed, air, shared,
         rings: fittingWaterRings(prepared, forest.seed, start.x, start.z), ocean: fittingOcean(prepared, forest.seed, tier),
         bump: fittingWaterBump(prepared, forest.seed), uploads, fft: seaFft, behind, water: look.water, ripples: rainLook?.ripples,
+        seaWork: options.ringWork?.sea ?? null,
         cover: rainMap === null ? undefined : { add: (mesh, place) => rainMap.register(mesh, "sea", place), remove: (mesh) => rainMap.unregister(mesh), show: (mesh, shown) => rainMap.show(mesh, shown) },
       });
       // The spray of the plunges, on the tier whose sea is the cascades': thrown along the swell's travel while the
@@ -1638,6 +1642,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
         if (measured.__syncJobsReset !== undefined) delete measured.__syncJobsReset;
         if (measured.__patchWork !== undefined) delete measured.__patchWork;
         if (measured.__ringWork !== undefined) delete measured.__ringWork;
+        if (measured.__seaWork !== undefined) delete measured.__seaWork;
         if (measured.__clutterWork !== undefined) delete measured.__clutterWork;
         if (measured.__worldWork !== undefined) delete measured.__worldWork;
         if (measured.__frameUploads !== undefined) delete measured.__frameUploads;
