@@ -327,7 +327,9 @@ export type RendererOptions = {
   /** The session's client of the world's worker for the terrain rings (`ringWork.ts`): given it, the rings are
    * built by it (`TerrainMeshOptions.ringWork`). The session's, handed and ended as `patchWork` is. Absent or
    * null, they are built on the page's thread. In the measurement mode its record is read out as
-   * `window.__ringWork()`. */
+   * `window.__ringWork()`. Its `sea`, the client for the sea's rings' moves, is handed to the sea
+   * (`SeaOptions.seaWork`), whose rings' moves are then sampled by the worker; its record is read out as
+   * `window.__seaWork()`. */
   ringWork?: RingWork | null;
   /** The session's client of the world's worker for the clutter's cells (`clutterWork.ts`): given it, and while it has
    * not failed, the clutter's rebuilds ask it for their cells (`ClutterMeshOptions.clutterWork`). The session's,
