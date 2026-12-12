@@ -103,12 +103,93 @@ export function createWaterRingSamples(
   return ring;
 }
 
+/** Where a ring stands: its min-corner vertex, world metres. */
+export type WaterRingOrigin = { originX: number; originZ: number };
+
+/**
+ * Where the ring would stand for a camera at (camX, camZ): its snapped origin there, or null where that is where it
+ * stands now and it does not move.
+ */
+export function waterRingMove(ring: WaterRingSamples, camX: number, camZ: number): WaterRingOrigin | null {
+  const originX = snapOrigin(camX, ring.spacing);
+  const originZ = snapOrigin(camZ, ring.spacing);
+  if (originX === ring.originX && originZ === ring.originZ) return null;
+  return { originX, originZ };
+}
+
+/** Whether the cell (ix, iz) of a ring shifted by (shiftX, shiftZ) cells was a cell of it before the shift. */
+function keptCell(shiftX: number, shiftZ: number, ix: number, iz: number): boolean {
+  const fromIx = ix + shiftX;
+  const fromIz = iz + shiftZ;
+  return fromIx >= 0 && fromIx < SIDE && fromIz >= 0 && fromIz < SIDE;
+}
+
+/**
+ * The samples that enter the ring of `level` as it moves from `from` to `to`, written into `h` (SIDE², row-major by
+ * (iz, ix), the ring at `to`): every cell of the ring at `to` that the ring at `from` does not hold, sampled with
+ * `seaGroundAt`. The cells it holds are left as they are. A function of the level and the two origins alone, so the
+ * world's worker samples them as the page would (`seaRingServe.ts`).
+ */
+export function waterRingEnteredInto(
+  seed: number,
+  level: number,
+  from: WaterRingOrigin,
+  to: WaterRingOrigin,
+  h: Float32Array,
+): Float32Array {
+  const spacing = waterRingSpacing(level);
+  const shiftX = Math.round((to.originX - from.originX) / spacing);
+  const shiftZ = Math.round((to.originZ - from.originZ) / spacing);
+  for (let iz = 0; iz < SIDE; iz++) {
+    for (let ix = 0; ix < SIDE; ix++) {
+      if (keptCell(shiftX, shiftZ, ix, iz)) continue;
+      h[iz * SIDE + ix] = seaGroundAt(seed, to.originX + ix * spacing, to.originZ + iz * spacing);
+    }
+  }
+  return h;
+}
+
+/**
+ * The samples the ring keeps as it moves to `to`, copied by index shift from its own into `h` (the ring at `to`).
+ * The cells that enter it are left as they are. The ring is not changed.
+ */
+export function waterRingKeptInto(ring: WaterRingSamples, to: WaterRingOrigin, h: Float32Array): Float32Array {
+  const shiftX = Math.round((to.originX - ring.originX) / ring.spacing);
+  const shiftZ = Math.round((to.originZ - ring.originZ) / ring.spacing);
+  const oldH = ring.h;
+  for (let iz = 0; iz < SIDE; iz++) {
+    for (let ix = 0; ix < SIDE; ix++) {
+      if (!keptCell(shiftX, shiftZ, ix, iz)) continue;
+      h[iz * SIDE + ix] = oldH[(iz + shiftZ) * SIDE + ix + shiftX] as number;
+    }
+  }
+  return h;
+}
+
+/**
+ * The ring's heights as they are once it stands at `to`, in a new array: what it keeps copied by index shift, what
+ * enters it sampled. The ring is not changed; `commitWaterRingMove` makes them its own.
+ */
+export function waterRingMovedH(ring: WaterRingSamples, seed: number, to: WaterRingOrigin): Float32Array {
+  const h = new Float32Array(SIDE * SIDE);
+  waterRingEnteredInto(seed, ring.level, ring, to, h);
+  return waterRingKeptInto(ring, to, h);
+}
+
+/** Makes `h`, the ring's heights at `to` (`waterRingMovedH`), the ring's own, and `to` where it stands. */
+export function commitWaterRingMove(ring: WaterRingSamples, to: WaterRingOrigin, h: Float32Array): void {
+  ring.h = h;
+  ring.originX = to.originX;
+  ring.originZ = to.originZ;
+}
+
 /**
  * Re-centres the ring on the camera if its snapped origin moved. Heights are
  * functions of ABSOLUTE world position, so every vertex still inside the ring
  * keeps its value — copied by index shift — and only the strips that entered
- * the ring are sampled. The scroll-equals-fresh-build test in water.test.ts
- * is what keeps this path honest.
+ * the ring are sampled: `waterRingMove`, `waterRingMovedH` and
+ * `commitWaterRingMove` in one step. The scroll-equals-fresh-build test in
+ * waterRingMove.test.ts is what keeps this path honest.
  */
 export function updateWaterRingSamples(
   ring: WaterRingSamples,
@@ -116,26 +197,9 @@ export function updateWaterRingSamples(
   camX: number,
   camZ: number,
 ): boolean {
-  const ox = snapOrigin(camX, ring.spacing);
-  const oz = snapOrigin(camZ, ring.spacing);
-  if (ox === ring.originX && oz === ring.originZ) return false;
-  const shiftX = Math.round((ox - ring.originX) / ring.spacing);
-  const shiftZ = Math.round((oz - ring.originZ) / ring.spacing);
-  const oldH = ring.h;
-  ring.h = new Float32Array(SIDE * SIDE);
-  ring.originX = ox;
-  ring.originZ = oz;
-  for (let iz = 0; iz < SIDE; iz++) {
-    for (let ix = 0; ix < SIDE; ix++) {
-      const fromIx = ix + shiftX;
-      const fromIz = iz + shiftZ;
-      if (fromIx >= 0 && fromIx < SIDE && fromIz >= 0 && fromIz < SIDE) {
-        ring.h[iz * SIDE + ix] = oldH[fromIz * SIDE + fromIx] as number;
-      } else {
-        sampleInto(ring, seed, ix, iz);
-      }
-    }
-  }
+  const to = waterRingMove(ring, camX, camZ);
+  if (to === null) return false;
+  commitWaterRingMove(ring, to, waterRingMovedH(ring, seed, to));
   return true;
 }
 
