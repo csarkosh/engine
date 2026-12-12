@@ -24,6 +24,7 @@ import {
 import { SAMPLE_ARRAYS, ringSentTransfer, type RingSent, type WorldRingsRequest } from "./ringWire.js";
 import { ringBuildSlices, ringDrawnOf, ringStale } from "./ringBuild.js";
 import type { ClutterServer } from "./clutterServe.js";
+import type { SeaRingServer } from "./seaRingServe.js";
 import { finish } from "./syncJobs.js";
 import { TERRAIN_VERTEX_FLOATS } from "./terrainVertexData.js";
 import { activeTerrainVariant } from "../sim/terrain.js";
@@ -241,7 +242,9 @@ export function createRingServer(
 }
 
 /**
- * Which of the worker's three kinds of work goes next. A set of rings in hand goes first, a ring a step. The moment a
+ * Which of the worker's kinds of work goes next. A set of the sea's rings in hand (`seaRingServe.ts`), where one is
+ * given, goes before all the rest, a ring a step: it is small, and the page's sea waits for it. Then the terrain's:
+ * a set of rings in hand goes first, a ring a step. The moment a
  * set ends the worker owes the clutter and the rock faces a turn: the steps that follow work the clutter until it has
  * nothing queued or in hand (requests that arrive meanwhile included), then one rock-face cell, and only then the
  * rings again, even where a new set arrived meanwhile. A clutter kept busy holds the next set of rings and the rock
@@ -250,11 +253,13 @@ export function createRingServer(
  */
 export function createWorkOrder(
   rings: Pick<RingServer, "step" | "working">, clutter: Pick<ClutterServer, "step" | "working">, patches: Pick<PatchServer, "step">,
+  sea?: Pick<SeaRingServer, "step" | "working">,
 ): { step(): boolean } {
   /** Whether a set of rings ended since the clutter and a rock-face cell last had their turn. */
   let owed = false;
   return {
     step() {
+      if (sea !== undefined && sea.working && sea.step()) return true;
       if (!rings.working) {
         owed = false;
         if (clutter.working && clutter.step()) return true;

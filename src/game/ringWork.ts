@@ -24,12 +24,18 @@
  * `dispose` stops, releases the client's hold on the link, which ends the
  * worker once no hold is left.
  *
- * This module imports types only (and the wire's pure functions), so it
- * reaches no terrain at run time.
+ * The sea's rings go with the terrain's: the client makes the sea's client
+ * (`seaRingWork.ts`) on the same link, with an id and a hold of its own, as
+ * `sea`, and ends it with its own `dispose`. So the session, which hands and
+ * ends the rings' client, hands and ends the sea's with it.
+ *
+ * This module imports types only (and the wire's pure functions and the
+ * sea's client, which import no more), so it reaches no terrain at run time.
  */
 import type { RingSamples } from "./clipmap.js";
 import type { RingDrawn } from "./ringBuild.js";
 import { ringsRequestTransfer, type RingCover, type RingSent, type WorldRingsRequest } from "./ringWire.js";
+import { createSeaRingWork, type SeaRingWork } from "./seaRingWork.js";
 import type { WorldLink } from "./worldLink.js";
 
 /** A ring that arrived: its level (0 is the finest), what it was built against, and its buffers. */
@@ -56,7 +62,9 @@ export type RingWork = {
   /** Drops the set out and what arrived untaken, and has the worker forget the samples: `holds` becomes false. Late replies are dropped. */
   stop(): void;
   record(): RingWorkRecord;
-  /** Stops, releases the link, and fails. */
+  /** The sea's rings' client on the same link (`seaRingWork.ts`), ended by `dispose`. */
+  readonly sea: SeaRingWork;
+  /** Stops, releases the link, and fails; and the sea's client with it. */
   dispose(): void;
 };
 
@@ -104,6 +112,7 @@ export function createRingWork(link: WorldLink, input: { seed: number; variant: 
   });
   link.onFail(fail);
   const release = link.hold();
+  const sea = createSeaRingWork(link, input);
 
   const stop = (): void => {
     if (failed || (!holds && !out)) return;
@@ -151,10 +160,12 @@ export function createRingWork(link: WorldLink, input: { seed: number; variant: 
     record() {
       return { sets, rings: ringsKept, workerMs, out, holds, failed };
     },
+    sea,
     dispose() {
       stop();
       fail();
       link.unlisten(id);
+      sea.dispose();
       if (released) return;
       released = true;
       release();

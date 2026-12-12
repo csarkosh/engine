@@ -35,6 +35,12 @@
  * transferred. The rings go first, then the clutter's cells (`clutterServe.ts`),
  * then the rock faces; between two sets of rings the clutter in hand and one
  * rock-face cell are served where any is asked for.
+ *
+ * A fifth asks for the samples that enter the sea's rings as they move for a
+ * camera place (`seaRingServe.ts`), of the same world: the page names each
+ * ring that moves and where it stands, and the worker samples what enters
+ * each, a ring at a time, and posts them in one reply with their arrays
+ * transferred. A set of the sea's rings goes before any other work.
  */
 import { generateChunk, type Chunk } from "../sim/chunk.js";
 import { PLAYER_HALF } from "../sim/constants.js";
@@ -52,6 +58,8 @@ import { prepareScene, sceneTransfer, type PreparedScene } from "./preparedScene
 import type { QualityTier } from "./quality.js";
 import type { RingDrawn } from "./ringBuild.js";
 import { createRingServer, createWorkOrder, type RingSent, type WorldRingsRequest } from "./ringServe.js";
+import { createSeaRingServer } from "./seaRingServe.js";
+import type { SeaRingsAnswer, WorldSeaRingsRequest } from "./seaRingWire.js";
 
 /**
  * `skip`: what the page already holds and the worker leaves out. `quiet`: a second worker prepares the world for
@@ -78,6 +86,7 @@ export type WorldPrepReply =
   | { id: number; kind: "patchesDone"; set: number }
   | { id: number; kind: "ring"; set: number; level: number; drawn: RingDrawn; ring: RingSent; ms: number }
   | { id: number; kind: "ringsDone"; set: number; ms: number }
+  | ({ id: number; kind: "seaRings" } & SeaRingsAnswer)
   | ({ id: number; kind: "clutterCells" } & ClutterAnswer)
   | { id: number; kind: "scenery"; scenery: PreparedScenery }
   | { id: number; kind: "done" }
@@ -252,8 +261,9 @@ export function createPatchServer(
  * Serves the world's requests in a worker, for `game`: the world's, the first
  * scene's, each served whole when its message is taken, sets of rock-face
  * cells, which `createPatchServer` builds a cell at a time, and sets of rings,
- * which `createRingServer` works a ring at a time, and the clutter's cells,
- * which `createClutterServer` looks up; `createWorkOrder` says which goes
+ * which `createRingServer` works a ring at a time, the clutter's cells,
+ * which `createClutterServer` looks up, and the sea's rings that move, which
+ * `createSeaRingServer` samples a ring at a time; `createWorkOrder` says which goes
  * next. Between steps the worker's messages are taken (a message to
  * itself over a `MessageChannel`, which a timer, clamped, would not give), so
  * a request that arrives while a set is worked is served before the next step,
@@ -271,7 +281,8 @@ export function serveWorldWork(game: WorldWorkGame): void {
     const patches = createPatchServer(post, () => made);
     const rings = createRingServer(post, () => made);
     const clutter = createClutterServer(post, () => made);
-    const order = createWorkOrder(rings, clutter, patches);
+    const sea = createSeaRingServer(post, () => made);
+    const order = createWorkOrder(rings, clutter, patches, sea);
     // The scenery round a start, made ahead (`preparedScenery.ts`): served only when nothing else is asked.
     const scenery = createSceneryServer(post, () => made);
     const turn = new MessageChannel();
@@ -285,8 +296,13 @@ export function serveWorldWork(game: WorldWorkGame): void {
       asked = false;
       if (order.step() || scenery.step()) next();
     };
-    self.onmessage = (event: MessageEvent<WorldPrepRequest | WorldSceneRequest | WorldPatchesRequest | WorldRingsRequest | WorldClutterRequest | WorldSceneryRequest | WorldSceneryStop>): void => {
+    self.onmessage = (event: MessageEvent<WorldPrepRequest | WorldSceneRequest | WorldPatchesRequest | WorldRingsRequest | WorldSeaRingsRequest | WorldClutterRequest | WorldSceneryRequest | WorldSceneryStop>): void => {
       const request = event.data;
+      if ("kind" in request && request.kind === "seaRings") {
+        sea.ask(request);
+        next();
+        return;
+      }
       if ("kind" in request && request.kind === "scenery") {
         scenery.ask(request);
         next();
