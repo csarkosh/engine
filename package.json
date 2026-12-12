@@ -47,7 +47,7 @@
     "pack": "npm pack"
   },
   "dependencies": {
-    "@babylonjs/lite": "github:csarkosh/babylon-lite#5a906f0c5131d318fb732a39dd4a99a3a3a16823"
+    "@babylonjs/lite": "github:csarkosh/babylon-lite#v1.39.3-dayhike.14"
   },
   "devDependencies": {
     "@babylonjs/ktx2decoder": "9.18.0",
