@@ -156,7 +156,7 @@ function readme({ name, version, origin }) {
   return [
     `# ${name}`,
     '',
-    `A game built on [\`@csarkosh/engine\`](https://github.com/csarkosh/engine) at release ${version}, started from the engine's empty game.`,
+    `A game built on [\`@csarkosh/engine\`](https://github.com/csarkosh/lib-webgpu-engine) at release ${version}, started from the engine's empty game.`,
     '',
     '```',
     ...NEXT_STEPS,
@@ -235,8 +235,8 @@ export function newGame({ target, name, id, engineRoot }) {
     if (out.has(path)) throw new Error(`new-game: the empty game has a ${path} of its own, which this script writes`);
   }
 
-  const serverRelease = `https://github.com/csarkosh/engine/releases/download/v${version}/csarkosh-engine-server-${version}.tgz`;
-  const release = `https://github.com/csarkosh/engine/releases/download/v${version}/csarkosh-engine-${version}.tgz`;
+  const serverRelease = `https://github.com/csarkosh/lib-webgpu-engine/releases/download/v${version}/csarkosh-engine-server-${version}.tgz`;
+  const release = `https://github.com/csarkosh/lib-webgpu-engine/releases/download/v${version}/csarkosh-engine-${version}.tgz`;
   const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
   out.set('package.json', json({
     name: id,

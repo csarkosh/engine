@@ -46,11 +46,11 @@ describe('a new game made from the empty game', () => {
   it('installs the engine from the release of this checkout\'s version, with the dev tools of this checkout', () => {
     const mine = json(ENGINE, 'package.json');
     const pkg = json(target, 'package.json');
-    const release = `https://github.com/csarkosh/engine/releases/download/v${mine.version}/csarkosh-engine-${mine.version}.tgz`;
+    const release = `https://github.com/csarkosh/lib-webgpu-engine/releases/download/v${mine.version}/csarkosh-engine-${mine.version}.tgz`;
     expect(pkg.name).toBe('game-two');
     expect(pkg.private).toBe(true);
     expect(pkg.type).toBe('module');
-    const serverRelease = `https://github.com/csarkosh/engine/releases/download/v${mine.version}/csarkosh-engine-server-${mine.version}.tgz`;
+    const serverRelease = `https://github.com/csarkosh/lib-webgpu-engine/releases/download/v${mine.version}/csarkosh-engine-server-${mine.version}.tgz`;
     expect(pkg.dependencies).toEqual({ '@csarkosh/engine': release, '@csarkosh/engine-server': serverRelease });
     for (const tool of ['typescript', 'vite', 'vitest']) expect(pkg.devDependencies[tool]).toBe(mine.devDependencies[tool]);
     expect(pkg.devDependencies['@types/node']).toMatch(/^\d+\.\d+\.\d+$/);
@@ -74,7 +74,7 @@ describe('a new game made from the empty game', () => {
     expect(settings.telemetryBucket).toMatch(/^[A-Za-z0-9_-]+$/);
     for (const origin of settings.allowedOrigins) expect(new URL(origin).origin).toBe(origin);
     expect(read(ENGINE, 'empty/vite.config.ts')).toContain('port: 5174,');
-    const serverRelease = `https://github.com/csarkosh/engine/releases/download/v${mine.version}/csarkosh-engine-server-${mine.version}.tgz`;
+    const serverRelease = `https://github.com/csarkosh/lib-webgpu-engine/releases/download/v${mine.version}/csarkosh-engine-server-${mine.version}.tgz`;
     expect(json(target, 'server.package.json')).toEqual({ name: 'game-two-server', private: true, type: 'module', dependencies: { '@csarkosh/engine-server': serverRelease } });
     const dockerfile = read(target, 'Dockerfile');
     expect(dockerfile).toContain('\nCOPY server.package.json package.json\n');

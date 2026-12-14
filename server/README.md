@@ -1,6 +1,6 @@
 # @csarkosh/engine-server
 
-The server of a game on the [engine](https://github.com/csarkosh/engine): a Node process
+The server of a game on the [engine](https://github.com/csarkosh/lib-webgpu-engine): a Node process
 (`ws`) that introduces WebRTC peers in a room and steps out, and takes the pages' telemetry
 batches. It names no game in code; a game gives it a settings file, `game.json`, and runs it.
 
@@ -103,7 +103,7 @@ before any release: pack it (`npm pack` in `server/`), put the tarball, the exam
 `docker build` that folder. A game points the dependency at the release instead:
 
 ```json
-"@csarkosh/engine-server": "https://github.com/csarkosh/engine/releases/download/v0.2.72/csarkosh-engine-server-0.2.72.tgz"
+"@csarkosh/engine-server": "https://github.com/csarkosh/lib-webgpu-engine/releases/download/v0.2.72/csarkosh-engine-server-0.2.72.tgz"
 ```
 
 and its build context then needs no tarball.
