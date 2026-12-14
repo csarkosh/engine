@@ -119,4 +119,13 @@ describe("the palette's keepWarm in the grade's uniforms", () => {
     expect(sat({ ...PAINT_OILS, warmSaturation: 1.5 })).toBe(1.5);
     expect(mixPalette(PAINT_OILS, { ...PAINT_OILS, warmSaturation: 2 }, 0.25).warmSaturation).toBeCloseTo(0.5);
   });
+
+  it("carries keepRed beside them: 0 for every palette the engine ships and one without the field, the value a palette sets, mixed", () => {
+    const red = (paint: PaintPalette): number =>
+      gradeUniforms(gradeRecordUnder(WEATHER_PRESETS.clear, 12, 0, 0, 0, undefined, 0, paint), 640, 360, 0, false).paintKeepRed[0] as number;
+    for (const palette of Object.values(PAINT_PALETTES)) expect(red(palette)).toBe(0);
+    expect(red({ ...PAINT_OILS, keepRed: undefined })).toBe(0);
+    expect(red({ ...PAINT_OILS, keepRed: 0.8 })).toBe(0.8);
+    expect(mixPalette(PAINT_OILS, { ...PAINT_OILS, keepRed: 1 }, 0.25).keepRed).toBeCloseTo(0.25);
+  });
 });

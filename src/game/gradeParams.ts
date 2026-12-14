@@ -64,6 +64,14 @@ export const IDENTITY: Mat3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
  * colour is made after the paint step, by the same warmth: a red that the
  * frame has paled toward pink (a lit window behind glass that reflects a
  * cool sky) is taken back toward red, and a colour with no warmth is left.
+ * `keepRed` (0..1, absent 0) is how far a red the air has mixed with the
+ * palette's blue (red the largest channel, blue at or above green) is graded
+ * as red over that blue: its red over the larger of green and blue is taken
+ * out before the pull, the rest pulled as any colour, and the red laid back
+ * on after the lift, before `warmSaturation`. So a red glow fading into a
+ * blue fog dims to the fog through a darker red, not through magenta. A
+ * colour whose green is well over its blue (orange, amber, a warm white)
+ * is left as it was (`RED_HUE_FROM`, `RED_HUE_TO`); at 0 every colour is.
  */
 export type PaintPalette = {
   shadows: Tint;
@@ -75,7 +83,16 @@ export type PaintPalette = {
   lift: Rgb;
   keepWarm?: number;
   warmSaturation?: number;
+  keepRed?: number;
 };
+
+/**
+ * The hue `keepRed` takes, by a red's blue over its green as a share of its chroma ((b − g) / (r − min(g, b))): none at
+ * `RED_HUE_FROM` and under (green over blue by a tenth of the chroma and more: toward orange), all of it at `RED_HUE_TO` and over (a red
+ * with blue at or over its green: a pure red, or one the blue air has turned toward magenta).
+ */
+export const RED_HUE_FROM = -0.1;
+export const RED_HUE_TO = 0.02;
 
 /** A landscape in oils: umber shadows, olive-sage midtones, cream lights. The default. */
 export const PAINT_OILS: PaintPalette = {
@@ -145,6 +162,7 @@ export function mixPalette(a: PaintPalette, b: PaintPalette, t: number): PaintPa
     pivot: a.pivot + (b.pivot - a.pivot) * k,
     keepWarm: (a.keepWarm ?? 0) + ((b.keepWarm ?? 0) - (a.keepWarm ?? 0)) * k,
     warmSaturation: (a.warmSaturation ?? 0) + ((b.warmSaturation ?? 0) - (a.warmSaturation ?? 0)) * k,
+    keepRed: (a.keepRed ?? 0) + ((b.keepRed ?? 0) - (a.keepRed ?? 0)) * k,
     lift: { r: a.lift.r + (b.lift.r - a.lift.r) * k, g: a.lift.g + (b.lift.g - a.lift.g) * k, b: a.lift.b + (b.lift.b - a.lift.b) * k },
   };
 }
@@ -169,15 +187,18 @@ function paintBand(c: Rgb, mask: number, t: Tint): Rgb {
  * The TS reference of the chain's paint step (`grade.fragment.wgsl`, from the luminance after the rods' blend to the warm colour's
  * saturation): `c`, a tone-mapped colour in linear light, 0 to 1, under the palette `p`. The bands by the colour's luminance, each kept
  * off a warm colour by `keepWarm`; the whole frame's saturation; the contrast round the pivot on the lit values; the lift; and the warm
- * colour's saturation. The material path's grade lays the same on (`materialGrade.ts`, `materialPaintStep`).
+ * colour's saturation. A red's lead taken out first by `keepRed` is laid back on with the lift. The material path's grade lays the same on (`materialGrade.ts`, `materialPaintStep`).
  */
-export function paintStep(c: Rgb, p: PaintPalette): Rgb {
-  const l = luma(c);
+export function paintStep(input: Rgb, p: PaintPalette): Rgb {
+  const l = luma(input);
   const shadowMask = 1 - smoothstep(0, 0.35, l);
   const highlightMask = smoothstep(0.55, 1, l);
   const midMask = 1 - shadowMask - highlightMask;
-  const warm = smoothstep(0.08, 0.45, c.r - Math.max(c.g, c.b));
-  const kept = 1 - (p.keepWarm ?? 0) * warm;
+  const warm = smoothstep(0.08, 0.45, input.r - Math.max(input.g, input.b));
+  const red = (p.keepRed ?? 0) * smoothstep(RED_HUE_FROM, RED_HUE_TO, (input.b - input.g) / Math.max(input.r - Math.min(input.g, input.b), 1e-5))
+    * Math.max(input.r - Math.max(input.g, input.b), 0);
+  const c = { r: input.r - red, g: input.g, b: input.b };
+  const kept = 1 - (p.keepWarm ?? 0) * smoothstep(0.08, 0.45, c.r - Math.max(c.g, c.b));
   let v = paintBand(c, shadowMask * kept, p.shadows);
   v = paintBand(v, midMask * kept, p.midtones);
   v = paintBand(v, highlightMask * kept, p.highlights);
@@ -187,7 +208,7 @@ export function paintStep(c: Rgb, p: PaintPalette): Rgb {
   const lit = smoothstep(0.02, 0.25, pl) * (1 - smoothstep(0.55, 0.9, pl));
   const curve = (x: number): number => clamp01(x + (x - p.pivot) * (p.contrast - 1) * lit * kept);
   v = { r: curve(v.r), g: curve(v.g), b: curve(v.b) };
-  v = { r: p.lift.r + v.r * (1 - p.lift.r), g: p.lift.g + v.g * (1 - p.lift.g), b: p.lift.b + v.b * (1 - p.lift.b) };
+  v = { r: p.lift.r + v.r * (1 - p.lift.r) + red, g: p.lift.g + v.g * (1 - p.lift.g), b: p.lift.b + v.b * (1 - p.lift.b) };
   const wl = luma(v);
   const ws = (p.warmSaturation ?? 0) * warm;
   return { r: Math.max(v.r + (v.r - wl) * ws, 0), g: Math.max(v.g + (v.g - wl) * ws, 0), b: Math.max(v.b + (v.b - wl) * ws, 0) };

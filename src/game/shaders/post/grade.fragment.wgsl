@@ -18,6 +18,8 @@ const AGX_MIN_EV:f32=-12.47393;
 const AGX_MAX_EV:f32=4.026069;
 const SPLIT_TONE_DENSITY_SCALE:f32=0.35;
 const SPLIT_TONE_SATURATION_SCALE:f32=0.5;
+const RED_HUE_FROM:f32=-0.1;
+const RED_HUE_TO:f32=0.02;
 fn gradeLuma(c:vec3<f32>)->f32{
   return dot(c,vec3<f32>(0.2126,0.7152,0.0722));
 }
@@ -61,7 +63,9 @@ fn toSrgb(c:vec3<f32>)->vec3<f32>{
   let highlightMask=smoothstep(0.55,1.0,l);
   let midMask=1.0-shadowMask-highlightMask;
   let warm=smoothstep(0.08,0.45,c.r-max(c.g,c.b));
-  let paintKept=1.0-u.paintKeepWarm*warm;
+  let paintRed=u.paintKeepRed*smoothstep(RED_HUE_FROM,RED_HUE_TO,(c.b-c.g)/max(c.r-min(c.g,c.b),1.0e-5))*max(c.r-max(c.g,c.b),0.0);
+  c=c-vec3<f32>(paintRed,0.0,0.0);
+  let paintKept=1.0-u.paintKeepWarm*smoothstep(0.08,0.45,c.r-max(c.g,c.b));
   c=gradeBand(c,shadowMask*paintKept,u.paintShadowTint,u.paintShadowAmount);
   c=gradeBand(c,midMask*paintKept,u.paintMidtoneTint,u.paintMidtoneAmount);
   c=gradeBand(c,highlightMask*paintKept,u.paintHighlightTint,u.paintHighlightAmount);
@@ -69,7 +73,7 @@ fn toSrgb(c:vec3<f32>)->vec3<f32>{
   let paintLuma=gradeLuma(c);
   let paintLit=smoothstep(0.02,0.25,paintLuma)*(1.0-smoothstep(0.55,0.9,paintLuma));
   c=clamp(c+(c-u.paintCurve.y)*(u.paintCurve.x-1.0)*paintLit*paintKept,vec3<f32>(0.0),vec3<f32>(1.0));
-  c=u.paintLift+c*(1.0-u.paintLift);
+  c=u.paintLift+c*(1.0-u.paintLift)+vec3<f32>(paintRed,0.0,0.0);
   c=max(c+(c-vec3<f32>(gradeLuma(c)))*(u.paintWarmSaturation*warm),vec3<f32>(0.0));
   c=gradeBand(c,shadowMask,u.shadowTint,u.shadowAmount);
   c=gradeBand(c,midMask,u.midtoneTint,u.midtoneAmount);

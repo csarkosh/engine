@@ -5,7 +5,7 @@ import { emptyAtmosphereUniforms } from "../../src/game/atmosphereParams.js";
 import type { Rgb } from "../../src/game/colour.js";
 import { ENGINE_LOOK, gameLook, type GameLook } from "../../src/game/gameLook.js";
 import {
-  PAINT_AMBER, PAINT_ASH, PAINT_NONE, PAINT_OILS, SPLIT_TONE_DENSITY_SCALE, SPLIT_TONE_SATURATION_SCALE, paintStep, type PaintPalette,
+  PAINT_AMBER, PAINT_ASH, PAINT_NONE, PAINT_OILS, RED_HUE_FROM, RED_HUE_TO, SPLIT_TONE_DENSITY_SCALE, SPLIT_TONE_SATURATION_SCALE, agx, paintStep, type PaintPalette,
 } from "../../src/game/gradeParams.js";
 import { lightningPalette } from "../../src/game/lightning.js";
 import {
@@ -58,6 +58,56 @@ const TEAL: PaintPalette = {
   keepWarm: 1,
   warmSaturation: 3,
 };
+
+/**
+ * Port Ashford's title palette since 2026-11-28 (`client/src/titleLook.ts`): everything pulled hard to a deep blue, a red kept out of the
+ * pull and taken back to its hue, and (with `keepRed`) a red the blue air has mixed in graded as red over the blue.
+ */
+const DEEP_BLUE: PaintPalette = {
+  shadows: { r: 0.006, g: 0.014, b: 0.05, density: 2.6, saturation: 0 },
+  midtones: { r: 0.05, g: 0.14, b: 0.38, density: 2.6, saturation: 0 },
+  highlights: { r: 1, g: 1, b: 1, density: 0.1, saturation: 0 },
+  saturation: 0,
+  contrast: 1.6,
+  pivot: 0.18,
+  lift: { r: 0.003, g: 0.004, b: 0.005 },
+  keepWarm: 1,
+  warmSaturation: 3,
+  keepRed: 1,
+};
+
+/** The paint step as it was before `keepRed` (engine 0.2.72), statement for statement: at `keepRed` 0 the step must be exactly this. */
+function paintStepBefore(c: Rgb, p: PaintPalette): Rgb {
+  const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
+  const smooth = (a: number, b: number, x: number): number => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+  const luma = (v: Rgb): number => 0.2126 * v.r + 0.7152 * v.g + 0.0722 * v.b;
+  const mix = (a: Rgb, b: Rgb, t: number): Rgb => ({ r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t });
+  const band = (v: Rgb, mask: number, t: PaintPalette["shadows"]): Rgb => {
+    const l = luma(v);
+    const tinted = mix(v, { r: t.r * l, g: t.g * l, b: t.b * l }, t.density * SPLIT_TONE_DENSITY_SCALE);
+    const g = luma(tinted);
+    return mix(v, mix({ r: g, g, b: g }, tinted, 1 + t.saturation * SPLIT_TONE_SATURATION_SCALE), mask);
+  };
+  const l = luma(c);
+  const shadowMask = 1 - smooth(0, 0.35, l);
+  const highlightMask = smooth(0.55, 1, l);
+  const midMask = 1 - shadowMask - highlightMask;
+  const warm = smooth(0.08, 0.45, c.r - Math.max(c.g, c.b));
+  const kept = 1 - (p.keepWarm ?? 0) * warm;
+  let v = band(c, shadowMask * kept, p.shadows);
+  v = band(v, midMask * kept, p.midtones);
+  v = band(v, highlightMask * kept, p.highlights);
+  const grey = luma(v);
+  v = mix({ r: grey, g: grey, b: grey }, v, 1 + p.saturation * kept);
+  const pl = luma(v);
+  const lit = smooth(0.02, 0.25, pl) * (1 - smooth(0.55, 0.9, pl));
+  const curve = (x: number): number => clamp01(x + (x - p.pivot) * (p.contrast - 1) * lit * kept);
+  v = { r: curve(v.r), g: curve(v.g), b: curve(v.b) };
+  v = { r: p.lift.r + v.r * (1 - p.lift.r), g: p.lift.g + v.g * (1 - p.lift.g), b: p.lift.b + v.b * (1 - p.lift.b) };
+  const wl = luma(v);
+  const ws = (p.warmSaturation ?? 0) * warm;
+  return { r: Math.max(v.r + (v.r - wl) * ws, 0), g: Math.max(v.g + (v.g - wl) * ws, 0), b: Math.max(v.b + (v.b - wl) * ws, 0) };
+}
 
 /** A spread of display-linear colours: a deep shadow, a shadow, a mid grey, a lit grey, a highlight, a sky blue, a foliage green, a saturated red, a red paled toward pink. */
 const SPREAD: readonly Rgb[] = [
@@ -155,6 +205,68 @@ describe("the chain's paint step, as a reference", () => {
   });
 });
 
+describe("the paint step's keepRed", () => {
+  /** Every colour of a 0 to 1 grid, 21 steps a channel. */
+  const GRID: Rgb[] = [];
+  for (let i = 0; i <= 20; i++) for (let j = 0; j <= 20; j++) for (let k = 0; k <= 20; k++) GRID.push({ r: i / 20, g: j / 20, b: k / 20 });
+
+  it("at 0, or absent, is the step exactly as it was, under every palette", () => {
+    for (const p of [PAINT_OILS, PAINT_ASH, PAINT_AMBER, TEAL, DEEP_BLUE]) {
+      for (const c of GRID) {
+        expect(paintStep(c, { ...p, keepRed: 0 })).toEqual(paintStepBefore(c, p));
+        expect(paintStep(c, { ...p, keepRed: undefined })).toEqual(paintStepBefore(c, p));
+      }
+    }
+  });
+
+  it("leaves a colour as it was where green is over blue by a tenth of its chroma (orange, amber, a warm white), and one with no red lead", () => {
+    let left = 0;
+    for (const c of GRID) {
+      const chroma = c.r - Math.min(c.g, c.b);
+      if (c.r > Math.max(c.g, c.b) && (c.b - c.g) / chroma > RED_HUE_FROM) continue;
+      expect(paintStep(c, DEEP_BLUE)).toEqual(paintStepBefore(c, DEEP_BLUE));
+      left++;
+    }
+    expect(left).toBeGreaterThan(GRID.length * 0.8);
+    // Port Ashford's cold open: home's white wash (1, 0.5036, 0.1234) and the beam's warm white (1, 0.72, 0.42), at every brightness
+    // through the tone map, grade exactly as before.
+    for (const source of [{ r: 1, g: 0.5036, b: 0.1234 }, { r: 1, g: 0.72, b: 0.42 }]) {
+      for (let k = 0; k <= 12; k += 0.05) {
+        const c = agx({ r: source.r * k, g: source.g * k, b: source.b * k });
+        expect(paintStep(c, DEEP_BLUE)).toEqual(paintStepBefore(c, DEEP_BLUE));
+      }
+    }
+    expect(RED_HUE_FROM).toBeLessThan(RED_HUE_TO);
+  });
+
+  it("grades a red glow fading into blue air as red over the air: the red kept, no bluer than before or the air, never magenta", () => {
+    // The cold open's window, measured on the rig (244, 0, 16 shown) and the purple air near it (59, 51, 75), taken back through the
+    // step: a glow is the air with more and more of the window's colour in it.
+    const air = { r: 0.1483, g: 0.0951, b: 0.2299 };
+    const core = { r: 0.4548, g: 0.1067, b: 0.1225 };
+    const airShown = paintStep(air, DEEP_BLUE);
+    expect(airShown).toEqual(paintStepBefore(air, DEEP_BLUE));
+    for (let t = 0; t <= 1.0001; t += 0.05) {
+      const c = { r: air.r + (core.r - air.r) * t, g: air.g + (core.g - air.g) * t, b: air.b + (core.b - air.b) * t };
+      const now = paintStep(c, DEEP_BLUE);
+      const before = paintStepBefore(c, DEEP_BLUE);
+      expect(now.r, `${t}`).toBeGreaterThanOrEqual(before.r - 1e-12);
+      expect(now.b, `${t}`).toBeLessThanOrEqual(Math.max(before.b, airShown.b) + 1e-12);
+      // Never more magenta than before (blue over red, linear); from half way in, the blue under a third of the red.
+      expect(now.b / now.r, `${t}`).toBeLessThanOrEqual(before.b / before.r + 1e-12);
+      if (t >= 0.5 - 1e-9) expect(now.b / now.r, `${t}`).toBeLessThan(0.34);
+    }
+    // Before: half way out, the glow was magenta (blue over a third of its red); now it is red over the air's blue.
+    const half = { r: (air.r + core.r) / 2, g: (air.g + core.g) / 2, b: (air.b + core.b) / 2 };
+    expect(paintStepBefore(half, DEEP_BLUE).b / paintStepBefore(half, DEEP_BLUE).r).toBeGreaterThan(0.5);
+    expect(paintStep(half, DEEP_BLUE).b / paintStep(half, DEEP_BLUE).r).toBeLessThan(0.34);
+    // The window itself stays a pure red.
+    const window = paintStep(core, DEEP_BLUE);
+    expect(window.r).toBeGreaterThan(0.85);
+    expect(Math.max(window.g, window.b)).toBeLessThan(0.01);
+  });
+});
+
 describe("the palette in the material path's grade", () => {
   it("is the chain's paint step, statement for statement, read from the frame's block", () => {
     const chain = gradeWgsl(false);
@@ -167,7 +279,7 @@ describe("the palette in the material path's grade", () => {
         .replace(/SPLIT_TONE_DENSITY_SCALE/g, "PALETTE_DENSITY_SCALE").replace(/SPLIT_TONE_SATURATION_SCALE/g, "PALETTE_SATURATION_SCALE");
     // The rods' blend is the chain's alone (the material path has no Purkinje): every other statement of the paint step, in order.
     const steps = chain.slice(from, to).split("\n").filter((line) => line.trim() !== "" && !/rod|purkinje/.test(line));
-    expect(steps.length).toBe(15);
+    expect(steps.length).toBe(17);
     let at = 0;
     for (const step of steps) {
       const found = MATERIAL_PALETTE_WGSL.indexOf(ours(step), at);
@@ -211,7 +323,7 @@ describe("the palette in the material path's grade", () => {
 
   it("matches its reference: the chain's step on the shown colour squared, held to 0 to 1, and its root", () => {
     const root = (c: Rgb): Rgb => ({ r: Math.sqrt(c.r), g: Math.sqrt(c.g), b: Math.sqrt(c.b) });
-    for (const p of [PAINT_OILS, PAINT_ASH, PAINT_AMBER, TEAL]) {
+    for (const p of [PAINT_OILS, PAINT_ASH, PAINT_AMBER, TEAL, DEEP_BLUE]) {
       for (const c of SPREAD) {
         const shown = encode(c);
         const step = paintStep({ r: shown.r * shown.r, g: shown.g * shown.g, b: shown.b * shown.b }, p);
@@ -248,6 +360,9 @@ describe("the palette in the material path's grade", () => {
       gradePaintLift: [0.003, 0.004, 0.005, 0],
     });
     expect(Object.keys(out)).toEqual(FRAME_PALETTE_FIELDS.map((field) => field.name));
+    // keepRed, where a palette sets it, in the lift's fourth.
+    expect(materialPaletteUniforms(DEEP_BLUE).gradePaintLift).toEqual([0.003, 0.004, 0.005, 1]);
+    expect(materialPaletteUniforms({ ...TEAL, keepRed: 0.6 }).gradePaintLift[3]).toBe(0.6);
     const oils = materialPaletteUniforms(PAINT_OILS);
     expect(oils.gradePaintSaturations).toEqual([-0.2, -0.15, -0.3, -0.12]);
     expect(oils.gradePaintCurve).toEqual([1.22, 0.18, 0, 0]);

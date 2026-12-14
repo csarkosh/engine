@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   AGX_INSET, AGX_OUTSET, SRGB_TO_REC2020, REC2020_TO_SRGB, AGX_MIN_EV, AGX_MAX_EV,
-  SPLIT_TONE_DENSITY_SCALE, SPLIT_TONE_SATURATION_SCALE, AGX_CONTRAST, type Mat3,
+  SPLIT_TONE_DENSITY_SCALE, SPLIT_TONE_SATURATION_SCALE, AGX_CONTRAST, RED_HUE_FROM, RED_HUE_TO, type Mat3,
 } from "../../src/game/gradeParams.js";
 import { DITHER_LSB, HALATION_THRESHOLD, HALATION_CAP } from "../../src/game/postParams.js";
 import { HALATION_EXTRACT_WGSL, gradeWgsl, halationExtractWgsl } from "../../src/game/lite/postWgsl.js";
@@ -75,7 +75,12 @@ describe("the grade's paint step keeps a warm colour out of the palette's pull",
   it("gates every paint band, the saturation drain and the contrast curve on paintKeepWarm by the colour's warmth", () => {
     for (const grade of STAGES) {
       expect(grade).toContain("let warm=smoothstep(0.08,0.45,c.r-max(c.g,c.b));");
-      expect(grade).toContain("let paintKept=1.0-u.paintKeepWarm*warm;");
+      // A red's lead over green and blue is taken out first by keepRed (none at 0: c minus 0 is c), and the warmth that keeps a colour
+      // out of the pull is the rest's; the lead is laid back on with the lift, before the warm colour's saturation.
+      expect(grade).toContain("let paintRed=u.paintKeepRed*smoothstep(RED_HUE_FROM,RED_HUE_TO,(c.b-c.g)/max(c.r-min(c.g,c.b),1.0e-5))*max(c.r-max(c.g,c.b),0.0);\n  c=c-vec3<f32>(paintRed,0.0,0.0);\n  let paintKept=1.0-u.paintKeepWarm*smoothstep(0.08,0.45,c.r-max(c.g,c.b));");
+      expect(grade).toContain("c=u.paintLift+c*(1.0-u.paintLift)+vec3<f32>(paintRed,0.0,0.0);\n  c=max(c+(c-vec3<f32>(gradeLuma(c)))*(u.paintWarmSaturation*warm)");
+      expect(grade).toContain(`const RED_HUE_FROM:f32=${RED_HUE_FROM};`);
+      expect(grade).toContain(`const RED_HUE_TO:f32=${RED_HUE_TO};`);
       for (const band of ["Shadow", "Midtone", "Highlight"]) expect(grade).toMatch(new RegExp(`Mask\\*paintKept,u\\.paint${band}Tint`));
       expect(grade).toContain("u.paintSaturation*paintKept");
       expect(grade).toContain("*paintLit*paintKept");

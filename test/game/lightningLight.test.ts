@@ -111,6 +111,7 @@ describe("lightningPalette", () => {
     expect(lit.highlights).toEqual(p.highlights);
     expect(lit.contrast).toBe(p.contrast);
     expect(lit.keepWarm).toBe(p.keepWarm);
+    expect(lightningPalette({ ...p, keepRed: 0.5 }, 0.8).keepRed).toBe(0.5);
     // The red a flash pales is taken back harder.
     expect(lit.warmSaturation!).toBeGreaterThan(p.warmSaturation!);
     expect(p).toEqual(teal());

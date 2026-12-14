@@ -195,7 +195,7 @@ export function materialGradeUniforms(
 
 /**
  * The painted palette as the material path's grade reads it from the frame's block, six vectors: each band's tint and density, the
- * three bands' saturations and the whole frame's, (contrast, pivot, keepWarm, warmSaturation), and the lift. Only a look that asks
+ * three bands' saturations and the whole frame's, (contrast, pivot, keepWarm, warmSaturation), and (the lift, keepRed). Only a look that asks
  * for its palette on the tier with no post chain has them in its block (`frameBlock.ts`, `frameFields`).
  */
 export type MaterialPaletteUniforms = {
@@ -232,7 +232,7 @@ export function materialPaletteUniforms(p: PaintPalette, out: MaterialPaletteUni
   out.gradePaintLift[0] = p.lift.r;
   out.gradePaintLift[1] = p.lift.g;
   out.gradePaintLift[2] = p.lift.b;
-  out.gradePaintLift[3] = 0;
+  out.gradePaintLift[3] = p.keepRed ?? 0;
   return out;
 }
 

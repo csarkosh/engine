@@ -4,7 +4,7 @@ import materialGradeSource from "../shaders/displayCurve/materialGrade.wgsl?raw"
 import paletteSource from "../shaders/displayCurve/palette.wgsl?raw";
 import shownSource from "../shaders/displayCurve/shown.wgsl?raw";
 import encodeSource from "../shaders/displayCurve/encode.wgsl?raw";
-import { SPLIT_TONE_DENSITY_SCALE, SPLIT_TONE_SATURATION_SCALE } from "../gradeParams.js";
+import { RED_HUE_FROM, RED_HUE_TO, SPLIT_TONE_DENSITY_SCALE, SPLIT_TONE_SATURATION_SCALE } from "../gradeParams.js";
 import { fill, wgsl } from "../shaders/shaderText.js";
 
 /**
@@ -65,7 +65,7 @@ export const GRADE_BLOCK = "hikeFrame";
  * map's linear output), held to 0 to 1 and encoded again after. `materialPaintStep` (`materialGrade.ts`) is its reference.
  */
 export const MATERIAL_PALETTE_WGSL = fill(wgsl(paletteSource), {
-  gradeBlock: GRADE_BLOCK, densityScale: SPLIT_TONE_DENSITY_SCALE, saturationScale: SPLIT_TONE_SATURATION_SCALE,
+  gradeBlock: GRADE_BLOCK, densityScale: SPLIT_TONE_DENSITY_SCALE, saturationScale: SPLIT_TONE_SATURATION_SCALE, redHueFrom: RED_HUE_FROM, redHueTo: RED_HUE_TO,
 });
 
 /**
