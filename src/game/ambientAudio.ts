@@ -488,7 +488,12 @@ export function createAmbientAudio<X>(
 
   const bus: AmbientAudio = {
     unlock() {
-      if (ctx) return;
+      if (ctx) {
+        // A context made outside what the browser counts as a gesture is held suspended: a later
+        // gesture's unlock lets it run (a controller's press may be the only gesture there is).
+        if (ctx.state === "suspended") void ctx.resume().catch(() => undefined);
+        return;
+      }
       ctx = createCtx();
 
       master = ctx.createGain();

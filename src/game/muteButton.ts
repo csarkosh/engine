@@ -19,6 +19,7 @@
  * browser games do; for a keyboard the button carries the key beside the
  * speaker, as the HUD's Pause button and lamp hint carry theirs (`hud.ts`).
  */
+import { bindKey } from "./inputDevice.js";
 import { w } from "./words.js";
 import { gameIdentity } from "../identity.js";
 import { aimedAtFormControl } from "./input.js";
@@ -133,7 +134,8 @@ export function createMuteButton(host: HTMLElement, options: { muted: boolean; s
   button.classList.toggle("keyed", options.showKey);
   const key = document.createElement("span");
   key.className = "key";
-  key.textContent = MUTE_HOTKEY;
+  // The cap follows the device in use; a controller has no button for it, so it is not shown.
+  bindKey(key, MUTE_HOTKEY);
   let muted = options.muted;
   const draw = (): void => {
     button.replaceChildren(lineIcon(muted ? "muted" : "sound"), ...(options.showKey ? [key] : []));

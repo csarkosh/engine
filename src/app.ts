@@ -5,6 +5,8 @@ import type { FreecamView } from "./game/rendererTypes.js";
 import { parseGpuTime } from "./game/gpuTimeReport.js";
 import { createInputSampler } from "./game/input.js";
 import { createTouchModel, createTouchLayer } from "./game/touchControls.js";
+import { createPadSource, joinSources } from "./game/gamepad.js";
+import { notePadUsed, padUsed, setPadPlaying, toggleFullScreen } from "./game/padMenu.js";
 import { FixedStepAccumulator } from "./game/loop.js";
 import { capturedEye, type EyePose } from "./game/eyeBlend.js";
 import { RING_COUNT } from "./game/clipmap.js";
@@ -549,8 +551,15 @@ function buildGame<
   // A player's yaw is whatever their input says, so the look starts where
   // the spawn faces: the trail's entrance (`start`, above). Every peer derives
   // it from the seed, as the sim does, so a follower starts facing the trail too.
-  const input = createInputSampler(canvas, { touch: touchModel, touchMode: touchStart, startYaw: start?.yaw ?? 0, actions: game.actions });
+  // A controller is a second source beside the touch layer's. Once one has been used the sampler
+  // is engaged as it is by touch, with no pointer lock to ask a mouse for.
+  const pad = createPadSource({ actions: game.actions });
+  const input = createInputSampler(canvas, { touch: joinSources(touchModel, pad), touchMode: touchStart || padUsed(), startYaw: start?.yaw ?? 0, actions: game.actions });
   made(() => input.dispose());
+  let padMode = padUsed();
+  let padWasHeld = false;
+  setPadPlaying(() => input.engaged && !input.suppressed);
+  made(() => setPadPlaying(null));
   // A film is no one's to play: the pointer is never locked, and nothing but the frame shows (and, below, the gate holds the controls).
   const unshowFilm = options.film ? showFilmOnly(canvas, options.film.def.width, options.film.def.height) : null;
   made(() => unshowFilm?.());
@@ -890,6 +899,19 @@ function buildGame<
   /** Advances and paints the touch layer, and the HUD's lamp hint and Pause button for a keyboard. Both loops, after `renderer.sync`. */
   function syncTouch(lampOn: boolean): void {
     touchModel.tick(performance.now());
+    const padNow = pad.tick(performance.now(), input.engaged && !input.suppressed);
+    // A controller sends no pointerdown, the gesture the sound waits for: each new press of its
+    // buttons is one, and asks again while the browser holds the context suspended.
+    const padHeld = pad.frame?.down.some(Boolean) ?? false;
+    if (padHeld && !padWasHeld) ambient.unlock();
+    padWasHeld = padHeld;
+    if (pad.used && !padMode) {
+      padMode = true;
+      notePadUsed();
+      input.setTouchMode(true);
+    }
+    if (padNow.pause) input.disengage();
+    if (padNow.share) toggleFullScreen();
     touchModel.setLampOn(lampOn);
     touchLayer.sync();
     hud.setLamp(touchStart || side.over() ? null : { key: "F", on: lampOn });

@@ -203,6 +203,27 @@ depends on the tarball, and a Dockerfile that installs it and runs it. `server/R
 the server does, which environment variables it reads and what `game.json` holds, and `server/example/`
 is the Dockerfile and the files of such an image.
 
+## A controller
+
+A game on the shell is played with a controller in the standard layout (a DualSense, an Xbox pad) with no code of its
+own. The browser shows a page no controller until one of its buttons is pressed with the page in front.
+
+- **In play** (`src/game/gamepad.ts`, joined to the sampler in `src/app.ts`): the left stick moves and the right one
+  looks, L3 turns sprint on until the stick rests, R2 or Square is the game's `actions.interact`, Options pauses and
+  Share turns full screen on or off. Cross, Circle and Triangle send the page the keys Space, C and F (`PAD_KEYS`),
+  and sprint sends Shift, so a game's own key listeners answer a controller unchanged. Once a controller has been used,
+  play is taken as the touch layer takes it, with no pointer lock.
+- **In the menus** (`src/game/padMenu.ts`, started by `startShell`): the D-pad or the left stick moves the focus
+  among the page's buttons, selects and inputs, Cross presses, Circle and Options send Escape, and Cross on a select
+  opens a list of its options that up and down walk. A game that shows a page of its own before the shell starts calls
+  `startPadMenu()` there. `?paddebug=1` shows what the browser reports of the controller.
+- **Sound**: a controller sends no `pointerdown`, the gesture the sound waits for, so each new press of its buttons
+  unlocks the bus, and resumes a context the browser holds suspended.
+- **Hints** (`src/game/inputDevice.ts`): the device in use is the last one pressed. `bindKey(el, "C")` fills a key
+  cap with the key, or with the controller's button while one is in use (PlayStation shapes or Xbox letters, by the
+  controller's name; nothing, and hidden, for a key with no button), and repaints it when the device changes;
+  `keyLabel`, `padGlyph` and `onInputDevice` are for a line of words.
+
 ## The empty game
 
 ```

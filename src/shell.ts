@@ -1,3 +1,4 @@
+import { startPadMenu } from "./game/padMenu.js";
 import {
   BASE,
   parseRoute,
@@ -107,6 +108,8 @@ export function startShell<
   ClientS extends ClientSession<W, P, S, unknown>,
 >(page: PageGame<W, S, P, R, A, H, HostS, ClientS>): void {
   setGameIdentity(page.identity);
+  // The page's menus answer a controller from the title on.
+  startPadMenu();
   // The browser keeps its record of the files a page asked for to 250 by default, fewer than a second session's would
   // be: a session's `ready` row reads how much of its load came over the network from it (`loadTimes.ts`).
   performance.setResourceTimingBufferSize?.(RESOURCE_RECORD_ENTRIES);
