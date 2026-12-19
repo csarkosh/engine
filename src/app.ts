@@ -553,7 +553,7 @@ function buildGame<
   // it from the seed, as the sim does, so a follower starts facing the trail too.
   // A controller is a second source beside the touch layer's. Once one has been used the sampler
   // is engaged as it is by touch, with no pointer lock to ask a mouse for.
-  const pad = createPadSource({ actions: game.actions });
+  const pad = createPadSource({ actions: { interact: game.actions.interact } });
   const input = createInputSampler(canvas, { touch: joinSources(touchModel, pad), touchMode: touchStart || padUsed(), startYaw: start?.yaw ?? 0, actions: game.actions });
   made(() => input.dispose());
   let padMode = padUsed();
